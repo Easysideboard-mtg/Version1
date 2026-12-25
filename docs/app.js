@@ -255,7 +255,7 @@
         const result=x.rate+' % · '+x.n+(x.n===1?' partida':' partidas');
         trigger.setAttribute('aria-label',title+' · '+x.name+' · '+result);
         trigger.setAttribute('aria-expanded','false');
-        trigger.append(artwork(x));
+        trigger.append(artwork(x),el('span','pair-rate',x.rate+'%'));
         box.append(trigger);
         col.append(box);
         let pop,timer;

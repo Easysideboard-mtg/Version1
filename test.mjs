@@ -409,8 +409,9 @@ for(const fmt of formats){
   assert.equal(winrate.className==='even-stat',m.winrate===50);
   for(const [col,items] of [[row.c[2],m.wins],[row.c[3],m.losses]]){
    assert.equal(col.c.filter(n=>n.className==='pair-slot').length,items.length);
-   for(const slot of col.c.filter(n=>n.className==='pair-slot')){
-    assert.deepEqual(slot.c[0].c.map(n=>n.tag),['img']);
+   for(const [j,slot] of col.c.filter(n=>n.className==='pair-slot').entries()){
+    assert.deepEqual(slot.c[0].c.map(n=>n.tag),['img','span']);
+    assert.equal(slot.c[0].c[1].textContent,items[j].rate+'%');
    }
   }
  }
