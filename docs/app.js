@@ -221,14 +221,14 @@
   }
   const baseDeckCount=decks.length;
   function home(){
-    const filters=el('div','filters');
+    const filters=el('div',username?'filters signed':'filters');
     const tabs=new Map(),results=el('div','deck-results');
-    for(const f of [...formats,community]){
+    for(const f of [...formats,community,...(username?[mine]:[])]){
       const b=button(f,()=>{
         selected=f;
         if(/^#(mis-guias|comunidad|formato)(\/|$)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);
         showDecks();
-      },f===community?'community':'');
+      },f===mine?'mine':f===community?'community':'');
       tabs.set(f,b);
       filters.append(b);
     }
@@ -250,7 +250,7 @@
       const grid=el('div','library');
       const followed=selected===community&&sortBy==='following';
       const list=decks.filter(d=>selected===mine?d.mine:selected===community?d.personal&&(!followed||d.raw.following):!d.personal&&d.format===selected);
-      if(selected===mine)results.append(el('h2','mine-title',mine),link('crear','create new-sideboard','Crear sideboard +'));
+      if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
       if(selected===community){
         const order=el('div','order');
         for(const [k,t] of [['votes','Más votados'],['views','Más visitados'],['following','Usuarios seguidos']]){
