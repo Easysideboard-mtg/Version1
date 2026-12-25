@@ -573,3 +573,19 @@ button:disabled{opacity:.42;cursor:default}
  .profile-form{grid-template-columns:minmax(0,1fr)}
  .profile-form .actions{flex-wrap:wrap}
 }
+
+.recent-lists{margin-bottom:24px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#10160e}
+.recent-lists .row{padding:14px;background:#192114}
+.recent-lists h2{margin:0;font-size:clamp(19px,4vw,25px)}
+.recent-lists .row a,.recent-empty{color:var(--acid);font-size:14px;font-weight:700}
+.recent-empty{display:block;padding:18px 14px}
+.recent-list{display:grid;grid-template-columns:clamp(58px,10vw,94px) minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px 14px;border-top:1px solid var(--line)}
+.recent-list:hover,.recent-list:focus-visible{background:#202b17}
+.recent-list img{width:100%;height:clamp(46px,6vw,58px);object-fit:cover;border-radius:4px}
+.recent-list strong{overflow-wrap:anywhere;line-height:1.2;display:block}
+.recent-list small{display:block;color:var(--muted);font-size:13px}
+.recent-date{text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+@media(max-width:480px){
+ .recent-list{padding:9px;gap:8px;font-size:14px}
+ .recent-date,.recent-list small{font-size:12px}
+}

@@ -44,6 +44,25 @@
     };
     return [search,options];
   }
+  function recentLists(lists){
+    const box=el('div','recent-lists'),head=el('div','row');
+    head.append(el('h2','','Listas recientes'),link('mis-guias','', 'Ver todas'));
+    box.append(head);
+    if(!lists.length)box.append(link('crear','recent-empty','Crea tu primer Sideboard +'));
+    const last=d=>d.raw.savedAt||Date.parse(d.raw.date)||0;
+    const dates=new Intl.DateTimeFormat('es-ES',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
+    for(const d of lists.slice().sort((a,b)=>last(b)-last(a)).slice(0,5)){
+      const row=link(d.id,'recent-list'),art=el('img'),label=el('div');
+      art.src=d.art;art.alt='';art.loading='lazy';
+      label.append(el('strong','',d.name),el('small','',d.format));
+      const info=el('div','recent-date');
+      const action=d.raw.edited==null?'Guardada':d.raw.edited?'Modificada':'Creada';
+      info.append(el('small','',action),el('span','',last(d)?dates.format(last(d)):'—'));
+      row.append(art,label,info);
+      box.append(row);
+    }
+    return box;
+  }
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
     image.alt='';image.decoding='async';
@@ -68,6 +87,7 @@
     }
     app.append(banner,stats);
     if(account)app.append(el('p','hint',account));
+    else app.append(recentLists(lists));
     const form=el('form','profile-form'),name=el('input'),[card,options]=cardField();
     const nameLabel=el('label','','Nombre de usuario'),coverLabel=el('label','','Carta de cabecera');
     name.type='text';name.autocomplete='username';name.required=true;

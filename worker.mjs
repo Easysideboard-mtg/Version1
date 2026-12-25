@@ -124,12 +124,17 @@ async function handle(req,db,url,pages=false){
  }
  const id=url.searchParams.get('id')||body.id;
  if(path==='community'&&method==='GET'){
-  const {results}=await st(`SELECT g.id, g.payload, g.views, p.name AS author, g.owner=? AS mine,
+  const {results}=await st(`SELECT g.id, g.payload, g.created, g.views, p.name AS author, g.owner=? AS mine,
    (SELECT count(*) FROM votes WHERE guide=g.id) AS votes,
    EXISTS(SELECT 1 FROM votes WHERE guide=g.id AND voter=?) AS liked
    FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY votes DESC,g.views DESC,g.created DESC`,owner||'',owner||'').all();
-  return json(results.map(({payload,...publicInfo})=>{
-   const {name,format,cover,deck,plans,customRivals,date}=JSON.parse(payload);
+  return json(results.map(({payload,created,...publicInfo})=>{
+   const {name,format,cover,deck,plans,customRivals,date,savedAt,edited}=JSON.parse(payload);
+   if(publicInfo.mine){
+    // Older lists recorded edits by UTC day only.
+    publicInfo.savedAt=savedAt||Math.max(created,Date.parse(date)||0);
+    publicInfo.edited=edited??(Date.parse(date)>created?true:null);
+   }
    const author=publicInfo.author.includes('@')?'Jugador':publicInfo.author;
    return {...publicInfo,author,name,format,cover,deck,plans,customRivals,date};
   }));
@@ -156,6 +161,7 @@ async function handle(req,db,url,pages=false){
   if(method==='POST'||method==='PUT'){
    const g=cleanGuide(body);
    if(!g)return fail('Revisa la lista, la portada y las cantidades In y Out de cada rival.');
+   g.savedAt=now;g.edited=method==='PUT';
    if(method==='PUT'){
     if(typeof id!=='string'||!await one('UPDATE guides SET payload=? WHERE owner=? AND id=? RETURNING id',JSON.stringify(g),owner,id))return fail('No puedes editar este Sideboard.',403);
     return json({id});
