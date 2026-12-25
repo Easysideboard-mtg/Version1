@@ -810,6 +810,8 @@
               b.disabled=up.disabled=left<=0;
               b.draggable=left>0;
               down.disabled=chosen===0;
+              if(chosen)row.setAttribute('data-moved',k);
+              else row.removeAttribute('data-moved');
             });
             row.append(b,up,down);
             col.append(row);

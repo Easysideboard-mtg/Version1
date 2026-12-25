@@ -14,7 +14,7 @@ const env={DB:{batch(stmts){
 const request=(user,method='GET',body,origin='https://test.site',path='/api/guides',cookie='')=>worker.fetch(new Request('https://test.site'+path,{method,headers:{cookie,'oai-authenticated-user-id':user,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 global.window=global;global.location={hash:''};global.scrollTo=()=>{};
 let nodes=[];
-function node(tag){const n={tag,c:[],classList:{add(){},remove(){}},style:{setProperty(k,v){this[k]=v}},append(...x){this.c.push(...x)},prepend(x){this.c.unshift(x)},focus(){},select(){},showModal(){},close(){this.onclose?.()},remove(){},replaceChildren(...children){this.c=children},setAttribute(){},querySelector(t){return nodes.find(x=>x.tag===t)}};nodes.push(n);return n}
+function node(tag){const n={tag,c:[],classList:{add(){},remove(){}},style:{setProperty(k,v){this[k]=v}},append(...x){this.c.push(...x)},prepend(x){this.c.unshift(x)},focus(){},select(){},showModal(){},close(){this.onclose?.()},remove(){},replaceChildren(...children){this.c=children},setAttribute(){},removeAttribute(){},querySelector(t){return nodes.find(x=>x.tag===t)}};nodes.push(n);return n}
 const root=node('main');
 global.document={body:node('body'),createElement:node,getElementById:t=>t==='app'?root:node(t),querySelector:t=>t==='dialog'?null:t==='.brand svg'?{cloneNode:()=>node('svg')}:{}};
 let cookie='';
