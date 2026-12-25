@@ -169,7 +169,9 @@
     await loadGuides();
     if(!location.hash||/^#(u-|mis-guias|comunidad|perfil|registro|login|crear|editar)/.test(location.hash))route(true);
   }
-  function metagame(part){
+  function metagame(part,step){
+    const view=['tournaments','winrates'].includes(step)?step:'meta';
+    const routeFor=(format,page)=>'metagame/'+format.toLowerCase()+(page==='meta'?'':'/'+page);
     const fmt=formats.find(f=>f.toLowerCase()===part)||(formats.includes(selected)?selected:'Modern');
     selected=fmt;
     // MTGDecks labels for the same archetypes in the imported library.
@@ -187,13 +189,117 @@
         matches.find(d=>d.personal&&d.data.matchups.some(m=>!m.pending))||matches[0];
     }
     const snapshot=metaSnapshot[fmt];
+    const menu=el('div','meta-menu');
+    menu.setAttribute('role','group');menu.setAttribute('aria-label','Secciones de metagame');
+    for(const title of ['Meta','Tournaments','Winrates']){
+      const page=title.toLowerCase(),tab=button(title,()=>{location.hash=routeFor(fmt,page)},'meta-tab');
+      tab.setAttribute('aria-pressed',String(page===view));
+      menu.append(tab);
+    }
     const tabs=el('div','filters');
     for(const f of formats){
       const b=el('button','',f);
       b.setAttribute('aria-pressed',String(f===fmt));
-      b.onclick=()=>{location.hash='metagame/'+f.toLowerCase()};
+      b.onclick=()=>{location.hash=routeFor(f,view)};
       tabs.append(b);
     }
+    function showResults(){
+      const section=el('div','results');
+      const sourceLink=external(el('a','source','MTGDecks'));
+      sourceLink.href=snapshot.source+'/'+view;
+      const stamp=el('small','hint'),info=el('div','results-info');
+      info.append(stamp,sourceLink);
+      app.append(el('h1','','Metagame'),menu,tabs,info,section);
+      const saved=resultsSnapshot[fmt][view];
+      function display(data){
+        section.replaceChildren();
+        const date=data.date.split('-').reverse().join('/');
+        stamp.textContent=(view==='tournaments'?'Torneos recientes':'Últimos 60 días')+' · '+date;
+        if(view==='tournaments'){
+          for(const event of data.events){
+            const row=external(el('a','event-row'));
+            row.href=event.url;
+            const label=el('div'),level=el('small','event-stars','★'.repeat(event.stars));
+            level.setAttribute('aria-label','Nivel '+event.stars);
+            label.append(el('b','',event.name),level);
+            row.append(el('time','',event.day.replace('-',' ')),label,
+              el('small','',event.players?event.players+' jugadores':'—'),el('span','event-arrow'));
+            section.append(row);
+          }
+          return;
+        }
+        const tools=el('div','matrix-tools'),search=el('input'),select=el('select');
+        search.type='search';search.placeholder='Buscar mazo';search.setAttribute('aria-label',search.placeholder);
+        select.setAttribute('aria-label','Filtrar por rival');
+        for(const [i,name] of ['Todos los rivales',...data.opponents.map(d=>d.name)].entries()){
+          const opt=el('option','',i?'VS '+name:name);
+          opt.value=String(i);select.append(opt);
+        }
+        tools.append(search,select);
+        const frame=el('div','matrix-frame'),grid=el('table','win-grid'),head=el('thead'),body=el('tbody');
+        grid.setAttribute('aria-label','Winrates de '+fmt+' frente a cada rival');
+        grid.append(head,body);frame.append(grid);
+        const note=el('small','matrix-note','Cada fila muestra el porcentaje de victorias del mazo frente a cada rival. Debajo figura el número de partidas. — indica que no hay datos.');
+        section.append(tools,note,frame);
+        const local=new Set(snapshot.matchups.flatMap(m=>[m,...m.wins,...m.losses]).map(x=>x.cover));
+        function identity(d,scope){
+          const th=el('th'),img=local.has(d.cover)?artwork(d):el('img');
+          if(!local.has(d.cover)){
+            img.alt='';img.loading='lazy';img.src=d.cover;
+            img.onerror=()=>{img.onerror=null;img.src='duelist.webp'};
+          }
+          const label=el('div','deck-axis');
+          th.scope=scope;label.append(img,el('span','',d.name));th.append(label);
+          return th;
+        }
+        const empty=el('p','hint','Sin resultados');
+        section.append(empty);
+        let lines=[];
+        function filterRows(){
+          const query=normalize(search.value||'');
+          for(const [name,line] of lines)line.hidden=!name.includes(query);
+          empty.hidden=lines.some(([,line])=>!line.hidden);
+          frame.scrollTop=0;
+        }
+        function draw(){
+          const choice=Number(select.value)||0;
+          const cols=choice?[0,choice]:[0,...data.opponents.map((_,i)=>i+1)];
+          const tr=el('tr');
+          tr.append(el('th','','Mazo'),el('th','','Global'));
+          for(const i of cols.slice(1))tr.append(identity(data.opponents[i-1],'col'));
+          head.replaceChildren(tr);body.replaceChildren();
+          lines=[];
+          for(const d of data.decks){
+            const line=el('tr');
+            line.append(identity(d,'row'));
+            for(const i of cols){
+              const score=d.scores[i];
+              if(!score){line.append(el('td','no-score','—'));continue}
+              const [rate,n]=score;
+              const cell=el('td',rate===50?'draw':rate>50?'positive':'negative');
+              cell.title=d.name+(i?' vs '+data.opponents[i-1].name:'')+' · '+rate+'% · '+n+' partidas';
+              cell.append(el('b','',rate+'%'),el('small','',n.toLocaleString('es-ES')));
+              line.append(cell);
+            }
+            lines.push([normalize(d.name),line]);
+            body.append(line);
+          }
+          filterRows();
+          frame.scrollLeft=0;
+        }
+        select.onchange=draw;search.oninput=filterRows;draw();
+      }
+      let interacted=false;
+      section.oninput=section.onpointerdown=()=>{interacted=true};
+      display(saved);
+      if(saved.date>=new Date().toISOString().slice(0,10))return;
+      fetch(pagesApi+'/api/metagame/'+fmt.toLowerCase()+'/'+view).then(async response=>{
+        if(!response.ok||!section.isConnected)return;
+        const fresh=await response.json();
+        if(fresh.date>saved.date&&!interacted&&!section.contains(document.activeElement))display(fresh);
+      }).catch(()=>{ /* Keep the dated offline data. */ });
+    }
+    if(view!=='meta'){showResults();return}
     const ranking=el('ol','ranking'),source=external(el('a','source')),matrix=external(el('a','source','Cruces y winrates ↗'));
     source.href=snapshot.source;
     matrix.href=snapshot.source+'/winrates';
@@ -239,7 +345,7 @@
     labels.append(el('span','',metrics[0]),el('span','',metrics[1]),sortControl(metrics[2],'winrate'),sortControl(metrics[3],'conv'));
     head.append(sortControl('Deck','name'),labels,el('span','favorable','Gana contra'),el('span','unfavorable','Pierde contra'));
     table.append(head,ranking);
-    app.append(heading,refs,tabs,el('small','meta-note','Top 25 % Conv. compara la presencia en el cuarto superior con la del torneo (1,00× = lo esperado). Se prioriza el Top 12. Si faltan cruces favorables, «Gana contra» se completa por orden de presencia con rivales frente a los que se supera el 50 %. Toca una imagen o pasa el ratón para ver el rival y sus resultados.'),table);
+    app.append(heading,refs,menu,tabs,el('small','meta-note','Top 25 % Conv. compara la presencia en el cuarto superior con la del torneo (1,00× = lo esperado). Se prioriza el Top 12. Si faltan cruces favorables, «Gana contra» se completa por orden de presencia con rivales frente a los que se supera el 50 %. Toca una imagen o pasa el ratón para ver el rival y sus resultados.'),table);
     function artwork(m){
       const img=el('img');
       img.alt='';img.loading='lazy';img.decoding='async';
@@ -1071,7 +1177,7 @@
       document.getElementById(tab).setAttribute('aria-current',tab===(id==='metagame'?'metagame':'sideboards')?'page':'false');
     }
     if(id==='metagame'){
-      metagame(part);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
+      metagame(part,step);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(loadingCommunity&&/^(u-|crear|editar|mis-guias|login|perfil|registro)/.test(id)){app.append(el('p','','Cargando…'));return}
     if(id==='registro'||id==='perfil'||id==='login'||(['crear','editar','mis-guias'].includes(id)&&!username)){

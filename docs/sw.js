@@ -1,6 +1,6 @@
 // Keep this project isolated from other Pages sites on the same origin.
 const cacheName='easysideboard:'+self.registration.scope;
-const files=['./','./index.html','./styles.css','./barlow.ttf','./duelist.webp','./metagame.js','./pioneer.js','./templates.js','./app.js','./pdf.js','./data.js','./catalog.js','./names.js','./model.js','./import.js',
+const files=['./','./index.html','./styles.css','./barlow.ttf','./duelist.webp','./metagame.js','./results.js','./pioneer.js','./templates.js','./app.js','./pdf.js','./data.js','./catalog.js','./names.js','./model.js','./import.js',
   ...Array.from({length:62},(_,i)=>'./art/'+i+'.webp')];
 const assets=new Set(files.map(path=>new URL(path,self.location).href));
 self.oninstall=e=>e.waitUntil((async()=>{

@@ -14,7 +14,7 @@ const env={DB:{batch(stmts){
 const request=(user,method='GET',body,origin='https://test.site',path='/api/guides',cookie='')=>worker.fetch(new Request('https://test.site'+path,{method,headers:{cookie,'oai-authenticated-user-id':user,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
 global.window=global;global.location={hash:''};global.scrollTo=()=>{};
 let nodes=[];
-function node(tag){const n={tag,c:[],classList:{add(){},remove(){}},style:{setProperty(k,v){this[k]=v}},append(...x){this.c.push(...x)},prepend(x){this.c.unshift(x)},focus(){},select(){},showModal(){},close(){this.onclose?.()},remove(){},replaceChildren(){this.c=[]},setAttribute(){},querySelector(t){return nodes.find(x=>x.tag===t)}};nodes.push(n);return n}
+function node(tag){const n={tag,c:[],classList:{add(){},remove(){}},style:{setProperty(k,v){this[k]=v}},append(...x){this.c.push(...x)},prepend(x){this.c.unshift(x)},focus(){},select(){},showModal(){},close(){this.onclose?.()},remove(){},replaceChildren(...children){this.c=children},setAttribute(){},querySelector(t){return nodes.find(x=>x.tag===t)}};nodes.push(n);return n}
 const root=node('main');
 global.document={body:node('body'),createElement:node,getElementById:t=>t==='app'?root:node(t),querySelector:t=>t==='dialog'?null:t==='.brand svg'?{cloneNode:()=>node('svg')}:{}};
 let cookie='';
@@ -23,7 +23,7 @@ global.fetch=async(path,opt={})=>{
  if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
  return r;
 };
-for(const file of ['data','catalog','names','model','import','pdf','metagame','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
+for(const file of ['data','catalog','names','model','import','pdf','metagame','results','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
 const by=t=>nodes.filter(n=>n.tag===t);
 function visit(hash){nodes=[];location.hash='#'+hash;onhashchange()}
@@ -470,10 +470,30 @@ for(const fmt of formats){
   }
  }
 }
+for(const fmt of formats){
+ const route='metagame/'+fmt.toLowerCase();
+ visit(route+'/tournaments');
+ const events=by('a').filter(a=>a.className==='event-row');
+ assert.equal(events.length,20);
+ assert(events.every(a=>a.href.startsWith('https://mtgdecks.net/'+fmt+'/')&&a.target==='_blank'));
+ visit(route+'/winrates');
+ const {decks,opponents}=resultsSnapshot[fmt].winrates;
+ assert.equal(by('tbody')[0].c.length,decks.length);
+ assert.equal(by('thead')[0].c[0].c.length,opponents.length+2);
+ assert(decks.every(d=>d.scores.length===opponents.length+1&&d.cover&&d.scores[0]));
+ const rival=by('select')[0];
+ rival.value='1';rival.onchange();
+ assert.equal(by('tbody')[0].c[0].c.length,3);
+ assert.equal(by('tbody')[0].c[0].c[1].c[0].textContent,decks[0].scores[0][0]+'%');
+}
 console.log('Navigation OK');
 global.fetch=async()=>new Response('',{status:503});
 const savedMeta=await (await request('','GET',undefined,undefined,'/api/metagame/pioneer')).json();
 assert(savedMeta.snapshot);
+for(const view of ['winrates','tournaments']){
+ const saved=await (await request('','GET',undefined,undefined,'/api/metagame/standard/'+view)).json();
+ assert.deepEqual(saved,{...resultsSnapshot.Standard[view],snapshot:true});
+}
 assert.deepEqual(savedMeta.matchups,metaSnapshot.Pioneer.matchups);
 
 // Cross-origin sessions must be isolated from the original site's identity.

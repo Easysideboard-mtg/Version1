@@ -242,7 +242,9 @@ function parseMetagame(fmt,html,matrix){
  return {date:new Date().toISOString().slice(0,10),source:metaSource(fmt),matchups:ranking};
 }
 async function metagameResponse(url){
- const fmt=metagameFormats.find(f=>url.pathname==='/api/metagame/'+f.toLowerCase());
+ const route=url.pathname.match(/^\/api\/metagame\/([a-z]+)(?:\/(winrates|tournaments))?$/);
+ const fmt=metagameFormats.find(f=>f.toLowerCase()===route?.[1]);
+ const view=route?.[2];
  if(!fmt)return fail('Formato desconocido.',404);
  const cache=globalThis.caches?.default;
  const key=url.origin+url.pathname+'?mtgdecks60fill';
@@ -250,18 +252,55 @@ async function metagameResponse(url){
  if(hit)return hit;
  let response;
  try{
-  const pages=await Promise.all(['','/winrates'].map(async path=>{
+  const pages=await Promise.all((view?['/'+view]:['','/winrates']).map(async path=>{
    const res=await fetch(metaSource(fmt)+path,{signal:AbortSignal.timeout?.(15000),headers:{Accept:'text/html','User-Agent':'EasySideboard/1.0 (MTG metagame; daily refresh)'}});
    if(!res.ok)throw Error('MTGDecks '+path+' HTTP '+res.status);
    return res.text();
   }));
-  const data=parseMetagame(fmt,...pages);
+  const data=view?parseResults(fmt,view,pages[0]):parseMetagame(fmt,...pages);
   response=Response.json(data,{headers:{'Cache-Control':'public, max-age=86400'}});
  }catch(err){
   console.error('Metagame refresh',fmt,err.message);
-  const saved=JSON.parse(files['/metagame.js'][1].replace(/^const metaSnapshot=/,'').replace(/;\s*$/,''));
-  response=Response.json({...saved[fmt],snapshot:true},{headers:{'Cache-Control':'public, max-age=900'}});
+  const saved=view?JSON.parse(files['/results.js'][1].slice('const resultsSnapshot='.length).trim().slice(0,-1)):JSON.parse(files['/metagame.js'][1].replace(/^const metaSnapshot=/,'').replace(/;\s*$/,''));
+  response=Response.json({...(view?saved[fmt][view]:saved[fmt]),snapshot:true},{headers:{'Cache-Control':'public, max-age=900'}});
  }
  await cache?.put(key,response.clone()).catch(()=>{});
  return response;
+}
+export function parseResults(fmt,view,html){
+ const clean=s=>decodeMeta(s.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ')).trim();
+ const rows=s=>[...s.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>m[1]);
+ const cells=s=>[...s.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+ const date=new Date().toISOString().slice(0,10);
+ if(view==='tournaments'){
+  const events=[];
+  for(const row of rows(html)){
+   const c=cells(row).map(m=>m[2]);
+   const link=c[2]?.match(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+   if(!link?.[1].startsWith('/'+fmt+'/')||!/-tournament-\d+$/.test(link[1]))continue;
+   const day=c[0].match(/<strong>([^<]+)<\/strong>/)?.[1];
+   if(!day)continue;
+   events.push({day,name:clean(link[2]),url:'https://mtgdecks.net'+decodeMeta(link[1]),
+    players:parseInt(clean(c[3]).replaceAll(',',''))||null,stars:(c[4].match(/glyphicon-star/g)||[]).length});
+  }
+  if(!events.length)throw Error('Missing tournament list');
+  return {date,events};
+ }
+ if(!/id="Matchresult_range_empty"[^>]*checked[^>]*><label[^>]*>60 DAYS/i.test(html))throw Error('Unexpected period');
+ const records=rows(html.split('id="winrates"')[1].split('</table>')[0]);
+ const deck=s=>({name:clean(s),cover:s.match(/data-src="(https:\/\/mtgdecks\.net\/img\/[^"]+)"/)?.[1]});
+ const opponents=[...records.shift().matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].slice(2).map(m=>deck(m[1]));
+ const decks=[];
+ for(const row of records){
+  const c=cells(row);
+  if(c.length!==opponents.length+2)continue;
+  const scores=c.slice(1).map(([,attr,body])=>{
+   const rate=attr.match(/data-winrate="(\d+)"/)?.[1];
+   const count=Number(body.match(/class="matches-number">\s*([\d,]+)/)?.[1]?.replaceAll(',',''));
+   return rate!=null&&count?[+rate,count]:null;
+  });
+  decks.push({...deck(c[0][2]),scores});
+ }
+ if(!opponents.length||!decks.length||!decks[0].scores[0])throw Error('Incomplete winrates');
+ return {date,opponents,decks};
 }
