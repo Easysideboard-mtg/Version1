@@ -1,0 +1,1 @@
+CREATE TABLE profiles (owner TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);

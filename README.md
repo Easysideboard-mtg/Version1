@@ -1,0 +1,29 @@
+# EasySideboard
+
+Sideboards de Magic: The Gathering, editor de listas, metagame y descargas PDF.
+
+[Web de GitHub Pages](https://easysideboard-mtg.github.io/Version1/) · [Sitio original](https://rakdos-sideboard-guide.cosmic-melon-1707.chatgpt.site/)
+
+## Publicar
+
+La carpeta `docs/` contiene la web lista para publicar. En [Settings → Pages](https://github.com/Easysideboard-mtg/Version1/settings/pages), elige **Deploy from a branch**, rama **main**, carpeta **/docs** y guarda. GitHub Pages publicará los cambios de esa carpeta en cada push a main. No hace falta copiar la compilación ni añadir claves. El primer despliegue puede tardar unos minutos.
+
+Las rutas de imágenes y scripts son relativas. Los enlaces a mazos usan el fragmento de la URL, por ejemplo `/Version1/#metagame/modern`. El service worker revalida los archivos públicos y permite consultarlos sin conexión tras la primera carga.
+
+## Desarrollo y pruebas
+
+Usa Node.js 24. No se requieren paquetes externos.
+
+- `npm test` compila y ejecuta las pruebas con una base de datos en memoria.
+- `npm run dev` inicia la aplicación en local con datos temporales. El usuario de demostración es solo para desarrollo.
+- `npm run build` genera el servidor en `dist/server/index.js`.
+
+## Cuentas y datos
+
+Pages sirve HTML, CSS, JavaScript e imágenes. El sitio original mantiene la API HTTPS y la base de datos compartida. En Pages hay que iniciar sesión por correo o nombre de usuario y contraseña. La sesión se guarda en la pestaña durante un máximo de 12 horas. Las cookies y la identidad de la plataforma del sitio original no se comparten.
+
+El origen autorizado es `https://easysideboard-mtg.github.io`. Solo aloja código de confianza bajo ese origen, que GitHub comparte entre repositorios de la cuenta. Para cambiar el dominio revisa `docs/import.js` y `worker.mjs`.
+
+El despliegue de Pages no actualiza la API. Si cambias `worker.mjs` o las migraciones de `drizzle/`, despliega el servidor por separado en un entorno compatible con Workers y D1, con el enlace de base de datos `DB`. El encabezado de identidad de plataforma solo debe proceder de un proxy de confianza que elimine valores enviados por el cliente. No despliegues el servidor de desarrollo en Internet.
+
+El metagame utiliza la última copia fechada disponible si MTGDecks no responde. Las cuentas, las sesiones y las bases de datos reales quedan fuera del repositorio.

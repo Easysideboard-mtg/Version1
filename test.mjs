@@ -1,0 +1,449 @@
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync as read} from 'node:fs';
+import {runInThisContext} from 'node:vm';
+import assert from 'node:assert/strict';
+import worker from './dist/server/index.js';
+const db=new DatabaseSync(':memory:');
+db.exec(read('drizzle/0000_guides.sql','utf8'));
+db.exec(read('drizzle/0001_profiles.sql','utf8'));
+db.exec(read('drizzle/0002_community.sql','utf8'));
+const env={DB:{batch(stmts){
+ db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
+ catch(e){db.exec('ROLLBACK');throw e}
+},prepare(q){return {bind(...v){return {all:()=>({results:db.prepare(q).all(...v)}),run:()=>db.prepare(q).run(...v)}}}}}};
+const request=(user,method='GET',body,origin='https://test.site',path='/api/guides',cookie='')=>worker.fetch(new Request('https://test.site'+path,{method,headers:{cookie,'oai-authenticated-user-id':user,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+global.window=global;global.location={hash:''};global.scrollTo=()=>{};
+let nodes=[];
+function node(tag){const n={tag,c:[],classList:{add(){},remove(){}},style:{setProperty(k,v){this[k]=v}},append(...x){this.c.push(...x)},prepend(x){this.c.unshift(x)},focus(){},select(){},showModal(){},close(){this.onclose?.()},remove(){},replaceChildren(){this.c=[]},setAttribute(){},querySelector(t){return nodes.find(x=>x.tag===t)}};nodes.push(n);return n}
+const root=node('main');
+global.document={body:node('body'),createElement:node,getElementById:t=>t==='app'?root:node(t),querySelector:t=>t==='dialog'?null:t==='.brand svg'?{cloneNode:()=>node('svg')}:{}};
+let cookie='';
+global.fetch=async(path,opt={})=>{
+ const r=await request('',opt.method,opt.body&&JSON.parse(opt.body),undefined,path,cookie);
+ if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
+ return r;
+};
+for(const file of ['data','catalog','names','model','import','pdf','metagame','pioneer','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
+await new Promise(r=>setTimeout(r,10));
+const by=t=>nodes.filter(n=>n.tag===t);
+function visit(hash){nodes=[];location.hash='#'+hash;onhashchange()}
+const profile=(u,name)=>request(u,name?'POST':'GET',name?{name}:undefined,undefined,'/api/profile');
+assert.equal((await profile('')).status,200);
+assert.equal((await profile('a')).status,200);
+assert.equal((await request('a')).status,403);
+assert(by('a').some(a=>a.textContent==='Registrarse'));
+const [signup,headline,subtitle]=by('div').filter(n=>n.className==='poster').at(-1).c;
+assert.equal(subtitle.textContent,'Preparado para descargar directamente en PDF interactivo para tu móvil o para imprimir.');
+assert.equal(signup.textContent,'Regístrate');
+assert.equal(signup.href,'#registro/crear');
+assert.equal(headline.textContent+headline.c[0].textContent,'Y crea tu Sideboard personalizado');
+assert(!by('a').some(a=>a.href==='#crear'||a.textContent==='Crear Sideboard'));
+assert(!by('button').some(b=>b.textContent==='Mis Sideboards'));
+visit('crear');
+assert.equal(by('textarea').length,0);
+assert(!by('button').some(b=>b.textContent==='Mis Sideboards'));
+visit('registro');
+by('input')[0].value=' Alicia ';
+by('input')[1].value='alice@example.org';by('input')[2].value='local-test-password';
+await by('form')[0].onsubmit({preventDefault(){}});
+assert.equal((await api('GET',null,'/api/profile')).name,'Alicia');
+const prior=cookie;
+await api('POST',{},'/api/logout');
+assert.equal((await (await request('','GET',undefined,undefined,'/api/profile',prior)).json()).name,null);
+await assert.rejects(api('POST',{login:'Alicia',password:'incorrect-password'},'/api/login'));
+await api('POST',{login:'Alicia',password:'local-test-password'},'/api/login');
+assert(by('a').some(a=>a.textContent==='Alicia'));
+assert.equal((await (await profile('b')).json()).name,null);
+assert.equal((await profile('b','Bruno')).status,200);
+visit('mis-guias');
+assert.deepEqual(formats,['Modern','Legacy','Pauper','Premodern','Pioneer','Standard']);
+assert.deepEqual(by('button').map(b=>b.textContent),[...formats,'Sideboards de usuarios','Mis Sideboards']);
+assert(by('a').some(a=>a.textContent==='Crear Sideboard'&&a.href==='#crear'));
+assert.equal(by('a').filter(a=>a.className==='hero').length,0);
+visit('');
+const signedPoster=by('div').find(n=>n.className==='poster');
+assert.deepEqual(signedPoster.c.map(n=>n.tag),['h1','a','p']);
+assert.equal(signedPoster.c[1].textContent,'Crear Sideboard');
+const library=runInThisContext('imported');
+assert.equal(library.length,39);
+assert(!library.some(d=>d.id==='mod-d09'));
+assert.equal((await request('')).status,401);
+assert.equal((await request('a','POST',{},'https://other.site')).status,403);
+assert.equal((await request('b','POST',{})).status,400);
+for(let i=0;i<62;i++)assert.equal((await worker.fetch(new Request('https://test.site/art/'+i+'.webp'),env)).status,200);
+let plans=0,rows=0;
+for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOARD_DATA},...library]){
+ visit(d.id);
+ assert.equal(d.data.matchups.length,20);
+ assert(by('button').some(b=>b.className==='pdf-download'));
+ assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/Count 1 /Kids'));
+ assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/MediaBox [0 0 595.28 841.89]'));
+ assert.equal(by('img')[0].src,d.art||'art/45.webp');
+ assert.equal(by('img').length,d.data.matchups.length+1);
+ assert.equal(by('a').find(a=>a.className==='source').target,'_blank');
+ assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
+ const covers=by('img').slice(1).map(img=>img.src);
+ visit(d.id+'/lista');
+ assert.equal(by('div').filter(n=>n.className==='card-rows').length,2);
+ const links=by('a').filter(a=>a.className==='list-card');
+ const groups=[...cardGroups(d.data.deck.main),...cardGroups(d.data.deck.sideboard)];
+ const cards=groups.flatMap(g=>g.cards);
+ assert.equal(cards.length,d.data.deck.main.length+d.data.deck.sideboard.length);
+ assert.deepEqual(by('h3').map(h=>h.textContent),groups.map(g=>g.title+' ('+totalCards(g.cards)+')'));
+ assert(!groups.some(g=>g.title==='Otras cartas'));
+ if(d.id==='mod-d01')assert.deepEqual(cardGroups(d.data.deck.main).map(g=>[g.title,totalCards(g.cards)]),[['Criaturas',28],['Instantáneos',7],['Encantamientos',4],['Tierras',22]]);
+ assert.equal(links.length,cards.length);
+ links.forEach((a,i)=>{
+   assert.equal(a.c[2].textContent,cards[i].name);
+   assert.equal(a.c[1].textContent,cards[i].quantity+'×');
+   assert.match(a.href,/^https:\/\/scryfall\.com\/card\/[^/]+\/[^/]+\//);
+   assert(a.c[0].src);
+   rows++;
+ });
+ if(d.id==='rakdos'){
+   const a=links[0];
+   global.innerWidth=1280;global.innerHeight=800;
+   a.isConnected=true;a.getBoundingClientRect=()=>({top:120,left:40,width:530,height:60});
+   a.onpointerenter({pointerType:'mouse',clientX:80,clientY:100});
+   a.onpointermove({pointerType:'mouse',clientX:120,clientY:120});
+   await new Promise(r=>setTimeout(r,140));
+   const img=by('img').at(-1);
+   assert.equal(img.className,'floating-card');
+   assert(img.src.includes('/large/front/'));
+   assert.equal(img.style.left,'136px');
+   assert.equal(img.style.top,'12px');
+   a.onpointermove({pointerType:'mouse',clientX:1260,clientY:790});
+   assert.equal(parseFloat(img.style.left)+335,1244);
+   assert(parseFloat(img.style.top)+335*680/488<=789);
+   a.onpointermove({pointerType:'mouse',clientX:400,clientY:400});
+   assert.equal(img.style.left,'416px');
+   assert.equal(parseFloat(img.style.top)+335*680/488/2,400);
+   img.remove=()=>{img.removed=true};
+   a.onpointerleave();assert(img.removed);
+   a.onpointerdown({pointerType:'touch'});
+   a.onclick({preventDefault(){}});
+   assert.equal(by('dialog').at(-1).c[2].href,a.href);
+ }
+ for(const m of d.data.matchups){
+  visit(d.id+'/'+m.id);plans++;
+  assert.equal(totalCards(m.in),totalCards(m.out));
+  if(!m.in.length)assert(by('small').some(a=>a.textContent.startsWith('Sin cambios')));
+  assert.equal(by('p').length,0);
+  assert(!by('h2').some(h=>h.textContent==='Plan de partida'));
+  const swaps=by('div').find(n=>n.className==='plans swaps');
+  assert.deepEqual(swaps.c.map(n=>n.className||n.tag),['in','svg','out']);
+  const banner=by('div').find(n=>n.className==='hero deck-banner rival-banner');
+  assert.equal(banner.c[0].src,d.art||"art/45.webp");
+  assert.equal(banner.c[2].src,covers[d.data.matchups.indexOf(m)]);
+  assert.equal(banner.c[1].c.map(n=>n.textContent).join(''),d.name+' VS '+m.name);
+  assert.equal(by('button').length,0);
+  assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
+  for(const [k,z] of [['in','sideboard'],['out','main']])for(const c of m[k])assert(d.data.deck[z].find(x=>x.name===c.name)?.quantity>=c.quantity);
+  assert.equal(by('img').length,2+m.in.length+m.out.length);
+  assert(by('img').every(img=>/^(https:\/\/cards.scryfall.io\/|art\/\d+)/.test(img.src)));
+ }
+}
+visit('crear');
+const btn=t=>by('button').find(b=>b.textContent===t);
+by('input')[0].value='Personal';
+by('select')[0].value='Modern';by('select')[0].onchange();
+const search=by('input')[1];search.value='Lightning Bol';search.oninput();
+assert(by('option').some(o=>o.value==='Lightning Bolt'));
+search.value='Lightning Bolt';btn('+ Mainboard').onclick();
+assert(by('h2').some(h=>h.textContent==='Mainboard · 1'));
+btn('−').onclick();
+by('textarea').forEach((t,i)=>t.value=library[0].data.deck[i?'sideboard':'main'].map(c=>c.quantity+' '+c.name).join('\n'));
+await btn('Importar lista').onclick();
+const cover=by('select')[1];cover.value=library[0].cover;cover.onchange();
+btn('Editar emparejamientos →').onclick();
+assert.equal(by('button').filter(b=>b.className==='rival').length,20);
+const columns=()=>by('div').filter(n=>n.className?.startsWith('move-col')).slice(-2);
+const save=btn('Publicar Sideboard');
+const col=columns()[0];let drag;
+const originalArrows=columns().map(c=>c.c.find(r=>r.className==='plan-card').c.slice(1));
+let scrollCalls=0;
+global.scrollTo=()=>scrollCalls++;
+col.c.find(r=>r.className==='plan-card').c[0].ondragstart({dataTransfer:{setData:(k,v)=>drag=v}});
+col.c[0].ondrop({preventDefault(){},dataTransfer:{getData:()=>drag}});
+assert(save.disabled);
+const firstRow=i=>columns()[i].c.find(r=>r.className==='plan-card').c;
+assert(!firstRow(0)[2].disabled);
+columns()[0].c[0].c[1].onclick();
+assert(!save.disabled);
+for(const [i,z,label,upColor,downColor] of [[0,'main','Out','out','in'],[1,'sideboard','In','in','out']]){
+ const [piece,up,down]=firstRow(i);
+ const {quantity,name}=cardGroups(library[0].data.deck[z])[0].cards[0];
+ assert.equal(up.className,'move-arrow move-'+upColor);
+ assert.equal(down.className,'move-arrow move-'+downColor);
+ assert.equal(up.textContent,'↑');
+ assert.equal(down.textContent,'↓');
+ const check=n=>{
+  assert.equal(columns()[i].c[0].c[0].textContent,'↑ '+label+' · '+n);
+  assert.equal(piece.c[1].textContent,(quantity-n)+'× '+name);
+  assert.equal(up.disabled,n===quantity);
+  assert.equal(down.disabled,n===0);
+ };
+ check(0);
+ for(let n=1;n<=quantity;n++){up.onclick();check(n)}
+ for(let n=quantity-1;n>=0;n--){down.onclick();check(n)}
+ up.onclick();check(1);
+ assert.equal(save.disabled,i===0);
+}
+assert.equal(scrollCalls,0);
+for(const i of [0,1])for(const j of [1,2])assert.equal(firstRow(i)[j],originalArrows[i][j-1]);
+global.scrollTo=()=>{};
+const picker=by('div').find(n=>n.className==='rivals');
+assert.equal(picker.c[0].textContent,'+');
+picker.c[0].onclick();
+const rivalForm=by('form').at(-1);
+const [rivalName,rivalCard]=by('input').slice(-2);
+rivalName.value='Test Burn';
+rivalCard.value='Imaginary Test Card';rivalCard.oninput();
+rivalForm.onsubmit({preventDefault(){}});
+assert.equal(picker.c.length,21);
+rivalCard.value='Black Lotus';rivalCard.oninput();
+assert.equal(by('img').at(-1).src,details('Black Lotus')[1]);
+rivalForm.onsubmit({preventDefault(){}});
+assert.equal(picker.c.length,22);
+assert.equal(picker.c[1].c[1].textContent,'Test Burn');
+firstRow(0)[1].onclick();assert(save.disabled);
+firstRow(1)[1].onclick();assert(!save.disabled);
+await save.onclick();
+const saved=await api();
+assert.equal(saved.length,1);
+const id=saved[0].id;
+const [custom]=saved[0].customRivals;
+assert.equal(custom.cover,'Black Lotus');
+assert.deepEqual(Object.keys(saved[0].plans),['mod-p01',custom.id]);
+assert.equal(guide(saved[0]).data.matchups[0].name,'Test Burn');
+for(const interactive of [true,false]){
+ const pdf=Buffer.from(guidePDF(guide(saved[0]),interactive)).toString('latin1');
+ assert(pdf.includes('Test Burn'));
+ assert(pdf.includes('/Count '+(interactive?22:1)+' /Kids'));
+}
+await assert.rejects(api('PUT',{...saved[0],customRivals:[]}));
+await assert.rejects(api('PUT',{...saved[0],customRivals:[custom,custom]}));
+assert.equal(guide(saved[0]).data.matchups.filter(m=>m.pending).length,19);
+visit(id);
+assert(by('a').some(a=>a.href==='#editar/'+id));
+const direct=by('a').find(a=>a.textContent==='Editar emparejamientos');
+assert.equal(root.c[root.c.indexOf(direct)+1].placeholder,'Buscar rival…');
+assert.equal(direct.className,'create edit-matchups');
+assert.equal(direct.href,'#editar/'+id+'/emparejamientos');
+visit(direct.href.slice(1));
+assert.equal(by('input').length,0);
+const navigation=by('div').find(d=>d.className==='actions edit-navigation');
+assert.equal(navigation.c[1].textContent,'Editar lista');
+const backToDeck=navigation.c[0];
+assert.equal(backToDeck.textContent,'← Volver al Sideboard');
+assert.equal(backToDeck.href,'#'+id);
+backToDeck.onclick({preventDefault(){assert.fail('Unchanged deck should navigate')}});
+const right=by('div').find(d=>d.className==='plan-right');
+assert.equal(right.c[0].className,'match-toolbar');
+assert.deepEqual(right.c[0].c[1].c.map(b=>b.textContent),['Restablecer este rival','Marcar sin cambios']);
+assert(right.c.find(d=>d.className==='plan-cols'));
+btn('Restablecer este rival').onclick();
+global.confirm=()=>false;
+let prevented=false;
+backToDeck.onclick({preventDefault(){prevented=true}});
+assert(prevented);
+visit(backToDeck.href.slice(1));
+assert.equal(by('h1')[0].textContent,'Personal');
+for(const m of guide(saved[0]).data.matchups){
+ visit(id+'/'+m.id);
+ if(m.id===custom.id)assert.equal(by('img')[1].src,details(custom.cover)[1]);
+ assert.equal(by('h1')[0].c.map(n=>n.textContent).join(''),'Personal VS '+m.name);
+ const edit=by('a').find(a=>a.textContent==='Editar emparejamiento');
+ assert.equal(edit.className,'create edit-matchups');
+ assert.equal(edit.href,direct.href+'/'+m.id);
+ visit(edit.href.slice(1));
+ assert.equal(by('div').find(d=>d.className==='match-toolbar').c[0].textContent,m.name);
+ assert.equal(columns()[0].c[0].c[0].textContent,'↑ Out · '+totalCards(m.out));
+}
+visit('editar/'+id+'/emparejamientos/missing');
+assert(!by('div').some(d=>d.className==='match-toolbar'));
+visit(id+'/lista');
+assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
+visit('editar/'+id);
+assert.equal(by('input')[0].value,'Personal');
+const directSave=btn('Guardar cambios');
+by('input')[0].value='';await directSave.onclick();
+assert(!directSave.disabled);
+by('input')[0].value='Personal editado';
+btn('+').onclick();
+await directSave.onclick();
+const [updated]=await api();
+assert.equal(updated.id,id);
+assert.equal(updated.name,'Personal editado');
+assert.equal(totalCards(updated.deck.main),totalCards(saved[0].deck.main)+1);
+assert.deepEqual(updated.plans,saved[0].plans);
+assert.deepEqual(updated.customRivals,saved[0].customRivals);
+visit('editar/'+id);
+assert.equal(by('input')[0].value,'Personal editado');
+by('input')[0].value='Personal';
+btn('−').onclick();
+await btn('Guardar cambios').onclick();
+visit('editar/'+id);
+btn('Editar emparejamientos →').onclick();
+assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'✓ Test Burn');
+assert.equal((await request('b','PUT',saved[0])).status,403);
+const broken=structuredClone(saved[0]);broken.plans['mod-p01'].in=[];
+await assert.rejects(api('PUT',broken));
+await api('PUT',saved[0]);
+for(let i=0;i<2;i++)assert.equal((await (await request('b','POST',{id,like:true},undefined,'/api/vote')).json()).votes,1);
+const [pub]=await (await request('','GET',undefined,undefined,'/api/community')).json();
+assert.deepEqual(pub.customRivals,[custom]);
+assert(!pub.mine&&!pub.owner&&!pub.email&&pub.author==='Alicia'&&pub.views===1);
+visit('mis-guias');
+assert.deepEqual(by('a').filter(a=>a.className==='hero').map(a=>a.href),['#'+id]);
+visit('');
+const homeHash=location.hash;
+const resultBox=by('div').find(n=>n.className==='deck-results');
+const shown=()=>resultBox.c.find(n=>n.className==='library').c.map(a=>a.href);
+assert(shown().includes('#rakdos'));
+btn('Sideboards de usuarios').onclick();
+assert.equal(location.hash,homeHash);
+assert.deepEqual(shown(),['#'+id]);
+btn('Más visitados').onclick();
+assert.deepEqual(shown(),['#'+id]);
+btn('Modern').onclick();
+assert(shown().includes('#rakdos'));
+assert.equal(by('div').filter(n=>n.className==='poster').length,1);
+visit('comunidad');assert(by('a').some(a=>a.href==='#'+id));
+assert(by('div').some(n=>n.className==='poster'));
+visit(id);
+btn('Duplicar Sideboard en mi perfil').onclick();
+by('input').at(-1).value='Mi copia';
+await by('form').at(-1).onsubmit({preventDefault(){}});
+const copy=(await api()).find(g=>g.name==='Mi copia');
+assert(copy&&copy.id!==id);
+for(const key of ['deck','format','cover','plans','customRivals'])assert.deepEqual(copy[key],saved[0][key]);
+copy.plans={};await api('PUT',copy);
+assert.deepEqual((await api()).find(g=>g.id===id).plans,saved[0].plans);
+await api('DELETE',{id:copy.id});
+await request('b','DELETE',{id});assert.equal((await api()).length,1);
+await api('DELETE',{id});assert.equal((await api()).length,0);
+
+console.log(rows,'card links OK',plans,'plans OK, account isolation and import OK');
+assert.equal(pioneerLists.length,10);
+for(const g of pioneerLists){
+ visit(g.id);
+ assert.equal(by('a').filter(a=>a.className==='match').length,20);
+ assert.equal(totalCards(g.deck.sideboard),15);
+ assert(totalCards(g.deck.main)>=60);
+ assert.deepEqual(g.plans,{});
+ assert(by('button').some(b=>b.textContent==='Duplicar Sideboard en mi perfil'));
+ visit(g.id+'/lista');
+ assert(by('a').some(a=>a.href===g.source));
+}
+assert.equal((await request('b','POST',pioneerLists[0])).status,201);
+for(const fmt of formats){
+ visit('metagame/'+fmt.toLowerCase());
+ assert.equal(by('li').length,20);
+ assert.equal(by('a').filter(a=>a.className==='meta-entry').length,20);
+ const rows=metaSnapshot[fmt].matchups;
+ const destinations=new Map(by('li').map((li,i)=>[rows[i].name,li.c[0].href]));
+ for(const d of [...library,...pioneerLists,...(fmt==='Modern'?[{id:'rakdos',format:fmt}]:[])].filter(d=>d.format===fmt)){
+  assert([...destinations.values()].includes('#'+d.id),d.name||d.id);
+ }
+ if(fmt==='Modern')assert.equal(destinations.get('Dimir Frog'),'#mod-d03');
+ if(fmt==='Standard')assert.equal(destinations.get('Dimir Midrange'),'#sta-d06');
+
+ for(const [i,row] of by('li').entries()){
+  const m=rows[i],conversion=row.c[1].c[3];
+  assert.deepEqual(row.c[0].c.map(n=>n.tag),['img','div']);
+  const winrate=row.c[1].c[2];
+  assert.equal(winrate.className==='low-winrate',Number.isFinite(m.winrate)&&m.winrate<50);
+  assert.equal(winrate.className==='high-winrate',Number.isFinite(m.winrate)&&m.winrate>50);
+  assert.equal(conversion.className==='low-conversion',Number.isFinite(m.conv)&&m.conv<1);
+  assert.equal(conversion.className==='high-conversion',Number.isFinite(m.conv)&&m.conv>1);
+  assert.equal(conversion.className==='even-stat',m.conv===1);
+  assert.equal(winrate.className==='even-stat',m.winrate===50);
+  for(const [col,items] of [[row.c[2],m.wins],[row.c[3],m.losses]]){
+   assert.equal(col.c.filter(n=>n.className==='pair-slot').length,items.length);
+   for(const slot of col.c.filter(n=>n.className==='pair-slot')){
+    assert.deepEqual(slot.c[0].c.map(n=>n.tag),['img']);
+   }
+  }
+ }
+ const ranking=by('ol').find(list=>list.className==='ranking');
+ const displayed=()=>ranking.c.map(li=>li.c[0].c[1].c[0].textContent);
+ const original=rows.map(m=>m.name);
+ for(const [title,key] of [['Deck','name'],['Winrate','winrate'],['Top 25 % Conv.','conv']]){
+  const toggle=by('button').find(b=>b.textContent===title);
+  toggle.onclick();
+  const expected=rows.slice().sort((a,b)=>key==='name'?a.name.localeCompare(b.name,'es',{numeric:true,sensitivity:'base'}):(b[key]??-1)-(a[key]??-1));
+  assert.deepEqual(displayed(),expected.map(m=>m.name));
+  toggle.onclick();
+  assert.deepEqual(displayed(),original);
+ }
+ const top=new Set(rows.slice(0,12).map(m=>m.name));
+ assert.equal(by('img').length,rows.reduce((n,m)=>n+1+m.wins.length+m.losses.length,0));
+ for(const img of by('img')){
+  assert(img.src.startsWith('meta/'));
+  assert.equal(read('docs/'+img.src).toString('ascii',8,12),'WEBP');
+ }
+ global.innerWidth=390;global.innerHeight=820;
+ const slot=by('li')[0].c[2].c[0],trigger=slot.c[0],opponent=rows[0].wins[0];
+ trigger.getBoundingClientRect=()=>({left:320,width:46,top:200,bottom:244});
+ slot.onpointerenter({pointerType:'mouse'});
+ const popup=slot.c[1];
+ assert.equal(popup.c[1].textContent,opponent.name);
+ const dest=destinations.get(opponent.name);
+ if(dest?.startsWith('#'))assert.equal(popup.c[3].href,dest);
+ trigger.onclick({pointerType:'touch'});
+ trigger.onclick({pointerType:'touch'});
+ assert.equal(slot.c[2].c[1].textContent,opponent.name);
+ slot.onkeydown({key:'Escape'});
+ assert.equal(by('div').filter(n=>n.className==='meta-head').length,1);
+ for(const label of ['Presencia','Tier','Winrate','Top 25 % Conv.','Gana contra','Pierde contra']){
+  assert.equal(nodes.filter(n=>n.textContent===label).length,1);
+ }
+ assert(by('a').some(a=>a.href==='https://mtgdecks.net/'+fmt+'/winrates'));
+ for(const m of metaSnapshot[fmt].matchups){
+  assert(m.meta>0&&m.meta<100&&/^[ABC]$/.test(m.tier));
+  assert(m.winrate>=0&&m.winrate<=100&&m.conv>=0);
+  assert(m.source.startsWith('https://mtgdecks.net/'+fmt+'/'));
+  for(const [items,dir] of [[m.wins,1],[m.losses,-1]]){
+   assert(items.length<=3);
+   assert.equal(new Set(items.map(x=>x.name)).size,items.length);
+   let lastRank=12;
+   for(const x of items){
+    assert(x.cover&&x.name!==m.name&&x.n>0&&(x.rate-50)*dir>0);
+    if(top.has(x.name))assert.equal(lastRank,12);
+    else{
+     assert.equal(dir,1);
+     assert(x.rank>lastRank);
+     if(x.rank<=20)assert.equal(rows[x.rank-1].name,x.name);
+     lastRank=x.rank;
+    }
+   }
+  }
+ }
+}
+console.log('Navigation OK');
+global.fetch=async()=>new Response('',{status:503});
+const savedMeta=await (await request('','GET',undefined,undefined,'/api/metagame/pioneer')).json();
+assert(savedMeta.snapshot);
+assert.deepEqual(savedMeta.matchups,metaSnapshot.Pioneer.matchups);
+
+// Cross-origin sessions must be isolated from the original site's identity.
+const pages='https://easysideboard-mtg.github.io';
+const pagesRequest=(path,method='GET',body,session='')=>worker.fetch(new Request('https://test.site/api/'+path,{
+ method,headers:{Origin:pages,'X-Easy-Session':session,'Content-Type':'application/json',
+ 'oai-authenticated-user-id':'b',cookie},body:JSON.stringify(body)
+}),env);
+const preflight=await pagesRequest('login','OPTIONS');
+assert.equal(preflight.status,204);
+assert.equal(preflight.headers.get('access-control-allow-origin'),pages);
+assert.equal((await (await pagesRequest('profile')).json()).name,null);
+const reg=await pagesRequest('register','POST',{login:'pages@example.org',name:'PagesDemo',password:'only-for-local-tests'});
+assert(!reg.headers.has('set-cookie'));
+const {session}=await reg.json();
+assert(session);
+assert.equal((await (await pagesRequest('profile','GET',undefined,session)).json()).name,'PagesDemo');
+assert.equal((await pagesRequest('guides','POST',pioneerLists[0],session)).status,201);
+assert.equal((await pagesRequest('logout','POST',{},session)).status,200);
+assert.equal((await (await pagesRequest('profile','GET',undefined,session)).json()).name,null);
+assert.equal((await request('','POST',{},'https://unrelated.github.io','/api/login')).status,403);
+console.log('Pages API isolation OK');

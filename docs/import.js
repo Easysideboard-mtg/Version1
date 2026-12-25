@@ -1,0 +1,63 @@
+const formats=['Modern','Legacy','Pauper','Premodern','Pioneer','Standard'];
+const pagesApi=location.origin==='https://easysideboard-mtg.github.io'
+ ?'https://rakdos-sideboard-guide.cosmic-melon-1707.chatgpt.site':'';
+async function api(method='GET',payload,path='/api/guides'){
+ const opt={method,cache:'no-store'};
+ if(payload){opt.headers={'Content-Type':'application/json'};opt.body=JSON.stringify(payload)}
+ if(pagesApi){
+  if(!path.startsWith('/api/'))throw Error('Ruta de API incorrecta.');
+  opt.credentials='omit';
+  opt.redirect='error';
+  const session=sessionStorage.getItem('Version1.session');
+  if(session)opt.headers={...opt.headers,'X-Easy-Session':session};
+ }
+ const res=await fetch(pagesApi+path,opt);
+ if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'No se pudo completar la solicitud.');
+ const result=await res.json();
+ if(pagesApi){
+  if(result.session){
+   sessionStorage.setItem('Version1.session',result.session);
+   delete result.session;
+  }
+  if(path==='/api/logout'||(path==='/api/profile'&&!result.name))sessionStorage.removeItem('Version1.session');
+ }
+ return result;
+}
+function parseList(raw){
+ const rows=new Map();
+ for(let line of raw.split(/\r?\n/)){
+  line=line.trim();
+  if(!line||/^(deck|mainboard|main deck|sideboard|mazo|banquillo):?$/i.test(line))continue;
+  const m=line.match(/^(\d+)[xX]?\s+(.+)$/);
+  if(!m||+m[1]<1)throw Error('Revisa esta línea: '+line);
+  const name=m[2].replace(/\s+\([A-Za-z0-9]+\)\s+\S+.*$/,'').trim();
+  rows.set(name,(rows.get(name)||0)+Number(m[1]));
+ }
+ return [...rows].map(([name,quantity])=>({name,quantity}));
+}
+async function resolveCards(deck,report){
+ for(const zone of ['main','sideboard']){
+  const rows=new Map();
+  for(const c of deck[zone]){
+   let key=normalize(c.name);
+   if(!known.has(key)){
+    report('Consultando en Scryfall · '+c.name);
+    await new Promise(r=>setTimeout(r,350));
+    const r=await fetch('https://api.scryfall.com/cards/named?exact='+encodeURIComponent(c.name),{signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw Error(r.status===404?'No encuentro «'+c.name+'». Usa el nombre en inglés.':'Scryfall no responde. Vuelve a intentarlo en unos minutos.');
+    const a=await r.json(),f=a.card_faces?.[0]||a;
+    const url=(a.image_uris||f.image_uris)?.art_crop;
+    if(!url)throw Error('Falta la ilustración de '+c.name);
+    const val=[a.name,url,a.artist||'',f.type_line||'',f.oracle_text||'',a.cmc||0,f.mana_cost||'',a.scryfall_uri.split('?')[0].split('/card/')[1]];
+    catalog[a.name]=val;indexCard(a.name);known.set(key,a.name);
+   }
+   const name=known.get(key);details(name);
+   rows.set(name,(rows.get(name)||0)+c.quantity);
+  }
+  deck[zone]=[...rows].map(([name,quantity])=>({name,quantity}));
+ }
+}
+function checkDeck(deck){
+ const n=totalCards(deck.main),s=totalCards(deck.sideboard);
+ if(n<60||n>250||s>15)throw Error('Hay '+n+' cartas principales y '+s+' de banquillo. Admite de 60 a 250 principales y hasta 15 de banquillo.');
+}

@@ -1,0 +1,263 @@
+const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store',...headers}});
+const fail=(error,status=400)=>json({error},status);
+const bytes=s=>new TextEncoder().encode(s);
+const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
+const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+const digest=async s=>hex(await crypto.subtle.digest('SHA-256',bytes(s)));
+async function passwordHash(password,salt){
+ const key=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveBits']);
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-512',salt:bytes(salt),iterations:100000},key,256));
+}
+const cookie=(token,age)=>'__Host-easy='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
+const usernameOK=s=>typeof s==='string'&&/^[\p{L}\p{N}_. -]{2,32}$/u.test(s);
+function cleanGuide(g){
+ if(typeof g?.name!=='string'||!g.name.trim()||g.name.length>60||!['Modern','Legacy','Standard','Pauper','Pioneer','Premodern'].includes(g.format))return;
+ const deck={},plans={};
+ function cards(rows,source){
+  if(!Array.isArray(rows))throw Error();
+  const names=new Set();
+  return rows.map(({name,quantity})=>{
+   if(typeof name!=='string'||!name.trim()||name.length>200||names.has(name)||!Number.isInteger(quantity)||quantity<1||quantity>250)throw Error();
+   if(source&&!source.some(c=>c.name===name&&c.quantity>=quantity))throw Error();
+   names.add(name);return {name,quantity};
+  });
+ }
+ const sum=rows=>rows.reduce((s,c)=>s+c.quantity,0);
+ try{
+  for(const z of ['main','sideboard'])deck[z]=cards(g.deck[z]);
+  if(sum(deck.main)<60||sum(deck.main)>250||sum(deck.sideboard)>15)return;
+  if(![...deck.main,...deck.sideboard].some(c=>c.name===g.cover))return;
+  const ids=new Set();
+  const customRivals=(g.customRivals??[]).map(({id,name,cover})=>{
+   if(typeof id!=='string'||!/^custom-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||ids.has(id))throw Error();
+   if(typeof name!=='string'||!name.trim()||name.length>60||typeof cover!=='string'||!cover.trim()||cover.length>200)throw Error();
+   ids.add(id);
+   return {id,name:name.trim(),cover:cover.trim()};
+  });
+  for(const [id,p] of Object.entries(g.plans||{})){
+   if(!ids.has(id)&&(!new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$').test(id)||g.format==='Premodern'))return;
+   const incoming=cards(p.in,deck.sideboard),out=cards(p.out,deck.main);
+   if(sum(incoming)!==sum(out))return;
+   plans[id]={in:incoming,out};
+  }
+  return {name:g.name.trim(),format:g.format,cover:g.cover,deck,plans,customRivals,date:new Date().toISOString().slice(0,10)};
+ }catch{return}
+}
+const pagesOrigin='https://easysideboard-mtg.github.io';
+async function handle(req,db,url,pages=false){
+ const path=url.pathname.slice(5),method=req.method,now=Date.now();
+ const st=(q,...v)=>db.prepare(q).bind(...v);
+ const one=async(...args)=>(await st(...args).all()).results[0];
+ let body={};
+ if(method!=='GET'){
+  if((!pages&&req.headers.get('Origin')!==url.origin)||req.headers.get('Content-Type')!=='application/json')return fail('Origen no válido.',403);
+  const raw=await req.text();
+  if(raw.length>90000)return fail('Lista demasiado grande.',413);
+  try{body=JSON.parse(raw)||{}}catch{return fail('Solicitud no válida.')}
+ }
+ // The Pages origin cannot use the site's cookies or platform identity.
+ const token=pages?req.headers.get('X-Easy-Session')?.match(/^[a-f0-9]{64}$/)?.[0]:req.headers.get('Cookie')?.match(/(?:^|; *)__Host-easy=([a-f0-9]{64})\b/)?.[1];
+ const key=token?await digest(token):null;
+ const session=key&&await one('SELECT owner FROM sessions WHERE token=? AND expires>?',key,now);
+ const native=pages?null:req.headers.get('oai-authenticated-user-id');
+ const owner=session?.owner||native;
+ const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
+ if(path==='profile'&&method==='GET')return json({name:profile?.name||null,platform:!!native&&!session});
+ if(path==='logout'&&method==='POST'){
+  if(key)await st('DELETE FROM sessions WHERE token=?',key).run();
+  if(pages)return json({platform:false});
+  return json({platform:!!native},200,{'Set-Cookie':cookie('',0)});
+ }
+ if((path==='register'||path==='login')&&method==='POST'){
+  const login=String(body.login||'').trim().toLowerCase(),password=body.password;
+  if(!login||login.length>254||typeof password!=='string'||password.length>256)return fail('Revisa tus datos.');
+  const ip=req.headers.get('CF-Connecting-IP')||'dev';
+  const bucket=await digest(ip+'|'+Math.floor(now/600000));
+  const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
+  if(rate.hits>25)return fail('Demasiados intentos. Espera diez minutos.',429);
+  let id,name;
+  if(path==='register'){
+   name=String(body.name||'').trim();
+   if(!usernameOK(name)||!/^\S+@[^@\s]+\.[^@\s]+$/.test(login)||password.length<12)return fail('Usa un alias de 2 a 32 caracteres, un correo válido y al menos 12 caracteres de contraseña.');
+   const salt=random(),hash=await passwordHash(password,salt);
+   id='email-'+crypto.randomUUID();
+   try{
+    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,login,name.toLowerCase(),salt,hash),st('INSERT INTO profiles VALUES(?,?)',id,name)]);
+   }catch(e){if(/unique/i.test(e.message))return fail('El usuario o el correo ya está registrado.',409);throw e}
+  }else{
+   const a=await one('SELECT * FROM accounts WHERE email=? OR handle=?',login,login);
+   const hash=await passwordHash(password,a?.salt||random());
+   if(!a||await digest(hash)!==await digest(a.verifier))return fail('Usuario o contraseña incorrectos.',401);
+   id=a.owner;
+   name=(await one('SELECT name FROM profiles WHERE owner=?',id)).name;
+  }
+  const secret=random(),ttl=pages?12*3600:14*86400;
+  await db.batch([st('DELETE FROM sessions WHERE expires<?',now),st('DELETE FROM throttles WHERE expires<?',now),st('INSERT INTO sessions VALUES(?,?,?)',await digest(secret),id,now+ttl*1000)]);
+  if(pages)return json({name,session:secret});
+  return json({name},200,{'Set-Cookie':cookie(secret,ttl)});
+ }
+ if(path==='profile'&&method==='POST'&&owner){
+  const name=String(body.name||'').trim();
+  if(!usernameOK(name))return fail('Elige un alias público de 2 a 32 caracteres.');
+  try{await db.batch([st('UPDATE accounts SET handle=? WHERE owner=?',name.toLowerCase(),owner),st('INSERT INTO profiles(owner,name) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET name=excluded.name',owner,name)])}
+  catch{return fail('Elige otro nombre de usuario.')}
+  return json({name});
+ }
+ const id=url.searchParams.get('id')||body.id;
+ if(path==='community'&&method==='GET'){
+  const {results}=await st(`SELECT g.id, g.payload, g.views, p.name AS author, g.owner=? AS mine,
+   (SELECT count(*) FROM votes WHERE guide=g.id) AS votes,
+   EXISTS(SELECT 1 FROM votes WHERE guide=g.id AND voter=?) AS liked
+   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY votes DESC,g.views DESC,g.created DESC`,owner||'',owner||'').all();
+  return json(results.map(({payload,...publicInfo})=>{
+   const {name,format,cover,deck,plans,customRivals,date}=JSON.parse(payload);
+   const author=publicInfo.author.includes('@')?'Jugador':publicInfo.author;
+   return {...publicInfo,author,name,format,cover,deck,plans,customRivals,date};
+  }));
+ }
+ if(path==='view'&&method==='POST'&&typeof id==='string'){
+  await st('UPDATE guides SET views=views+1 WHERE id=?',id).run();
+  return json({ok:true});
+ }
+ if(!owner)return fail('Inicia sesión.',401);
+ if(!profile)return fail('Crea tu perfil.',403);
+ if(path==='vote'&&method==='POST'&&typeof id==='string'){
+  if(!await one('SELECT id FROM guides WHERE id=?',id))return fail('Sideboard no encontrado.',404);
+  await st(body.like?'INSERT OR IGNORE INTO votes(guide,voter) VALUES(?,?)':'DELETE FROM votes WHERE guide=? AND voter=?',id,owner).run();
+  return json(await one('SELECT count(*) AS votes FROM votes WHERE guide=?',id));
+ }
+ if(path==='guides'){
+  if(method==='GET'){
+   const {results}=await st('SELECT id,payload FROM guides WHERE owner=? ORDER BY created DESC',owner).all();
+   return json(results.map(r=>({...JSON.parse(r.payload),id:r.id})));
+  }
+  if(method==='DELETE'&&typeof id==='string'){
+   await st('DELETE FROM guides WHERE owner=? AND id=?',owner,id).run();return json({ok:true});
+  }
+  if(method==='POST'||method==='PUT'){
+   const g=cleanGuide(body);
+   if(!g)return fail('Revisa la lista, la portada y las cantidades In y Out de cada rival.');
+   if(method==='PUT'){
+    if(typeof id!=='string'||!await one('UPDATE guides SET payload=? WHERE owner=? AND id=? RETURNING id',JSON.stringify(g),owner,id))return fail('No puedes editar este Sideboard.',403);
+    return json({id});
+   }
+   const newId='u-'+crypto.randomUUID();
+   await st('INSERT INTO guides(owner,id,payload,created) VALUES(?,?,?,?)',owner,newId,JSON.stringify(g),now).run();
+   return json({id:newId},201);
+  }
+ }
+ return fail('Ruta no encontrada.',404);
+}
+export default {
+ async fetch(req,env){
+  const url=new URL(req.url);
+  if(url.pathname.startsWith('/api/')){
+   const pages=req.headers.get('Origin')===pagesOrigin;
+   const cors={'Access-Control-Allow-Origin':pagesOrigin,'Vary':'Origin'};
+   if(pages&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{
+    ...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE',
+    'Access-Control-Allow-Headers':'Content-Type, X-Easy-Session','Access-Control-Max-Age':'600'
+   }});
+   const result=req.method==='GET'&&url.pathname.startsWith('/api/metagame/')?
+     await metagameResponse(url):await handle(req,env.DB,url,pages);
+   if(!pages)return result;
+   const response=new Response(result.body,result);
+   for(const [k,v] of Object.entries(cors))response.headers.set(k,v);
+   return response;
+  }
+  const key=url.pathname==='/'?'/index.html':url.pathname;
+  if(!Object.hasOwn(files,key))return new Response('Not found',{status:404});
+  const [type,body]=files[key];
+  return new Response(['image/webp','font/ttf'].includes(type)?Uint8Array.from(atob(body),c=>c.charCodeAt(0)):body,{headers:{'Content-Type':type,'Cache-Control':type==='image/webp'?'private,max-age=86400':'no-cache','X-Content-Type-Options':'nosniff'}});
+ }
+};
+const metagameFormats=['Modern','Legacy','Standard','Pauper','Pioneer','Premodern'];
+function decodeMeta(value){
+ const chars={amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',nbsp:' '};
+ return value.replace(/&(#\d+|#x[0-9a-f]+|amp|quot|apos|lt|gt|nbsp);/gi,(_,code)=>
+   code[0]==='#'?String.fromCodePoint(Number(code.slice(1).replace(/^x/,'0x'))):chars[code]).trim();
+}
+const metaSource=fmt=>'https://mtgdecks.net/'+fmt;
+function parseMetagame(fmt,html,matrix){
+ if(!metagameFormats.includes(fmt)||!/value="last-2-months"[^>]*selected[^>]*>Last 60 days/i.test(html)||
+   !/id="Matchresult_range_empty"[^>]*checked[^>]*><label[^>]*>60 DAYS/i.test(matrix))throw Error('Unexpected format or period');
+ const clean=s=>decodeMeta(s.replace(/<[^>]*>/g,' ').replace(/\s+/g,' '));
+ const art=s=>s.match(/data-src="(https:\/\/mtgdecks\.net\/img\/[^"]+)"/)?.[1];
+ const rows=(s,id)=>[...s.split('id="'+id+'"')[1].split('</table>')[0].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(r=>r[1]);
+ const cells=r=>[...r.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+ const records=rows(matrix,'winrates');
+ const heads=[...records.shift().matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map(([,s])=>({name:clean(s),cover:art(s)}));
+ const pairs=new Map();
+ function add(a,b,rate,n){
+  if(!a?.name||!b?.name||a.name===b.name||rate===50||!n)return;
+  if(!pairs.has(a.name))pairs.set(a.name,new Map());
+  pairs.get(a.name).set(b.name,{...b,rate,n});
+ }
+ for(const r of records){
+  const cols=cells(r);
+  if(!cols.length)continue;
+  const a={name:clean(cols[0][2]),cover:art(cols[0][2])};
+  for(let i=2;i<cols.length;i++){
+   const [,attr,s]=cols[i],rate=attr.match(/data-winrate="(\d+)"/)?.[1];
+   const n=Number(s.match(/class="matches-number">\s*([\d,]+)/)?.[1]?.replaceAll(',',''));
+   if(rate===undefined)continue;
+   add(a,heads[i],+rate,n);
+   if(!pairs.get(heads[i]?.name)?.has(a.name))add(heads[i],a,100-rate,n);
+  }
+ }
+ const matchups=[];
+ for(const r of rows(html,'allArchetypes')){
+  const cols=cells(r).map(c=>c[2]);
+  if(cols.length<7)continue;
+  const tier=clean(cols[4]),name=clean(cols[1]),source=cols[1].match(/href="([^"]+)"/)?.[1];
+  if(!/^[ABC]$/.test(tier)||!source?.startsWith(metaSource(fmt)+'/'))continue;
+  const meta=parseFloat(clean(cols[2]).split(' ').pop()),winrate=parseFloat(clean(cols[5])),conv=parseFloat(clean(cols[6]));
+  matchups.push({name,source,cover:art(cols[0]),meta,tier,winrate,conv});
+ }
+ const ranking=matchups.sort((a,b)=>b.meta-a.meta).slice(0,20);
+ const top=ranking.slice(0,12);
+ // Weight small samples less when sorting, but display the original rates.
+ const score=x=>(x.rate-50)*x.n/(x.n+20);
+ for(const deck of ranking){
+  const results=pairs.get(deck.name);
+  const opponents=top.flatMap(({name,cover})=>{
+   const result=results?.get(name);
+   return result?[{...result,cover}]:[];
+  }).sort((a,b)=>score(b)-score(a));
+  deck.wins=opponents.filter(x=>x.rate>50).slice(0,3);
+  // Only fill missing favorable slots, following the remaining metashare order.
+  for(let i=12;deck.wins.length<3&&i<matchups.length;i++){
+   const {name,cover}=matchups[i],result=results?.get(name);
+   if(result?.rate>50&&!deck.wins.some(x=>x.name===name)){
+    deck.wins.push({...result,cover:cover||result.cover,rank:i+1});
+   }
+  }
+  deck.losses=opponents.filter(x=>x.rate<50).reverse().slice(0,3);
+ }
+ if(ranking.length<20||!ranking.some(d=>d.wins.length&&d.losses.length))throw Error('Incomplete ranking '+fmt);
+ return {date:new Date().toISOString().slice(0,10),source:metaSource(fmt),matchups:ranking};
+}
+async function metagameResponse(url){
+ const fmt=metagameFormats.find(f=>url.pathname==='/api/metagame/'+f.toLowerCase());
+ if(!fmt)return fail('Formato desconocido.',404);
+ const cache=globalThis.caches?.default;
+ const key=url.origin+url.pathname+'?mtgdecks60fill';
+ const hit=await cache?.match(key).catch(()=>null);
+ if(hit)return hit;
+ let response;
+ try{
+  const pages=await Promise.all(['','/winrates'].map(async path=>{
+   const res=await fetch(metaSource(fmt)+path,{signal:AbortSignal.timeout?.(15000),headers:{Accept:'text/html','User-Agent':'EasySideboard/1.0 (MTG metagame; daily refresh)'}});
+   if(!res.ok)throw Error('MTGDecks '+path+' HTTP '+res.status);
+   return res.text();
+  }));
+  const data=parseMetagame(fmt,...pages);
+  response=Response.json(data,{headers:{'Cache-Control':'public, max-age=86400'}});
+ }catch(err){
+  console.error('Metagame refresh',fmt,err.message);
+  const saved=JSON.parse(files['/metagame.js'][1].replace(/^const metaSnapshot=/,'').replace(/;\s*$/,''));
+  response=Response.json({...saved[fmt],snapshot:true},{headers:{'Cache-Control':'public, max-age=900'}});
+ }
+ await cache?.put(key,response.clone()).catch(()=>{});
+ return response;
+}
