@@ -14,7 +14,7 @@
   const mine='Mis Sideboards',status=document.getElementById('status');
   let selected='Modern',account='',username='',loading=true;
   const community='Sideboards de usuarios';
-  let platform=false,sortBy='votes',loadingCommunity=true;
+  let profileInfo={},platform=false,sortBy='votes',loadingCommunity=true;
   const visited=new Set();
   function button(label,fn,cls='list'){
     const b=el('button',cls,label);b.type='button';b.onclick=fn;return b;
@@ -25,13 +25,113 @@
   function showUser(){
     status.replaceChildren();
     if(loading)return;
-    if(username)status.append(link('registro','user-name',username));
+    if(username)status.append(link('perfil','user-name',username));
     else status.append(link('login','login','Iniciar sesión'),link('registro','signup','Registrarse'));
+  }
+  function cardField(){
+    const search=el('input'),options=el('datalist');
+    search.placeholder='Busca una carta en inglés';search.autocomplete='off';search.setAttribute('list','english-cards');
+    search.setAttribute('aria-label',search.placeholder);
+    options.id='english-cards';
+    search.oninput=()=>{
+      const q=normalize(search.value);
+      options.replaceChildren();
+      if(!q)return;
+      const result=new Set();
+      for(const [key,n] of cardSearch)if(key.startsWith(q)){result.add(n);if(result.size>=12)break}
+      if(result.size<12)for(const [key,n] of cardSearch)if(key.includes(q)){result.add(n);if(result.size>=12)break}
+      for(const n of result){const opt=el('option');opt.value=n;options.append(opt)}
+    };
+    return [search,options];
+  }
+  function renderProfile(){
+    const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
+    image.alt='';image.decoding='async';
+    identity.append(el('span','badge','Mi perfil'),title);
+    banner.append(image,identity);
+    const lists=decks.filter(d=>d.mine);
+    const counts=formats.map(format=>lists.filter(d=>d.format===format).length);
+    const most=Math.max(...counts);
+    const favorite=most?formats.filter((_,i)=>counts[i]===most).join(' · '):'Sin definir';
+    const stats=el('dl','profile-stats');
+    const since=profileInfo.created?new Date(profileInfo.created).toLocaleDateString('es-ES',{
+      day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'
+    }):'No disponible';
+    for(const [label,value] of [
+      ['Listas creadas',account?'—':String(lists.length)],
+      ['Formato favorito',account?'—':favorite],
+      ['Email',profileInfo.email||'Sin configurar'],
+      ['Usuario desde',since]
+    ]){
+      const stat=el('div');
+      stat.append(el('dt','',label),el('dd','',value));stats.append(stat);
+    }
+    app.append(banner,stats);
+    if(account)app.append(el('p','hint',account));
+    const form=el('form','profile-form'),name=el('input'),[card,options]=cardField();
+    const nameLabel=el('label','','Nombre de usuario'),coverLabel=el('label','','Carta de cabecera');
+    name.type='text';name.autocomplete='username';name.required=true;
+    name.minLength=2;name.maxLength=32;name.value=username;
+    card.value=profileInfo.cover||'';
+    card.setAttribute('aria-label','Carta de cabecera');
+    const showArt=choice=>{
+      image.onerror=()=>{image.onerror=null;image.src='art/45.webp'};
+      image.src=choice?details(choice)[1]:'art/45.webp';
+    };
+    showArt(profileInfo.cover);
+    const suggest=card.oninput;
+    const message=el('p','profile-message');
+    message.setAttribute('role','status');
+    card.oninput=()=>{
+      suggest();
+      message.textContent='';
+      const chosen=known.get(normalize(card.value));
+      if(chosen||!card.value.trim())showArt(chosen);
+    };
+    name.oninput=()=>{message.textContent=''};
+    nameLabel.append(name);coverLabel.append(card);
+    const actions=el('div','actions'),save=el('button','create','Guardar cambios');
+    actions.append(save,link('mis-guias','list','Mis Sideboards'));
+    form.append(nameLabel,coverLabel,options,actions,message);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(save.disabled)return;
+      const cover=card.value.trim()?known.get(normalize(card.value)):null;
+      if(cover===undefined){message.textContent='Elige una carta de las sugerencias o deja el campo vacío.';card.focus();return}
+      save.disabled=true;
+      try{
+        const result=await api('POST',{name:name.value.trim(),cover},'/api/profile');
+        username=result.name;profileInfo={...profileInfo,name:username,cover};
+        for(const d of decks)if(d.mine){d.author=username;d.raw.author=username}
+        showUser();
+        title.textContent=username;
+        name.value=username;card.value=cover||'';showArt(cover);
+        message.textContent='Cambios guardados.';
+      }catch(err){message.textContent=err.message}
+      finally{save.disabled=false}
+    };
+    app.append(form);
+    return message;
+  }
+  function logoutButton(msg){
+    return button('Cerrar sesión',async()=>{
+        try{
+          const r=await api('POST',{},'/api/logout');
+          if(r.platform)window.open('/signout-with-chatgpt?returnTo=/','_top');
+          else location.replace(location.pathname+'?logout='+Date.now());
+        }catch(e){msg.textContent=e.message}
+      },'remove');
   }
   function register(next,login=false){
     const editing=!!username||(platform&&location.hash==='#perfil');
     const title=editing?'Mi perfil':login?'Iniciar sesión':'Registrarse';
-    app.append(link('','back','← Mazos'),el('h1','',title));
+    app.append(link('','back','← Mazos'));
+    if(username){
+      const message=renderProfile();
+      app.append(logoutButton(message));
+      return;
+    }
+    app.append(el('h1','',title));
     if(loading){app.append(el('p','','Consultando tu cuenta…'));return}
     const form=el('form'),msg=el('p','hint');
     function field(label,type,autocomplete){
@@ -50,13 +150,7 @@
       (editing?'':' Guarda tu contraseña en un lugar seguro. No hay recuperación por correo.')));
     app.append(form);
     if(editing){
-      app.append(button('Cerrar sesión',async()=>{
-        try{
-          const r=await api('POST',{},'/api/logout');
-          if(r.platform)window.open('/signout-with-chatgpt?returnTo=/','_top');
-          else location.replace(location.pathname+'?logout='+Date.now());
-        }catch(e){msg.textContent=e.message}
-      },'remove'));
+      app.append(logoutButton(msg));
     }else{
       const alt=link((login?'registro':'login')+(next==='crear'||/^(u-|pio-d)/.test(next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
@@ -73,7 +167,7 @@
         const result=await api('POST',body,editing?'/api/profile':login?'/api/login':'/api/register');
         const verified=await api('GET',null,'/api/profile');
         if(!verified.name)throw Error('No se pudo mantener la sesión. Abre el sitio en una pestaña independiente y permite las cookies.');
-        username=result.name;platform=verified.platform;showUser();
+        profileInfo=verified;username=result.name;platform=verified.platform;showUser();
         await loadGuides();
         if(location.hash==='#'+next)route();else location.hash=next;
       }catch(err){msg.textContent=err.message;save.disabled=false}
@@ -163,7 +257,7 @@
   async function restore(){
     try{
       const user=await api('GET',null,'/api/profile');
-      username=user.name||'';platform=user.platform;
+      profileInfo=user;username=user.name||'';platform=user.platform;
     }catch{account='No se pudo consultar la sesión.'}
     loading=false;showUser();
     await loadGuides();
@@ -478,22 +572,6 @@
     if(current<0){
       app.append(back(),el('p','hint','Este rival ya no está en el Sideboard.'));
       return;
-    }
-    function cardField(){
-      const search=el('input'),options=el('datalist');
-      search.placeholder='Busca una carta en inglés';search.autocomplete='off';search.setAttribute('list','english-cards');
-      search.setAttribute('aria-label',search.placeholder);
-      options.id='english-cards';
-      search.oninput=()=>{
-        const q=normalize(search.value);
-        options.replaceChildren();
-        if(!q)return;
-        const result=new Set();
-        for(const [key,n] of cardSearch)if(key.startsWith(q)){result.add(n);if(result.size>=12)break}
-        if(result.size<12)for(const [key,n] of cardSearch)if(key.includes(q)){result.add(n);if(result.size>=12)break}
-        for(const n of result){const opt=el('option');opt.value=n;options.append(opt)}
-      };
-      return [search,options];
     }
     function saveButton(msg,validate=()=>{}){
       const save=button(original?'Guardar cambios':'Publicar Sideboard',async()=>{

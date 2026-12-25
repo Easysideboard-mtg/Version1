@@ -62,7 +62,12 @@ async function handle(req,db,url,pages=false){
  const native=pages?null:req.headers.get('oai-authenticated-user-id');
  const owner=session?.owner||native;
  const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
- if(path==='profile'&&method==='GET')return json({name:profile?.name||null,platform:!!native&&!session});
+ if(path==='profile'&&method==='GET'){
+  const info=profile&&await one(`SELECT p.created,p.cover,
+    CASE WHEN a.email LIKE 'no-email:%' THEN NULL ELSE a.email END AS email
+    FROM profiles p LEFT JOIN accounts a ON p.owner=a.owner WHERE p.owner=?`,owner);
+  return json({name:profile?.name||null,platform:!!native&&!session,...info});
+ }
  if(path==='logout'&&method==='POST'){
   if(key)await st('DELETE FROM sessions WHERE token=?',key).run();
   if(pages)return json({platform:false});
@@ -84,7 +89,7 @@ async function handle(req,db,url,pages=false){
    // Legacy schema requires a unique email column. This internal key is never a login.
    const accountKey='no-email:'+id;
    try{
-    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,accountKey,login,salt,hash),st('INSERT INTO profiles VALUES(?,?)',id,name)]);
+    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,accountKey,login,salt,hash),st('INSERT INTO profiles(owner,name,created) VALUES(?,?,?)',id,name,now)]);
    }catch(e){if(/unique/i.test(e.message))return fail('Ese nombre de usuario ya está registrado.',409);throw e}
   }else{
    const a=login.includes('@')
@@ -103,7 +108,17 @@ async function handle(req,db,url,pages=false){
  if(path==='profile'&&method==='POST'&&owner){
   const name=String(body.name||'').trim();
   if(!usernameOK(name))return fail('Elige un alias público de 2 a 32 caracteres.');
-  try{await db.batch([st('UPDATE accounts SET handle=? WHERE owner=?',name.toLowerCase(),owner),st('INSERT INTO profiles(owner,name) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET name=excluded.name',owner,name)])}
+  const changeCover=Object.hasOwn(body,'cover');
+  if(changeCover&&body.cover!==null&&(typeof body.cover!=='string'||!body.cover.trim()||body.cover.length>200))return fail('Carta de cabecera no válida.');
+  try{
+   await db.batch([
+    st('UPDATE accounts SET handle=? WHERE owner=?',name.toLowerCase(),owner),
+    st(`INSERT INTO profiles(owner,name,created,cover) VALUES(?,?,?,?)
+        ON CONFLICT(owner) DO UPDATE SET name=excluded.name,
+        cover=CASE WHEN ? THEN excluded.cover ELSE profiles.cover END`,
+        owner,name,now,body.cover?.trim()||null,Number(changeCover))
+   ]);
+  }
   catch{return fail('Elige otro nombre de usuario.')}
   return json({name});
  }
