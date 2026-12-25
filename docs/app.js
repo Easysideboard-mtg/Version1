@@ -102,11 +102,11 @@
       filters.append(b);
     }
     const row=el('div','poster');
-    const heading=el('h1','',username?'Crea tu Sideboard ':'Y crea tu Sideboard ');
-    heading.append(el('span','','personalizado'));
+    const heading=el('h1','','Crea tu guía de side ');
+    heading.append(el('span','','personalizada'));
     const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
     if(username)row.append(heading,action);else row.append(action,heading);
-    row.append(el('p','','Preparado para descargar directamente en PDF interactivo para tu móvil o para imprimir.'));
+    row.append(el('p','','Preparada para descargar directamente en PDF interactivo para tu móvil imprimir.'));
     app.append(row);
     app.append(filters);
     if(account)app.append(el('small','hint',account));
@@ -389,6 +389,7 @@
       },'create');
       return save;
     }
+    let stockName='';
     function listStep(){
       app.replaceChildren();
       app.append(back(),el('h1','',original?'Editar lista':'Crear Sideboard'));
@@ -401,6 +402,7 @@
       format.onchange=()=>{
         if((g.customRivals.length||Object.keys(g.plans).length)&&!confirm('Cambiar el formato elimina los rivales personalizados y todos sus planes. ¿Continuar?')){format.value=g.format;return}
         g.format=format.value;g.plans={};g.customRivals=[];current=0;
+        if(templates.open)fillTemplates();
       };
       for(const [text,input] of [['Nombre del mazo',name],['Formato',format]]){
         const label=el('label','',text);label.append(input);fields.append(label);
@@ -449,6 +451,39 @@
           change(zone,n,1);search.value='';search.focus();
         },'list'));
       }
+      const templates=el('details','stock-picker'),summary=el('summary','','Nueva plantilla');
+      const choices=el('div','stock-choices'),credit=el('div','stock-credit');
+      credit.setAttribute('role','status');
+      templates.append(summary,choices);
+      function fillTemplates(){
+        choices.replaceChildren();
+        const lists=stockDecks[g.format];
+        for(const [i,t] of lists.entries()){
+          const pick=button('',()=>{
+            const hasPlans=Object.keys(g.plans).length>0;
+            if((g.deck.main.length||g.deck.sideboard.length||hasPlans)&&
+              !confirm('¿Sustituir la lista actual por '+t.name+'?'+(hasPlans?' Se borrarán los cambios In y Out de tus emparejamientos.':'')))return;
+            if(!name.value.trim()||name.value===stockName)name.value=t.name;
+            stockName=t.name;
+            g.name=name.value.trim();
+            g.deck=structuredClone(t.deck);
+            g.cover=t.cover;
+            g.plans={};current=0;
+            search.value='';options.replaceChildren();
+            paint();templates.open=false;paste.open=false;msg.textContent='';
+            const source=external(el('a','',t.name+' · '+t.place+' · '+t.event+' · '+date+' ↗'));
+            source.href=t.url;
+            credit.replaceChildren(source);
+            summary.focus({preventScroll:true});
+          },'stock-choice');
+          const img=el('img'),label=el('span'),date=t.date.split('-').reverse().join('/');
+          img.src=t.art;img.alt='';img.loading='lazy';
+          label.append(el('b','',t.name),el('small','',t.place+' · '+t.event),el('small','',date));
+          pick.append(el('span','stock-rank',String(i+1).padStart(2,'0')),img,label);
+          choices.append(pick);
+        }
+      }
+      templates.ontoggle=()=>{if(templates.open)fillTemplates()};
       const paste=el('details','paste'),inputs=zones.map(([,title])=>{
         const area=el('textarea');area.placeholder=title+' · 4 Lightning Bolt';area.setAttribute('aria-label',title);return area;
       });
@@ -458,7 +493,7 @@
           if(!draft.main.length)throw Error('Pega primero la lista principal.');
           await resolveCards(draft,t=>msg.textContent=t);
           if(g.deck.main.length&&!confirm('¿Sustituir la lista actual por la importada?'))return;
-          g.deck=draft;paint();paste.open=false;msg.textContent='';
+          g.deck=draft;stockName='';credit.replaceChildren();paint();paste.open=false;msg.textContent='';
         }catch(e){msg.textContent=e.message}
       }));
       function validateList(){
@@ -476,7 +511,9 @@
       },original?'list':'create');
       actions.append(next);
       if(original)actions.append(saveButton(msg,validateList));
-      app.append(fields,tools,paste,coverRow,msg,actions,columns);
+      app.append(fields,coverRow,tools);
+      if(!original)app.append(templates,credit);
+      app.append(paste,msg,actions,columns);
       paint();
     }
     function planStep(){

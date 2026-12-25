@@ -23,7 +23,7 @@ global.fetch=async(path,opt={})=>{
  if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
  return r;
 };
-for(const file of ['data','catalog','names','model','import','pdf','metagame','pioneer','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
+for(const file of ['data','catalog','names','model','import','pdf','metagame','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
 const by=t=>nodes.filter(n=>n.tag===t);
 function visit(hash){nodes=[];location.hash='#'+hash;onhashchange()}
@@ -33,10 +33,10 @@ assert.equal((await profile('a')).status,200);
 assert.equal((await request('a')).status,403);
 assert(by('a').some(a=>a.textContent==='Registrarse'));
 const [signup,headline,subtitle]=by('div').filter(n=>n.className==='poster').at(-1).c;
-assert.equal(subtitle.textContent,'Preparado para descargar directamente en PDF interactivo para tu móvil o para imprimir.');
+assert.equal(subtitle.textContent,'Preparada para descargar directamente en PDF interactivo para tu móvil imprimir.');
 assert.equal(signup.textContent,'Regístrate');
 assert.equal(signup.href,'#registro/crear');
-assert.equal(headline.textContent+headline.c[0].textContent,'Y crea tu Sideboard personalizado');
+assert.equal(headline.textContent+headline.c[0].textContent,'Crea tu guía de side personalizada');
 assert(!by('a').some(a=>a.href==='#crear'||a.textContent==='Crear Sideboard'));
 assert(!by('button').some(b=>b.textContent==='Mis Sideboards'));
 visit('crear');
@@ -145,6 +145,36 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
   assert(by('img').every(img=>/^(https:\/\/cards.scryfall.io\/|art\/\d+)/.test(img.src)));
  }
 }
+visit('crear');
+const templatePicker=by('details')[0];
+assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
+assert.equal(by('details')[1].c[0].textContent,'Importar una lista de texto');
+templatePicker.open=true;templatePicker.ontoggle();
+const formatSelect=by('select')[0];
+for(const f of formats){
+ formatSelect.value=f;formatSelect.onchange();
+ assert.equal(templatePicker.c[1].c.length,20);
+ assert.deepEqual(stockDecks[f].map(t=>t.name),metaSnapshot[f].matchups.map(m=>m.name));
+ for(const t of stockDecks[f]){
+  checkDeck(t.deck);assert.equal(totalCards(t.deck.sideboard),15);
+  assert(t.deck.main.some(c=>c.name===t.cover));
+  assert(t.url.startsWith('https://mtgdecks.net/'+f+'/'));
+  assert(t.place==='1.º'||/challenge/i.test(t.event));
+  assert(read('docs/'+t.art).length);
+  for(const rows of Object.values(t.deck)){
+   assert.equal(new Set(rows.map(c=>c.name)).size,rows.length);
+   for(const c of rows)assert(known.has(normalize(c.name))&&c.quantity>0);
+  }
+ }
+}
+formatSelect.value='Modern';formatSelect.onchange();
+templatePicker.c[1].c[0].onclick();
+assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
+assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
+assert(by('h2').some(h=>h.textContent==='Sideboard · 15'));
+global.confirm=()=>false;
+templatePicker.c[1].c[1].onclick();
+assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 visit('crear');
 const btn=t=>by('button').find(b=>b.textContent===t);
 by('input')[0].value='Personal';
