@@ -88,49 +88,60 @@
     app.append(banner,stats);
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));
-    const form=el('form','profile-form'),name=el('input'),[card,options]=cardField();
-    const nameLabel=el('label','','Nombre de usuario'),coverLabel=el('label','','Carta de cabecera');
-    name.type='text';name.autocomplete='username';name.required=true;
-    name.minLength=2;name.maxLength=32;name.value=username;
-    card.value=profileInfo.cover||'';
-    card.setAttribute('aria-label','Carta de cabecera');
-    const showArt=choice=>{
-      image.onerror=()=>{image.onerror=null;image.src='art/45.webp'};
-      image.src=choice?details(choice)[1]:'art/45.webp';
-    };
-    showArt(profileInfo.cover);
-    const suggest=card.oninput;
     const message=el('p','profile-message');
     message.setAttribute('role','status');
-    card.oninput=()=>{
-      suggest();
+    app.append(message);
+    function showArt(img,choice){
+      img.onerror=()=>{img.onerror=null;img.src='art/45.webp'};
+      img.src=choice?details(choice)[1]:'art/45.webp';
+    }
+    showArt(image,profileInfo.cover);
+    const edit=button('',editCover,'edit-profile-cover');
+    edit.title='Cambiar carta de cabecera';
+    edit.setAttribute('aria-label',edit.title);
+    edit.setAttribute('aria-haspopup','dialog');
+    banner.append(edit);
+    function editCover(){
       message.textContent='';
-      const chosen=known.get(normalize(card.value));
-      if(chosen||!card.value.trim())showArt(chosen);
-    };
-    name.oninput=()=>{message.textContent=''};
-    nameLabel.append(name);coverLabel.append(card);
-    const actions=el('div','actions'),save=el('button','create','Guardar cambios');
-    actions.append(save,link('mis-guias','list','Mis Sideboards'));
-    form.append(nameLabel,coverLabel,options,actions,message);
-    form.onsubmit=async e=>{
-      e.preventDefault();
-      if(save.disabled)return;
-      const cover=card.value.trim()?known.get(normalize(card.value)):null;
-      if(cover===undefined){message.textContent='Elige una carta de las sugerencias o deja el campo vacío.';card.focus();return}
-      save.disabled=true;
-      try{
-        const result=await api('POST',{name:name.value.trim(),cover},'/api/profile');
-        username=result.name;profileInfo={...profileInfo,name:username,cover};
-        for(const d of decks)if(d.mine){d.author=username;d.raw.author=username}
-        showUser();
-        title.textContent=username;
-        name.value=username;card.value=cover||'';showArt(cover);
-        message.textContent='Cambios guardados.';
-      }catch(err){message.textContent=err.message}
-      finally{save.disabled=false}
-    };
-    app.append(form);
+      const dialog=el('dialog','rival-dialog profile-cover-dialog'),form=el('form');
+      dialog.setAttribute('aria-label',edit.title);
+      const [card,options]=cardField(),preview=el('img'),error=el('p','profile-message');
+      const label=el('label','','Carta de cabecera');
+      label.append(card);
+      error.setAttribute('role','alert');
+      card.value=profileInfo.cover||'';
+      preview.alt='Vista previa de la cabecera';
+      showArt(preview,profileInfo.cover);
+      const suggest=card.oninput;
+      card.oninput=()=>{
+        suggest();error.textContent='';
+        const choice=card.value.trim()?known.get(normalize(card.value)):null;
+        preview.hidden=choice===undefined;
+        if(!preview.hidden)showArt(preview,choice);
+      };
+      const actions=el('div','actions'),save=el('button','create','Guardar cambios');
+      const cancel=button('Cancelar',()=>dialog.close());
+      actions.append(cancel,save);
+      form.append(el('h2','',edit.title),label,options,preview,error,actions);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(save.disabled)return;
+        const cover=card.value.trim()?known.get(normalize(card.value)):null;
+        if(cover===undefined){error.textContent='Elige una carta de las sugerencias o deja el campo vacío.';card.focus();return}
+        save.disabled=cancel.disabled=card.disabled=true;
+        try{
+          await api('POST',{cover},'/api/profile');
+          profileInfo.cover=cover;
+          showArt(image,cover);
+          dialog.close();
+        }catch(err){error.textContent=err.message}
+        finally{save.disabled=cancel.disabled=card.disabled=false}
+      };
+      dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
+      dialog.onclose=()=>dialog.remove();
+      dialog.append(form);document.body.append(dialog);dialog.showModal();
+      card.focus();card.select();
+    }
     return message;
   }
   function logoutButton(msg){
@@ -166,7 +177,7 @@
     if(password){password.maxLength=256;if(!login)password.minLength=12}
     const save=el('button','create',editing?'Guardar nombre':login?'Iniciar sesión':'Crear cuenta');
     msg.setAttribute('role','status');form.append(save,msg);
-    if(!login)app.append(el('p','hint','Tu nombre de usuario y tus Sideboards serán públicos.'+
+    if(!login)app.append(el('p','hint','Tu nombre de usuario y tus Sideboards serán públicos. El nombre no se podrá cambiar.'+
       (editing?'':' Guarda tu contraseña en un lugar seguro. No hay recuperación por correo.')));
     app.append(form);
     if(editing){

@@ -106,20 +106,17 @@ async function handle(req,db,url,pages=false){
   return json({name},200,{'Set-Cookie':cookie(secret,ttl)});
  }
  if(path==='profile'&&method==='POST'&&owner){
-  const name=String(body.name||'').trim();
-  if(!usernameOK(name))return fail('Elige un alias público de 2 a 32 caracteres.');
+  if(profile&&Object.hasOwn(body,'name')&&body.name!==profile.name)return fail('El nombre de usuario no se puede cambiar.',403);
+  const name=profile?.name||String(body.name||'').trim();
+  if(!profile&&!usernameOK(name))return fail('Elige un alias público de 2 a 32 caracteres.');
   const changeCover=Object.hasOwn(body,'cover');
   if(changeCover&&body.cover!==null&&(typeof body.cover!=='string'||!body.cover.trim()||body.cover.length>200))return fail('Carta de cabecera no válida.');
-  try{
-   await db.batch([
-    st('UPDATE accounts SET handle=? WHERE owner=?',name.toLowerCase(),owner),
-    st(`INSERT INTO profiles(owner,name,created,cover) VALUES(?,?,?,?)
-        ON CONFLICT(owner) DO UPDATE SET name=excluded.name,
-        cover=CASE WHEN ? THEN excluded.cover ELSE profiles.cover END`,
-        owner,name,now,body.cover?.trim()||null,Number(changeCover))
-   ]);
+  const cover=body.cover?.trim()||null;
+  if(profile){
+   if(changeCover)await st('UPDATE profiles SET cover=? WHERE owner=?',cover,owner).run();
+  }else{
+   await st('INSERT INTO profiles(owner,name,created,cover) VALUES(?,?,?,?)',owner,name,now,cover).run();
   }
-  catch{return fail('Elige otro nombre de usuario.')}
   return json({name});
  }
  const id=url.searchParams.get('id')||body.id;

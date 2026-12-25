@@ -554,7 +554,13 @@ button:disabled{opacity:.42;cursor:default}
 .profile-banner{position:relative;isolation:isolate;display:flex;align-items:flex-end;min-height:clamp(195px,27vw,310px);padding:clamp(18px,4vw,44px);border-radius:8px;overflow:hidden;background:#11180f}
 .profile-banner img,.profile-banner::before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 36%;z-index:-2}
 .profile-banner::before{content:"";z-index:-1;background:linear-gradient(0deg,#060a05f2,transparent 83%),linear-gradient(90deg,#0308039c,transparent 75%)}
-.profile-banner>div{min-width:0}
+.profile-banner>div{min-width:0;padding-right:42px}
+.edit-profile-cover{position:absolute;right:12px;bottom:12px;width:40px;height:40px;border-radius:50%;border:1px solid #c0ff1677;background:#080d06df;color:var(--acid);display:grid;place-items:center}
+.edit-profile-cover:hover,.edit-profile-cover:focus-visible{background:var(--acid);color:var(--black)}
+.edit-profile-cover::before{content:"";width:19px;height:19px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.42l-2.34-2.34a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.84-1.82z'/%3E%3C/svg%3E") center/contain no-repeat}
+.profile-cover-dialog .actions{margin-top:16px;flex-wrap:wrap}
+.profile-cover-dialog img{object-position:center 36%}
+.profile-cover-dialog .profile-message{margin-top:10px;color:#ffac98}
 .profile-banner .badge{color:white;letter-spacing:.13em}
 .profile-banner h1{color:var(--acid);font-size:clamp(40px,7vw,86px);text-transform:none;text-shadow:0 2px 8px #000b}
 .profile-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 24px}
@@ -562,16 +568,11 @@ button:disabled{opacity:.42;cursor:default}
 .profile-stats dt{color:var(--muted);font-size:14px}
 .profile-stats dd{margin:6px 0 0;font:800 clamp(19px,2vw,26px)/1.15 var(--display);overflow-wrap:anywhere}
 .profile-stats div:first-child dd{color:var(--acid)}
-.profile-form{display:grid;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.profile-form label,.profile-form button{margin:0}
-.profile-form .actions,.profile-message{grid-column:1/-1}
 .profile-message{color:var(--muted);font-size:14px}
 .profile-message:empty{display:none}
 @media(max-width:720px){
  .profile-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
  .profile-stats dt{font-size:13px}
- .profile-form{grid-template-columns:minmax(0,1fr)}
- .profile-form .actions{flex-wrap:wrap}
 }
 
 .recent-lists{margin-bottom:24px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#10160e}
