@@ -84,7 +84,7 @@ assert.equal((await (await profile('b')).json()).name,null);
 assert.equal((await profile('b','Bruno')).status,200);
 visit('mis-guias');
 assert.deepEqual(formats,['Modern','Legacy','Pauper','Premodern','Pioneer','Standard']);
-assert.deepEqual(by('button').map(b=>b.textContent),[...formats,'Sideboards de usuarios','Mis Sideboards']);
+assert.deepEqual(by('button').map(b=>b.textContent),['Sideboards de usuarios',...formats,'Mis Sideboards']);
 assert(by('a').some(a=>a.textContent==='Crear sideboard +'&&a.href==='#crear'));
 assert(by('div').some(n=>n.className==='poster'));
 assert.equal(by('a').filter(a=>a.className==='hero').length,0);
@@ -297,7 +297,7 @@ assert.equal(guide(saved[0]).data.matchups.filter(m=>m.pending).length,19);
 visit(id);
 assert(by('a').some(a=>a.href==='#editar/'+id));
 const tools=by('div').find(n=>n.className==='print-tools');
-assert.equal(tools.c[tools.c.indexOf(btn('Compartir'))+1].textContent,'Comparar');
+assert.deepEqual(tools.c[tools.c.indexOf(btn('Compartir'))+1].c.map(n=>n.textContent),['Comparar','Duplicar en mi perfil']);
 const direct=by('a').find(a=>a.textContent==='Editar emparejamientos');
 assert.equal(root.c[root.c.indexOf(direct)+1].placeholder,'Buscar rival…');
 assert.equal(direct.className,'create edit-matchups');
@@ -374,7 +374,7 @@ const homeHash=location.hash;
 const resultBox=by('div').find(n=>n.className==='deck-results');
 const shown=()=>resultBox.c.find(n=>n.className==='library').c.map(a=>a.href);
 assert(shown().includes('#rakdos'));
-assert.deepEqual(by('button').map(b=>b.textContent),[...formats,'Sideboards de usuarios','Mis Sideboards']);
+assert.deepEqual(by('button').map(b=>b.textContent),['Sideboards de usuarios',...formats,'Mis Sideboards']);
 btn('Mis Sideboards').onclick();
 assert.equal(location.hash,homeHash);
 assert.deepEqual(shown(),['#'+id]);
@@ -399,7 +399,7 @@ assert.equal((await followAuthor('b','unknown',true)).status,404);
 await assert.rejects(api('POST',{id,follow:true},'/api/follow'));
 assert.equal((await followAuthor('b',id,true)).status,200);
 assert.deepEqual((await (await followAuthor('b',id,true)).json()).ids,[id]);
-btn('Duplicar Sideboard en mi perfil').onclick();
+btn('Duplicar en mi perfil').onclick();
 by('input').at(-1).value='Mi copia';
 await by('form').at(-1).onsubmit({preventDefault(){}});
 const copy=(await api()).find(g=>g.name==='Mi copia');
@@ -438,6 +438,17 @@ await api('DELETE',{id:copy.id});
 await request('b','DELETE',{id});assert.equal((await api()).length,1);
 await api('DELETE',{id});assert.equal((await api()).length,0);
 
+for(const source of [{id:'rakdos',data:SIDEBOARD_DATA},...imported]){
+ visit(source.id);
+ btn('Duplicar en mi perfil').onclick();
+ await by('form').at(-1).onsubmit({preventDefault(){}});
+ const [entry]=await api();
+ assert(entry,source.id);
+ const swaps=m=>[m.name,...[m.in,m.out].map(cards=>cards.map(c=>[c.name,c.quantity]))];
+ assert.deepEqual(guide(entry).data.matchups.map(swaps),source.data.matchups.map(swaps));
+ assert.equal(entry.cover,source.cover||'Moonshadow');
+ await api('DELETE',{id:entry.id});
+}
 console.log(rows,'card links OK',plans,'plans OK, account isolation and import OK');
 assert.equal(pioneerLists.length,10);
 for(const g of pioneerLists){
@@ -446,7 +457,7 @@ for(const g of pioneerLists){
  assert.equal(totalCards(g.deck.sideboard),15);
  assert(totalCards(g.deck.main)>=60);
  assert.deepEqual(g.plans,{});
- assert(by('button').some(b=>b.textContent==='Duplicar Sideboard en mi perfil'));
+ assert(by('button').some(b=>b.textContent==='Duplicar en mi perfil'));
  visit(g.id+'/lista');
  assert(by('a').some(a=>a.href===g.source));
 }
