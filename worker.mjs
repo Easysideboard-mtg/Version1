@@ -69,7 +69,7 @@ async function handle(req,db,url,pages=false){
   return json({platform:!!native},200,{'Set-Cookie':cookie('',0)});
  }
  if((path==='register'||path==='login')&&method==='POST'){
-  const login=String(body.login||'').trim().toLowerCase(),password=body.password;
+  const login=String(path==='register'?body.name||'':body.login||'').trim().toLowerCase(),password=body.password;
   if(!login||login.length>254||typeof password!=='string'||password.length>256)return fail('Revisa tus datos.');
   const ip=req.headers.get('CF-Connecting-IP')||'dev';
   const bucket=await digest(ip+'|'+Math.floor(now/600000));
@@ -78,14 +78,18 @@ async function handle(req,db,url,pages=false){
   let id,name;
   if(path==='register'){
    name=String(body.name||'').trim();
-   if(!usernameOK(name)||!/^\S+@[^@\s]+\.[^@\s]+$/.test(login)||password.length<12)return fail('Usa un alias de 2 a 32 caracteres, un correo válido y al menos 12 caracteres de contraseña.');
+   if(!usernameOK(name)||password.length<12)return fail('Usa un nombre de 2 a 32 caracteres y una contraseña de al menos 12 caracteres.');
    const salt=random(),hash=await passwordHash(password,salt);
-   id='email-'+crypto.randomUUID();
+   id='user-'+crypto.randomUUID();
+   // Legacy schema requires a unique email column. This internal key is never a login.
+   const accountKey='no-email:'+id;
    try{
-    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,login,name.toLowerCase(),salt,hash),st('INSERT INTO profiles VALUES(?,?)',id,name)]);
-   }catch(e){if(/unique/i.test(e.message))return fail('El usuario o el correo ya está registrado.',409);throw e}
+    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,accountKey,login,salt,hash),st('INSERT INTO profiles VALUES(?,?)',id,name)]);
+   }catch(e){if(/unique/i.test(e.message))return fail('Ese nombre de usuario ya está registrado.',409);throw e}
   }else{
-   const a=await one('SELECT * FROM accounts WHERE email=? OR handle=?',login,login);
+   const a=login.includes('@')
+    ?await one('SELECT * FROM accounts WHERE email=?',login)
+    :await one('SELECT * FROM accounts WHERE handle=?',login);
    const hash=await passwordHash(password,a?.salt||random());
    if(!a||await digest(hash)!==await digest(a.verifier))return fail('Usuario o contraseña incorrectos.',401);
    id=a.owner;

@@ -20,7 +20,7 @@ Usa Node.js 24. No se requieren paquetes externos.
 
 ## Cuentas y datos
 
-Pages sirve HTML, CSS, JavaScript e imágenes. El sitio original mantiene la API HTTPS y la base de datos compartida. En Pages hay que iniciar sesión por correo o nombre de usuario y contraseña. La sesión se guarda en la pestaña durante un máximo de 12 horas. Las cookies y la identidad de la plataforma del sitio original no se comparten.
+Pages sirve HTML, CSS, JavaScript e imágenes. El sitio original mantiene la API HTTPS y la base de datos compartida. El registro solo pide nombre de usuario y contraseña de al menos 12 caracteres. No hay verificación ni recuperación por correo. Las cuentas antiguas conservan el acceso por nombre o correo. La sesión se guarda en la pestaña durante un máximo de 12 horas. Las cookies y la identidad de la plataforma del sitio original no se comparten.
 
 El origen autorizado es `https://easysideboard-mtg.github.io`. Solo aloja código de confianza bajo ese origen, que GitHub comparte entre repositorios de la cuenta. Para cambiar el dominio revisa `docs/import.js` y `worker.mjs`.
 

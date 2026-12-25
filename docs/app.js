@@ -38,34 +38,38 @@
       const l=el('label','',label),i=el('input');i.type=type;i.required=true;i.autocomplete=autocomplete;
       i.name=autocomplete;l.append(i);form.append(l);return i;
     }
-    const name=field(login&&!editing?'Usuario o correo electrónico':'Nombre de usuario público','text','username');
+    const name=field('Nombre de usuario','text','username');
     name.value=username;
     if(!login||editing)name.maxLength=32;
-    const email=!editing&&!login&&field('Correo electrónico','email','email');
+    if(!login||editing)name.minLength=2;
     const password=!editing&&field(login?'Contraseña':'Contraseña (mínimo 12 caracteres)','password',login?'current-password':'new-password');
     if(password){password.maxLength=256;if(!login)password.minLength=12}
     const save=el('button','create',editing?'Guardar nombre':login?'Iniciar sesión':'Crear cuenta');
     msg.setAttribute('role','status');form.append(save,msg);
-    app.append(el('p','hint','Los Sideboards y el alias son públicos. Tu correo no se muestra.'),form);
+    if(!login)app.append(el('p','hint','Tu nombre de usuario y tus Sideboards serán públicos.'+
+      (editing?'':' Guarda tu contraseña en un lugar seguro. No hay recuperación por correo.')));
+    app.append(form);
     if(editing){
       app.append(button('Cerrar sesión',async()=>{
         try{
           const r=await api('POST',{},'/api/logout');
           if(r.platform)window.open('/signout-with-chatgpt?returnTo=/','_top');
-          else location.replace('/?logout='+Date.now());
+          else location.replace(location.pathname+'?logout='+Date.now());
         }catch(e){msg.textContent=e.message}
       },'remove'));
     }else{
       const alt=link((login?'registro':'login')+(next==='crear'||/^(u-|pio-d)/.test(next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
       native.href='/signin-with-chatgpt?returnTo=/';native.target='_top';
-      if(platform)app.append(alt,link('perfil','source','Crear perfil con ChatGPT'));else app.append(alt,native);
+      app.append(alt);
+      if(!pagesApi)app.append(platform?link('perfil','source','Crear perfil con ChatGPT'):native);
     }
     form.onsubmit=async e=>{
       e.preventDefault();save.disabled=true;
       try{
         const body={name:name.value.trim()};
-        if(!editing){body.login=(email||name).value.trim();body.password=password.value}
+        if(login&&!editing)body.login=body.name;
+        if(!editing)body.password=password.value;
         const result=await api('POST',body,editing?'/api/profile':login?'/api/login':'/api/register');
         const verified=await api('GET',null,'/api/profile');
         if(!verified.name)throw Error('No se pudo mantener la sesión. Abre el sitio en una pestaña independiente y permite las cookies.');
