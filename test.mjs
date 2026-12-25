@@ -172,6 +172,16 @@ formatSelect.value='Modern';formatSelect.onchange();
 templatePicker.c[1].c[0].onclick();
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
+for(const board of by("div").filter(n=>n.className==="board"&&n.c.some(r=>r.className==="edit-row"))){
+ const card=board.c.find(r=>r.className==="edit-row").c[0];
+ card.isConnected=true;
+ card.onpointerenter({pointerType:"mouse",clientX:120,clientY:100});
+ await new Promise(r=>setTimeout(r,140));
+ const preview=by("img").at(-1);
+ assert.equal(preview.className,"floating-card");
+ assert.equal(preview.alt,card.c[1].textContent);
+ card.onpointerleave();
+}
 assert(by('h2').some(h=>h.textContent==='Sideboard · 15'));
 global.confirm=()=>false;
 templatePicker.c[1].c[1].onclick();

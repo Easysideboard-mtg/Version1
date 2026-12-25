@@ -427,7 +427,11 @@
           if(!rows.length)panel.append(el('p','hint','Añade cartas desde el buscador.'));
           for(const c of groupedRows(panel,rows)){
             const row=el('div','edit-row');
-            row.append(thumbnail(c.name),el('span','',c.name));
+            const card=el('div','edit-card'),img=thumbnail(c.name);
+            img.title='';
+            card.append(img,el('span','',c.name));
+            bindCardHover(card,c.name);
+            row.append(card);
             for(const step of [-1,1]){
               const btn=button(step>0?'+':'−',()=>change(zone,c.name,step),'step');
               btn.setAttribute('aria-label',(step>0?'Añadir ':'Quitar ')+c.name);
@@ -993,6 +997,11 @@
     a.target='_blank';a.rel='noopener noreferrer';
     return a;
   }
+  function bindCardHover(anchor,name){
+    anchor.onpointerenter=e=>{if(e.pointerType==='mouse')showCard(anchor,name,e)};
+    anchor.onpointermove=e=>{if(e.pointerType==='mouse')positionCard(e.clientX,e.clientY)};
+    anchor.onpointerleave=anchor.onpointercancel=hideCard;
+  }
   function listCard(c){
     const a=cardLink(c.name,'list-card');
     const img=thumbnail(c.name);
@@ -1001,9 +1010,8 @@
     a.setAttribute('aria-label',c.quantity+' × '+c.name+' · Scryfall');
     let touch=false;
     a.onpointerdown=e=>{touch=e.pointerType==='touch'||e.pointerType==='pen'};
-    a.onpointerenter=e=>{if(e.pointerType==='mouse')showCard(a,c.name,e)};
-    a.onpointermove=e=>{if(e.pointerType==='mouse')positionCard(e.clientX,e.clientY)};
-    a.onpointerleave=a.onblur=hideCard;
+    bindCardHover(a,c.name);
+    a.onblur=hideCard;
     a.onfocus=()=>{if(!touch&&a.matches(':focus-visible'))showCard(a,c.name)};
     a.onkeydown=e=>{if(e.key==='Escape')hideCard()};
     a.onclick=e=>{

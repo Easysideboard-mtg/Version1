@@ -195,6 +195,7 @@ button:disabled{opacity:.42;cursor:default}
 .board{padding:10px;background:#11160f;border-radius:6px;border:1px solid var(--line)}
 .board h2,.plan-right h2{margin:7px 0 14px}
 .edit-row,.piece{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:14px}
+.edit-card{display:flex;align-items:center;gap:inherit;flex:1;min-width:0}
 .edit-row span,.piece span{flex:1;overflow-wrap:anywhere}
 .edit-row img,.piece img{width:62px;height:45px;object-fit:cover;border-radius:4px}
 .step{font-size:23px;background:#222e19;border-radius:4px;width:40px;height:40px}
