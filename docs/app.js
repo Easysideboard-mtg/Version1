@@ -167,7 +167,7 @@
     }catch{account='No se pudo consultar la sesión.'}
     loading=false;showUser();
     await loadGuides();
-    if(!location.hash||/^#(u-|mis-guias|comunidad|perfil|registro|login|crear|editar)/.test(location.hash))route(true);
+    if(!location.hash||/^#(u-|mis-guias|comunidad|perfil|registro|login|crear|editar|comparar)/.test(location.hash))route(true);
   }
   function metagame(part,step){
     const view=['tournaments','winrates'].includes(step)?step:'meta';
@@ -991,6 +991,114 @@
     const path='editar/'+d.id+'/emparejamientos';
     return link(m?path+'/'+m.id:path,'create edit-matchups',m?'Editar emparejamiento':'Editar emparejamientos');
   }
+  function previewSwaps(a,m){
+    if(m.pending)return;
+    if(!m.in.length&&!m.out.length){
+      a.append(el('span','mini-empty','Sin cambios'));
+      return;
+    }
+    const preview=el('span','mini-swaps');
+    for(const zone of ['in','out']){
+      const group=el('span','mini-group mini-'+zone);
+      group.append(el('span','mini-label',zone.toUpperCase()));
+      for(const c of m[zone]){
+        const tile=el('span','mini-card'),img=thumbnail(c.name);
+        tile.title=c.quantity+'× '+c.name;
+        tile.setAttribute('aria-label',tile.title);
+        img.title='';
+        img.onerror=()=>{tile.textContent=tile.title;tile.classList.add('missing-art')};
+        tile.append(img,el('span','',c.quantity));
+        bindCardHover(tile,c.name);
+        group.append(tile);
+      }
+      preview.append(group);
+    }
+    a.append(preview);
+  }
+  function comparison(d,otherId){
+    const path='comparar/'+d.id;
+    const other=decks.find(x=>x.mine&&x.id===otherId&&x.id!==d.id);
+    app.append(link(d.id,'back','← '+d.name),el('h1','','Comparar Sideboards'));
+    if(!other){
+      const choices=decks.filter(x=>x.mine&&x.id!==d.id)
+        .sort((a,b)=>Number(b.format===d.format)-Number(a.format===d.format));
+      if(account){app.append(el('p','hint',account));return}
+      if(!choices.length){
+        app.append(el('p','hint','Necesitas otro Sideboard en tu perfil para comparar.'),link('crear','create','Crear Sideboard +'));
+        return;
+      }
+      app.append(el('h2','','Elige uno de tus Sideboards'));
+      const list=el('div','compare-choices');
+      for(const x of choices){
+        const a=link(path+'/'+x.id,'compare-choice');
+        const img=el('img');img.src=x.art;img.alt='';img.loading='lazy';
+        const text=el('div');
+        text.append(el('b','',x.name),el('small','',x.format+' · '+x.data.matchups.filter(m=>!m.pending).length+' emparejamientos preparados'));
+        a.append(img,text,el('span','','›'));list.append(a);
+      }
+      app.append(list);
+      return;
+    }
+    const pairs=comparePlans(d.data.matchups,other.data.matchups);
+    const tools=el('div','compare-tools'),search=el('input'),filter=el('select');
+    search.type='search';search.placeholder='Buscar rival…';search.setAttribute('aria-label','Buscar rival');
+    filter.setAttribute('aria-label','Filtrar emparejamientos');
+    for(const [key,text] of [['all','Todos'],['diff','Solo diferencias'],['same','Iguales'],['missing','Sin comparar']]){
+      const option=el('option','',text);option.value=key;filter.append(option);
+    }
+    tools.append(search,filter,link(path,'list','Cambiar lista'));
+    const labels=el('div','compare-head'),results=el('div','compare-results');
+    labels.append(el('span','','Carta'));
+    for(const [i,x] of [d,other].entries()){
+      const label=el('div');
+      label.append(el('small','',(i?'Tu lista':x.author||'Original')+' · '+x.format),el('strong','',x.name));
+      labels.append(label);
+    }
+    app.append(el('p','hint','El número resaltado indica cuántas copias usa esa lista. El + muestra cuántas lleva de más.'),tools,labels,results);
+    function render(){
+      results.replaceChildren();
+      const query=normalize(search.value||'');
+      for(const pair of pairs){
+        const {name,plans,ready,different,rows}=pair;
+        const state=!ready?'missing':different?'diff':'same';
+        if(!normalize(name).includes(query)||(filter.value&&filter.value!=='all'&&filter.value!==state))continue;
+        const group=el('article','compare-pair'),title=el('div','compare-title');
+        const rival=plans[0]||plans[1];
+        title.append(thumbnail(rival.cover||signature[rival.id]),el('h2','',name),
+          el('small','state-'+state,!ready?'Sin comparar':different?'Diferencias':'Iguales'));
+        group.append(title);
+        if(plans.some(p=>!p||p.pending||!p.in.length)){
+          const status=el('div','compare-line compare-status');
+          status.append(el('span','','Estado'));
+          for(const p of plans)status.append(el('span','',!p?'Sin rival':p.pending?'Pendiente':!p.in.length?'Sin cambios':'Preparado'));
+          group.append(status);
+        }
+        for(const zone of ['in','out']){
+          const cards=rows.filter(r=>r.zone===zone&&(filter.value!=='diff'||r.delta));
+          if(!cards.length)continue;
+          const part=el('div','compare-zone mini-'+zone);
+          part.append(el('h3','',zone.toUpperCase()));
+          for(const {name,counts,delta} of cards){
+            const row=el('div','compare-line'),card=el('div','compare-card');
+            const img=thumbnail(name);img.title='';
+            card.append(img,el('span','',name));bindCardHover(card,name);
+            row.append(card);
+            counts.forEach((count,i)=>{
+              const extra=i?-delta:delta;
+              const cell=el('div',extra>0?'compare-extra':'',count?count+'×':'—');
+              if(extra>0)cell.append(el('small','','+'+extra));
+              row.append(cell);
+            });
+            part.append(row);
+          }
+          group.append(part);
+        }
+        results.append(group);
+      }
+      if(!results.firstChild)results.append(el('p','hint','No hay emparejamientos con estos filtros.'));
+    }
+    search.oninput=filter.onchange=render;render();
+  }
   function opponents(d){
     const banner=el('div','hero deck-banner');
     const picture=el('img','cover-art');
@@ -1022,7 +1130,7 @@
     });
     if(d.template)tools.append(button('Duplicar Sideboard en mi perfil',()=>duplicateSideboard(d),'create'));
     else if(data.matchups.length)tools.append(download,mobile);
-    tools.append(share);
+    tools.append(share,link('comparar/'+d.id,'list compare-action','Comparar'));
     if(d.personal){
       if(!visited.has(d.id)){
         visited.add(d.id);
@@ -1059,6 +1167,7 @@
       for(const m of matches){
         const a=link(d.id+'/'+m.id,'match');
         a.append(thumbnail(m.cover||signature[m.id],true),el('b','',m.name),el('small','',m.pending?'Pendiente':m.meta==null?'Personalizado':formatPct(m.meta)));
+        previewSwaps(a,m);
         grid.append(a);
       }
       if(!matches.length) grid.append(el('p','','No hay coincidencias. Prueba otro nombre.'));
@@ -1194,7 +1303,15 @@
     if(id==='metagame'){
       metagame(part,step);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
-    if(loadingCommunity&&/^(u-|crear|editar|mis-guias|login|perfil|registro)/.test(id)){app.append(el('p','','Cargando…'));return}
+    if(loadingCommunity&&/^(u-|crear|editar|mis-guias|login|perfil|registro|comparar)/.test(id)){app.append(el('p','','Cargando…'));return}
+    if(id==='comparar'){
+      const source=decks.find(x=>x.id===part);
+      if(!source)app.append(link('','back','← Mazos'),el('p','',account||'Este Sideboard no está disponible.'));
+      else if(!username)register('comparar/'+part,true);
+      else comparison(source,step);
+      document.title='Comparar Sideboards | EasySideboard';
+      window.scrollTo(0,0);app.focus({preventScroll:true});return;
+    }
     if(id==='registro'||id==='perfil'||id==='login'||(['crear','editar','mis-guias'].includes(id)&&!username)){
       register(/^(u-|pio-d)/.test(part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
       document.title='Cuenta | EasySideboard';window.scrollTo(0,0);return;

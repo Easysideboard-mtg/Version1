@@ -75,3 +75,36 @@ function cardGroups(rows){
   return {title,cards};
  });
 }
+
+// Compare by rival name because imported and personal guides use different IDs.
+function comparePlans(left,right){
+ const key=name=>name.normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
+ const rivals=new Map();
+ for(const [side,list] of [left,right].entries()){
+  for(const plan of list){
+   const id=key(plan.name);
+   if(!rivals.has(id))rivals.set(id,{name:plan.name,plans:[null,null]});
+   rivals.get(id).plans[side]=plan;
+  }
+ }
+ return [...rivals.values()].map(({name,plans})=>{
+  const ready=plans.every(p=>p&&!p.pending);
+  const rows=[];
+  for(const zone of ['in','out']){
+   const cards=new Map();
+   plans.forEach((plan,i)=>{
+    if(!plan||plan.pending)return;
+    for(const c of plan[zone]){
+     const id=key(details(c.name)[0]);
+     if(!cards.has(id))cards.set(id,{zone,name:c.name,counts:[0,0]});
+     cards.get(id).counts[i]+=c.quantity;
+    }
+   });
+   for(const card of cards.values()){
+    const [a,b]=card.counts;
+    rows.push({...card,delta:ready?a-b:0});
+   }
+  }
+  return {name,plans,ready,rows,different:rows.some(r=>r.delta!==0)};
+ });
+}

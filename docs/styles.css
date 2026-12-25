@@ -483,3 +483,68 @@ button:disabled{opacity:.42;cursor:default}
  .win-grid b{font-size:14px}
 }
 .event-arrow{height:9px;width:9px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
+
+/* Quick matchup previews */
+.match{flex-direction:column;justify-content:flex-end;align-items:stretch;padding-top:51px;gap:7px}
+.match:before{background:linear-gradient(transparent 8%,#04080499 44%,#040804f5)}
+.match:after{pointer-events:none}
+.mini-in{--tone:#77ffac}
+.mini-out{--tone:#ff8585}
+.mini-swaps,.mini-group{display:flex;flex-wrap:wrap;align-items:center}
+.mini-swaps{gap:5px 16px}
+.mini-group{gap:4px;color:var(--tone)}
+.mini-label,.mini-empty{font:800 15px/1 var(--display)}
+.mini-empty{color:var(--muted)}
+.mini-card{position:relative;width:45px;height:34px;border:1px solid currentColor;border-radius:4px;overflow:hidden;background:#10150e}
+.mini-card img{z-index:0}
+.mini-card>span{position:absolute;right:0;bottom:0;padding:1px 3px;border-radius:3px 0 0;background:#030603ed;font:bold 12px/1 system-ui}
+.mini-card.missing-art{width:auto;height:auto;font-size:11px;padding:2px;overflow-wrap:anywhere}
+
+/* Sideboard comparison */
+.compare-choices,.compare-results{display:grid;gap:12px}
+.compare-choice,.compare-title,.compare-card,.compare-tools{display:flex;align-items:center;gap:12px}
+.compare-choice,.compare-pair{background:#10150e;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.compare-choice:hover{border-color:var(--acid)}
+.compare-choice img,.compare-title img,.compare-card img{object-fit:cover;flex:none}
+.compare-choice img{width:24%;max-width:145px;height:84px}
+.compare-choice div,.compare-card span,.compare-head>div,.compare-title h2{overflow-wrap:anywhere;min-width:0}
+.compare-choice small,.compare-head small{display:block;color:var(--muted)}
+.compare-choice>span{margin-left:auto;padding-right:12px;color:var(--acid);font-size:26px}
+.compare-tools{margin:14px 0;flex-wrap:wrap}
+.compare-tools>input,.compare-tools>select{margin:0;flex:1;min-width:0}
+.compare-head,.compare-line{display:grid;grid-template-columns:48% 26% 26%;align-items:center;text-align:center}
+.compare-head{position:sticky;top:0;z-index:3;background:#1a2314;border-bottom:1px solid #546544;padding:10px 0;margin-bottom:12px}
+.compare-head>*{padding:0 6px}
+.compare-head>div:last-child strong,.state-same{color:var(--acid)}
+.compare-head>span,.compare-line>:first-child{text-align:left;padding-left:10px}
+.compare-title{background:#1b2217;padding-right:10px}
+.compare-title img{width:84px;height:58px}
+.compare-title h2{font-size:22px;margin:6px 0}
+.compare-title small{margin-left:auto;text-align:right;font-weight:700}
+.state-diff{color:#ffda50}
+.state-missing,.compare-status{color:var(--muted)}
+.compare-zone h3{margin:0;padding:5px 10px;color:var(--tone);font:800 18px var(--display)}
+.compare-line{min-height:40px;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.compare-card{padding:4px 6px;gap:8px}
+.compare-card img{width:48px;height:34px;border-radius:3px;border-left:3px solid var(--tone)}
+.compare-extra{display:flex;justify-content:center;align-items:center;gap:6px;align-self:stretch;color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent);font-weight:800}
+.compare-extra small{border-radius:4px;padding:2px 4px;color:#0b1009;background:var(--tone)}
+@media(max-width:680px){
+ .print-tools:has(.compare-action)>.list{flex:1 1 43%;text-align:center}
+ .match{padding:40px 6px 7px;gap:5px}
+ .mini-swaps{display:grid;gap:3px}
+ .mini-group{position:relative;padding-left:23px;gap:3px}
+ .mini-label{position:absolute;left:0;top:7px;font-size:12px}
+ .mini-card{width:min(42px,calc((100% - 9px)/4));height:clamp(25px,7vw,32px)}
+ .mini-card>span{font-size:10px;padding:1px 2px}
+ .compare-tools{gap:6px}
+ .compare-tools>input,.compare-tools>select{font-size:14px;padding:10px 5px}
+ .compare-tools>.list{width:100%;text-align:center}
+ .compare-title{gap:7px}
+ .compare-title h2{font-size:17px}
+ .compare-title img{width:54px;height:48px}
+ .compare-head,.compare-line,.compare-choice,.compare-title small{font-size:12px}
+ .compare-card{gap:4px}
+ .compare-card img{width:33px;height:30px}
+ .compare-extra{gap:3px}
+}
