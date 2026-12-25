@@ -203,13 +203,16 @@
       b.onclick=()=>{location.hash=routeFor(f,view)};
       tabs.append(b);
     }
+    const heading=el('div','meta-heading');
+    heading.append(el('h1','','Metagame'));
+    app.append(heading,menu,tabs);
     function showResults(){
       const section=el('div','results');
       const sourceLink=external(el('a','source','MTGDecks'));
       sourceLink.href=snapshot.source+'/'+view;
       const stamp=el('small','hint'),info=el('div','results-info');
       info.append(stamp,sourceLink);
-      app.append(el('h1','','Metagame'),menu,tabs,info,section);
+      app.append(info,section);
       const saved=resultsSnapshot[fmt][view];
       function display(data){
         section.replaceChildren();
@@ -309,7 +312,7 @@
     const metrics=['Presencia','Tier','Winrate','Top 25 % Conv.'];
     const controls=new Map(),alphabet=new Intl.Collator('es',{sensitivity:'base',numeric:true});
     let order='meta',entries=[];
-    const heading=el('div','meta-heading'),sort=el('select','mobile-sort');
+    const sort=el('select','mobile-sort');
     sort.setAttribute('aria-label','Ordenar metagame');
     for(const [key,text] of [['meta','Por presencia'],['name','Mazo A–Z'],['winrate','Por winrate'],['conv','Por Top 25 %']]){
       const option=el('option','',text);
@@ -317,7 +320,7 @@
       sort.append(option);
     }
     sort.onchange=()=>{order=sort.value;arrange()};
-    heading.append(el('h1','','Metagame'),sort);
+    heading.append(sort);
     function sortControl(title,key){
       const control=button(title,()=>{
         order=order===key?'meta':key;
@@ -345,7 +348,7 @@
     labels.append(el('span','',metrics[0]),el('span','',metrics[1]),sortControl(metrics[2],'winrate'),sortControl(metrics[3],'conv'));
     head.append(sortControl('Deck','name'),labels,el('span','favorable','Gana contra'),el('span','unfavorable','Pierde contra'));
     table.append(head,ranking);
-    app.append(heading,refs,menu,tabs,el('small','meta-note','Top 25 % Conv. compara la presencia en el cuarto superior con la del torneo (1,00× = lo esperado). Se prioriza el Top 12. Si faltan cruces favorables, «Gana contra» se completa por orden de presencia con rivales frente a los que se supera el 50 %. Toca una imagen o pasa el ratón para ver el rival y sus resultados.'),table);
+    app.append(el('small','meta-note','Top 25 % Conv. compara la presencia en el cuarto superior con la del torneo (1,00× = lo esperado). Se prioriza el Top 12. Si faltan cruces favorables, «Gana contra» se completa por orden de presencia con rivales frente a los que se supera el 50 %. Toca una imagen o pasa el ratón para ver el rival y sus resultados.'),table,refs);
     function artwork(m){
       const img=el('img');
       img.alt='';img.loading='lazy';img.decoding='async';

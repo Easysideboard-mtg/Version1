@@ -359,8 +359,8 @@ button:disabled{opacity:.42;cursor:default}
  .meta-entry img{height:46px}
 }
 @media(max-width:680px){
- .meta-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
- .mobile-sort{display:block;width:auto;margin:0;padding:8px 5px;font-size:13px}
+ .meta-heading{min-height:40px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+ .mobile-sort{display:block;width:auto;height:40px;margin:0;padding:8px 5px;font-size:13px}
  .meta-head{display:none}
  .ranking li{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 7px}
  .meta-entry,.meta-stats{grid-column:1/-1}
