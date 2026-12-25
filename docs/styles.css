@@ -407,10 +407,8 @@ button:disabled{opacity:.42;cursor:default}
 }
 
 /* Metagame navigation and tournament results */
-.meta-menu{display:grid;grid-template-columns:1fr 1.5fr 1fr;max-width:510px;gap:4px;padding:4px;margin:18px 0 12px;border:1px solid var(--line);border-radius:8px;background:#0a1009}
-.meta-tab{font:800 clamp(15px,3vw,19px)/1 var(--display);padding:12px 4px;letter-spacing:.02em;border-radius:5px;color:#c5cbbc}
-.meta-tab:hover{color:var(--acid)}
-.meta-tab[aria-pressed=true]{color:var(--black);background:var(--acid)}
+.filters.meta-menu{grid-template-columns:repeat(3,1fr);margin-bottom:10px}
+.meta-menu button{grid-column:auto}
 .meta-menu+.filters{margin-top:0}
 .results-info,.event-row,.matrix-tools{display:grid;align-items:center;gap:12px}
 .results-info{grid-template-columns:1fr auto;margin-bottom:12px}

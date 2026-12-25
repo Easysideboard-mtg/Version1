@@ -189,7 +189,7 @@
         matches.find(d=>d.personal&&d.data.matchups.some(m=>!m.pending))||matches[0];
     }
     const snapshot=metaSnapshot[fmt];
-    const menu=el('div','meta-menu');
+    const menu=el('div','filters meta-menu');
     menu.setAttribute('role','group');menu.setAttribute('aria-label','Secciones de metagame');
     for(const title of ['Meta','Tournaments','Winrates']){
       const page=title.toLowerCase(),tab=button(title,()=>{location.hash=routeFor(fmt,page)},'meta-tab');
