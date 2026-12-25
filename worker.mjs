@@ -122,9 +122,10 @@ async function handle(req,db,url,pages=false){
  const id=url.searchParams.get('id')||body.id;
  if(path==='community'&&method==='GET'){
   const {results}=await st(`SELECT g.id, g.payload, g.created, g.views, p.name AS author, g.owner=? AS mine,
+   EXISTS(SELECT 1 FROM follows WHERE follower=? AND followed=g.owner) AS following,
    (SELECT count(*) FROM votes WHERE guide=g.id) AS votes,
    EXISTS(SELECT 1 FROM votes WHERE guide=g.id AND voter=?) AS liked
-   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY votes DESC,g.views DESC,g.created DESC`,owner||'',owner||'').all();
+   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY votes DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'').all();
   return json(results.map(({payload,created,...publicInfo})=>{
    const {name,format,cover,deck,plans,customRivals,date,savedAt,edited}=JSON.parse(payload);
    if(publicInfo.mine){
@@ -142,6 +143,16 @@ async function handle(req,db,url,pages=false){
  }
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);
+ if(path==='follow'&&method==='POST'){
+  if(typeof id!=='string'||typeof body.follow!=='boolean')return fail('Solicitud no válida.');
+  const target=await one('SELECT owner FROM guides WHERE id=?',id);
+  if(!target)return fail('Sideboard no encontrado.',404);
+  if(target.owner===owner)return fail('No puedes seguirte a ti mismo.');
+  await st(body.follow?'INSERT OR IGNORE INTO follows(follower,followed) VALUES(?,?)':
+   'DELETE FROM follows WHERE follower=? AND followed=?',owner,target.owner).run();
+  const {results}=await st('SELECT id FROM guides WHERE owner=?',target.owner).all();
+  return json({following:body.follow,ids:results.map(g=>g.id)});
+ }
  if(path==='vote'&&method==='POST'&&typeof id==='string'){
   if(!await one('SELECT id FROM guides WHERE id=?',id))return fail('Sideboard no encontrado.',404);
   await st(body.like?'INSERT OR IGNORE INTO votes(guide,voter) VALUES(?,?)':'DELETE FROM votes WHERE guide=? AND voter=?',id,owner).run();

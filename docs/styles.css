@@ -45,12 +45,9 @@ main>p{max-width:75ch;line-height:1.65;margin-top:12px}
 .kicker:before{content:'';height:2px;width:30px;background:var(--acid)}
 .poster .create{margin-bottom:16px}
 .filters{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 18px;border-block:1px solid var(--line);background:#0b1009}
-.filters.signed{grid-template-columns:repeat(4,1fr) 1.15fr}
 .filters button{font-size:20px;letter-spacing:.055em;padding:16px 0;color:#c5cbbc}
 .filters button:hover{color:var(--acid)}
 .filters [aria-pressed=true]{color:var(--acid);background:linear-gradient(0deg,#a4eb001f,transparent);box-shadow:inset 0 -3px}
-.filters .mine{color:#d1a5ff;background:#21172b}
-.filters .mine[aria-pressed=true]{background:#37234b}
 .library,.grid,.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .library .hero,.deck-banner{display:flex;flex-direction:column;justify-content:flex-end;position:relative;isolation:isolate;overflow:hidden;border-radius:7px;background:#141a10 center 30% / cover no-repeat}
 .hero:before,.match:before,.in .swap:before,.out .swap:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#040804fc,#060b05a6 30%,transparent 73%)}
@@ -161,11 +158,9 @@ dialog img{width:100%;display:block;max-height:62vh;object-fit:contain;margin-to
 #status,.actions,.order,.add-card,.cover-picker{display:flex;align-items:center;gap:10px}
 .login{font-weight:650;font-size:14px;white-space:nowrap;padding:10px 0}
 .login:hover,.hero .author,.board h2,.step,.rival[aria-pressed=true]{color:var(--acid)}
-.user-name,.filters .mine,.filters .mine:hover,.vote[aria-pressed=true]{background:var(--acid);color:var(--black);border-color:var(--acid)}
-.filters .mine[aria-pressed=true]{background:#d5ff61;box-shadow:inset 0 -4px #78ae03}
+.user-name,.vote[aria-pressed=true]{background:var(--acid);color:var(--black);border-color:var(--acid)}
 .filters{grid-template-columns:repeat(6,1fr)}
 .filters:has(.community){grid-template-columns:repeat(3,1fr) 1.15fr repeat(2,1fr) 2fr}
-.filters.signed:has(.community){grid-template-columns:repeat(3,1fr) 1.15fr repeat(2,1fr) 2fr 1.4fr}
 .filters button{font-size:clamp(15px,1.8vw,20px);letter-spacing:.02em}
 .order,main>.create,.deck-results>.create{margin-bottom:18px}
 .poster p{max-width:48ch;color:white;text-shadow:0 2px 6px black}
@@ -229,10 +224,9 @@ button:disabled{opacity:.42;cursor:default}
 @media(max-width:900px){
  header .shell{height:auto;grid-template-columns:1fr auto;grid-template-rows:58px auto;gap:0}
  header nav{grid-column:1/-1;grid-row:2}
- .filters,.filters:has(.community),.filters.signed:has(.community){grid-template-columns:repeat(12,1fr)}
+ .filters,.filters:has(.community){grid-template-columns:repeat(12,1fr)}
  .filters button{grid-column:span 4;font-size:clamp(12px,3.55vw,18px);letter-spacing:0}
  .filters .community{grid-column:span 12}
- .signed .community,.signed .mine{grid-column:span 6}
  .rival-strip{grid-template-columns:28px minmax(0,1fr) 28px;gap:4px}
  .rival{height:86px}
  .rival span{font-size:16px}
@@ -589,4 +583,23 @@ button:disabled{opacity:.42;cursor:default}
 @media(max-width:480px){
  .recent-list{padding:9px;gap:8px;font-size:14px}
  .recent-date,.recent-list small{font-size:12px}
+}
+
+.profile-stats>div{position:relative}
+.stat-action{padding:0;text-align:left;color:inherit}
+.stat-action::after{content:"";position:absolute;inset:0;border-radius:6px}
+.stat-action::before{content:"";position:absolute;top:16px;right:12px;width:7px;height:7px;transform:rotate(45deg);border:solid var(--acid);border-width:2px 2px 0 0}
+.stat-action:hover::after,.stat-action:focus-visible::after{outline:1px solid var(--acid);background:#c0ff1609}
+.profile-stats dt:has(.stat-action){padding-right:14px}
+.mine-title{text-align:center}
+.author-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.author-line .author{margin:0;overflow-wrap:anywhere}
+.follow-user{padding:7px 13px;color:var(--black);background:var(--acid);border:1px solid var(--acid);border-radius:4px;font-size:13px;font-weight:700}
+.follow-user[aria-pressed=true]{color:var(--acid);background:#0b1009cc}
+.follow-user:hover{box-shadow:0 0 0 2px #c0ff1644}
+.follow-error{color:#ffac98}
+.follow-error:empty{display:none}
+@media(max-width:680px){
+ .order{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .order button{height:100%;padding:8px 3px;letter-spacing:0;font-size:11px}
 }
