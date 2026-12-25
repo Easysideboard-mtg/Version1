@@ -247,7 +247,7 @@ button:disabled{opacity:.42;cursor:default}
  .deck-banner h1{font-size:clamp(24px,6.6vw,36px)}
  .actions{gap:5px}
  .actions a{padding:9px 6px;font-size:10px;letter-spacing:0}
- .print-tools .pdf-download{flex:1 1 43%}
+ .print-tools .pdf-download{flex:1 1 43%;align-self:stretch}
  .print-tools .list{flex-basis:60%}
  .edit-fields,.add-card{gap:7px}
  .edit-fields{grid-template-columns:minmax(0,1fr) 40%}
