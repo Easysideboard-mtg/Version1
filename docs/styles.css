@@ -384,3 +384,5 @@ button:disabled{opacity:.42;cursor:default}
 .pair-popup b{margin:9px 0 4px;font-size:16px}
 .pair-popup span{font-size:13px;color:var(--tone)}
 .pair-popup a{margin-top:7px;padding:8px;background:#c0ff1612;color:var(--acid);font-size:13px;font-weight:700}
+.poster .create[hidden]{display:inline-block;visibility:hidden;order:1}
+.deck-results>.new-sideboard{display:block;width:fit-content;margin:0 auto 18px;padding:13px 26px;text-transform:none;font-size:15px;letter-spacing:.02em}

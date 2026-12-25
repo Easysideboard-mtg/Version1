@@ -94,35 +94,31 @@
     const tabs=new Map(),results=el('div','deck-results');
     for(const f of [...formats,community,...(username?[mine]:[])]){
       const b=button(f,()=>{
-        if(f===mine){location.hash='mis-guias';return}
-        const fromMine=selected===mine;
         selected=f;
-        if(fromMine){location.hash=f===community?'comunidad':'';return}
-        if(location.hash==='#comunidad'&&f!==community)history.replaceState(null,'',location.pathname+location.search);
+        if(['#mis-guias','#comunidad'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
         showDecks();
       },f===mine?'mine':f===community?'community':'');
       tabs.set(f,b);
       filters.append(b);
     }
-    if(selected!==mine){
-      const row=el('div','poster');
-      const heading=el('h1','',username?'Crea tu Sideboard ':'Y crea tu Sideboard ');
-      heading.append(el('span','','personalizado'));
-      const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
-      if(username)row.append(heading,action);else row.append(action,heading);
-      row.append(el('p','','Preparado para descargar directamente en PDF interactivo para tu móvil o para imprimir.'));
-      app.append(row);
-    }
+    const row=el('div','poster');
+    const heading=el('h1','',username?'Crea tu Sideboard ':'Y crea tu Sideboard ');
+    heading.append(el('span','','personalizado'));
+    const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
+    if(username)row.append(heading,action);else row.append(action,heading);
+    row.append(el('p','','Preparado para descargar directamente en PDF interactivo para tu móvil o para imprimir.'));
+    app.append(row);
     app.append(filters);
     if(account)app.append(el('small','hint',account));
     app.append(results);
     showDecks();
     function showDecks(){
       for(const [f,b] of tabs)b.setAttribute('aria-pressed',String(selected===f));
+      action.hidden=selected===mine;
       results.replaceChildren();
       const grid=el('div','library');
       const list=decks.filter(d=>selected===mine?d.mine:selected===community?d.personal:!d.personal&&d.format===selected);
-      if(selected===mine)results.append(link('crear','create','Crear Sideboard'));
+      if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
       if(selected===community){
         const order=el('div','order');
         for(const [k,t] of [['votes','Más votados'],['views','Más visitados']]){
