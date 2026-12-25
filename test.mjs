@@ -33,7 +33,7 @@ assert.equal((await profile('a')).status,200);
 assert.equal((await request('a')).status,403);
 assert(by('a').some(a=>a.textContent==='Registrarse'));
 const [signup,headline,subtitle]=by('div').filter(n=>n.className==='poster').at(-1).c;
-assert.equal(subtitle.textContent,'Preparada para descargar directamente en PDF interactivo para tu móvil imprimir.');
+assert.equal(subtitle.textContent,'Preparada para descargar directamente en PDF interactivo para tu móvil o imprimir.');
 assert.equal(signup.textContent,'Regístrate');
 assert.equal(signup.href,'#registro/crear');
 assert.equal(headline.textContent+headline.c[0].textContent,'Crea tu guía de side personalizada');
@@ -201,17 +201,18 @@ const cover=by('select')[1];cover.value=library[0].cover;cover.onchange();
 btn('Editar emparejamientos →').onclick();
 assert.equal(by('button').filter(b=>b.className==='rival').length,20);
 const columns=()=>by('div').filter(n=>n.className?.startsWith('move-col')).slice(-2);
+const drops=()=>by('div').filter(n=>n.className==='plan-targets').at(-1).c;
 const save=btn('Publicar Sideboard');
 const col=columns()[0];let drag;
 const originalArrows=columns().map(c=>c.c.find(r=>r.className==='plan-card').c.slice(1));
 let scrollCalls=0;
 global.scrollTo=()=>scrollCalls++;
 col.c.find(r=>r.className==='plan-card').c[0].ondragstart({dataTransfer:{setData:(k,v)=>drag=v}});
-col.c[0].ondrop({preventDefault(){},dataTransfer:{getData:()=>drag}});
+drops()[0].ondrop({preventDefault(){},dataTransfer:{getData:()=>drag}});
 assert(save.disabled);
 const firstRow=i=>columns()[i].c.find(r=>r.className==='plan-card').c;
 assert(!firstRow(0)[2].disabled);
-columns()[0].c[0].c[1].onclick();
+drops()[0].c[1].onclick();
 assert(!save.disabled);
 for(const [i,z,label,upColor,downColor] of [[0,'main','Out','out','in'],[1,'sideboard','In','in','out']]){
  const [piece,up,down]=firstRow(i);
@@ -221,7 +222,7 @@ for(const [i,z,label,upColor,downColor] of [[0,'main','Out','out','in'],[1,'side
  assert.equal(up.textContent,'↑');
  assert.equal(down.textContent,'↓');
  const check=n=>{
-  assert.equal(columns()[i].c[0].c[0].textContent,'↑ '+label+' · '+n);
+  assert.equal(drops()[i].c[0].textContent,'↑ '+label+' · '+n);
   assert.equal(piece.c[1].textContent,(quantity-n)+'× '+name);
   assert.equal(up.disabled,n===quantity);
   assert.equal(down.disabled,n===0);
@@ -301,7 +302,7 @@ for(const m of guide(saved[0]).data.matchups){
  assert.equal(edit.href,direct.href+'/'+m.id);
  visit(edit.href.slice(1));
  assert.equal(by('div').find(d=>d.className==='match-toolbar').c[0].textContent,m.name);
- assert.equal(columns()[0].c[0].c[0].textContent,'↑ Out · '+totalCards(m.out));
+ assert.equal(drops()[0].c[0].textContent,'↑ Out · '+totalCards(m.out));
 }
 visit('editar/'+id+'/emparejamientos/missing');
 assert(!by('div').some(d=>d.className==='match-toolbar'));

@@ -106,7 +106,7 @@
     heading.append(el('span','','personalizada'));
     const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
     if(username)row.append(heading,action);else row.append(action,heading);
-    row.append(el('p','','Preparada para descargar directamente en PDF interactivo para tu móvil imprimir.'));
+    row.append(el('p','','Preparada para descargar directamente en PDF interactivo para tu móvil o imprimir.'));
     app.append(row);
     app.append(filters);
     if(account)app.append(el('small','hint',account));
@@ -656,8 +656,17 @@
       }
       navigation.append(button('Editar lista',listStep));
       head.append(navigation,save);
-      workspace.append(picker,right);
-      app.append(head,el('h1','',g.name),el('p','hint','El Sideboard será público con tu alias. Los rivales que dejes sin plan figurarán como pendientes.'),msg,workspace);
+      const strip=el('div','rival-strip');
+      function slide(dir){
+        const b=button(dir<0?'‹':'›',()=>picker.scrollBy({
+          left:dir*picker.clientWidth*.8,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'
+        }),'slide-rivals');
+        b.setAttribute('aria-label',dir<0?'Rivales anteriores':'Rivales siguientes');
+        return b;
+      }
+      strip.append(slide(-1),picker,slide(1));
+      workspace.append(strip,right);
+      app.append(head,el('h1','',g.name),msg,workspace);
       function rivalDialog(existing){
         const dialog=el('dialog','rival-dialog'),form=el('form');
         const title=existing?'Editar rival':'Añadir rival';
@@ -753,8 +762,8 @@
           unchanged.disabled=!!(plan.in.length||plan.out.length);
           for(const paint of refresh)paint();
         }
-        const cols=el('div','plan-cols');
-        right.append(el('p','hint','↑ Sube una copia a OUT desde el mazo principal o a IN desde el banquillo. ↓ Devuelve una copia a su lista.'),cols);
+        const targets=el('div','plan-targets'),cols=el('div','plan-cols');
+        right.append(el('p','hint','↑ Añadir una copia · ↓ Devolverla'),targets,cols);
         const update=(k,n,step)=>{
           const rows=k==='in'?g.deck.sideboard:g.deck.main;
           const c=rows.find(c=>c.name===n);
@@ -763,7 +772,7 @@
         };
         for(const [z,t,k] of zones){
           const label=k==='out'?'Out':'In';
-          const col=el('div','move-col '+k+'-col'),drop=el('div','drop');
+          const col=el('div','move-col '+k+'-col'),drop=el('div','drop '+k+'-col');
 
           drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
           drop.ondragleave=()=>drop.classList.remove('over');
@@ -779,7 +788,8 @@
             for(const c of plan[k])drop.append(button(c.quantity+'× '+c.name+'  −',()=>update(k,c.name,-1),'chosen'));
             drop.scrollTop=scroll;
           });
-          col.append(drop,el('h3','',t));
+          targets.append(drop);
+          col.append(el('h3','zone-title',t));
           for(const c of groupedRows(col,g.deck[z])){
             const row=el('div','plan-card'),text=el('span');
             const move=step=>()=>update(k,c.name,step);
