@@ -86,6 +86,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
  const covers=by('img').slice(1).map(img=>img.src);
  visit(d.id+'/lista');
+ assert.deepEqual(by('h1')[0].c.map(n=>n.textContent),[d.name,'Lista del mazo']);
  assert.equal(by('div').filter(n=>n.className==='card-rows').length,2);
  const links=by('a').filter(a=>a.className==='list-card');
  const groups=[...cardGroups(d.data.deck.main),...cardGroups(d.data.deck.sideboard)];

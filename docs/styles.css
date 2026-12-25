@@ -89,6 +89,8 @@ main>input{margin-top:18px}
 section{overflow:hidden;color:var(--accent,white);border:1px solid var(--line);border-radius:6px;background:#10160e}
 section h2{margin:0;padding:14px;background:#ffffff06}
 section h2 b{background:#ffffff10;padding:2px 9px;border-radius:3px}
+.list-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:.12em .45em;color:#fff;font-size:clamp(22px,5.5vw,58px)}
+.list-title span:first-child{color:var(--acid)}
 .deck-list .side h2 b{color:var(--acid)}
 section button{width:100%;display:flex;gap:10px;align-items:center;text-align:left;padding:13px;border-top:1px solid #ffffff12;overflow-wrap:anywhere;min-height:50px}
 section button:hover img,.match:hover img{filter:brightness(1.14)}

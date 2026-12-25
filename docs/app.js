@@ -1083,8 +1083,11 @@
         opponents(d);
       }else{
         app.append(link(d.id,'back','← Emparejamientos'));
-        if(list)app.append(el('div','label',d.name),el('h1','','Lista del mazo'));
-        else{
+        if(list){
+          const title=el('h1','list-title');
+          title.append(el('span','',d.name),el('span','','Lista del mazo'));
+          app.append(title);
+        }else{
           const banner=el('div','hero deck-banner rival-banner'),title=el('h1');
           const deckArt=el('img','cover-art'),rivalArt=thumbnail(m.cover||signature[m.id]);
           deckArt.src=d.art;deckArt.alt='';
