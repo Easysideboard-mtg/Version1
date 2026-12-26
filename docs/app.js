@@ -758,7 +758,7 @@
       });
       paste.append(el('summary','','Importar una lista de texto'),...inputs,button('Importar lista',async()=>{
         try{
-          const draft={main:parseList(inputs[0].value),sideboard:parseList(inputs[1].value)};
+          const draft=parseDeckText(inputs[0].value,inputs[1].value);
           if(!draft.main.length)throw Error('Pega primero la lista principal.');
           await resolveCards(draft,t=>msg.textContent=t);
           if(g.deck.main.length&&!confirm('¿Sustituir la lista actual por la importada?'))return;
@@ -1531,7 +1531,11 @@
         if(list){
           const title=el('h1','list-title');
           title.append(el('span','',d.name),el('span','','Lista del mazo'));
-          app.append(title);
+          const header=el('div','list-heading'),txt=el('a','create txt-download','↓ Descargar TXT');
+          txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
+          txt.download=(d.format+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
+          header.append(title,txt);
+          app.append(header);
         }else{
           const banner=el('div','hero deck-banner rival-banner'),title=el('h1');
           const deckArt=el('img','cover-art'),rivalArt=thumbnail(m.cover||signature[m.id]);

@@ -29,6 +29,12 @@ global.fetch=async(path,opt={})=>{
 for(const file of ['data','catalog','names','model','import','pdf','metagame','results','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
 const by=t=>nodes.filter(n=>n.tag===t);
+function checkTxt(deck){
+ const link=by('a').find(n=>n.download?.endsWith('.txt'));
+ assert(link&&link.textContent.includes('Descargar TXT'));
+ const raw=decodeURIComponent(link.href.split(',')[1]);
+ assert.deepEqual(parseDeckText(raw),deck);
+}
 function visit(hash){nodes=[];location.hash='#'+hash;onhashchange()}
 const profile=(u,name)=>request(u,name?'POST':'GET',name?{name}:undefined,undefined,'/api/profile');
 assert.equal((await profile('')).status,200);
@@ -111,7 +117,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert.equal(by('a').find(a=>a.className==='source').target,'_blank');
  assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
  const covers=by('a').filter(a=>a.className==='match').map(a=>a.c[0].src);
- visit(d.id+'/lista');
+ visit(d.id+'/lista');checkTxt(d.data.deck);
  assert.deepEqual(by('h1')[0].c.map(n=>n.textContent),[d.name,'Lista del mazo']);
  assert.equal(by('div').filter(n=>n.className==='card-rows').length,2);
  const links=by('a').filter(a=>a.className==='list-card');
@@ -334,7 +340,7 @@ for(const m of guide(saved[0]).data.matchups){
 }
 visit('editar/'+id+'/emparejamientos/missing');
 assert(!by('div').some(d=>d.className==='match-toolbar'));
-visit(id+'/lista');
+visit(id+'/lista');checkTxt(saved[0].deck);
 assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
 visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
@@ -458,7 +464,7 @@ for(const g of pioneerLists){
  assert(totalCards(g.deck.main)>=60);
  assert.deepEqual(g.plans,{});
  assert(by('button').some(b=>b.textContent==='Duplicar en mi perfil'));
- visit(g.id+'/lista');
+ visit(g.id+'/lista');checkTxt(g.deck);
  assert(by('a').some(a=>a.href===g.source));
 }
 assert.equal((await request('b','POST',pioneerLists[0])).status,201);

@@ -23,6 +23,15 @@ async function api(method='GET',payload,path='/api/guides'){
  }
  return result;
 }
+function deckText(deck){
+ const lines=cards=>cards.map(c=>c.quantity+' '+c.name);
+ return ['Deck',...lines(deck.main),'','Sideboard',...lines(deck.sideboard),''].join('\r\n');
+}
+function parseDeckText(main,sideboard=''){
+ const parts=main.split(/^\s*(?:sideboard|banquillo):?\s*$/im);
+ if(parts.length>1&&sideboard.trim())throw Error('El banquillo ya está incluido en la lista principal. Deja vacío el segundo campo.');
+ return {main:parseList(parts[0]),sideboard:parseList(parts.length>1?parts.slice(1).join('\n'):sideboard)};
+}
 function parseList(raw){
  const rows=new Map();
  for(let line of raw.split(/\r?\n/)){
