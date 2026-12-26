@@ -28,21 +28,104 @@
     if(username)status.append(link('perfil','user-name',username));
     else status.append(link('login','login','Iniciar sesión'),link('registro','signup','Registrarse'));
   }
-  function cardField(){
-    const search=el('input'),options=el('datalist');
-    search.placeholder='Busca una carta en inglés';search.autocomplete='off';search.setAttribute('list','english-cards');
+  function suggestions(value){
+    const q=normalize(value);
+    if(!q)return [];
+    const result=new Set();
+    if(known.has(q))result.add(known.get(q));
+    for(const [key,n] of cardSearch)if(key.startsWith(q)){result.add(n);if(result.size>=12)break}
+    if(result.size<12)for(const [key,n] of cardSearch)if(key.includes(q)){result.add(n);if(result.size>=12)break}
+    return [...result];
+  }
+  function cardInput(){
+    const search=el('input');
+    search.placeholder='Busca una carta en inglés';search.autocomplete='off';
     search.setAttribute('aria-label',search.placeholder);
+    return search;
+  }
+  function cardField(){
+    const search=cardInput(),options=el('datalist');
     options.id='english-cards';
+    search.setAttribute('list',options.id);
     search.oninput=()=>{
-      const q=normalize(search.value);
       options.replaceChildren();
-      if(!q)return;
-      const result=new Set();
-      for(const [key,n] of cardSearch)if(key.startsWith(q)){result.add(n);if(result.size>=12)break}
-      if(result.size<12)for(const [key,n] of cardSearch)if(key.includes(q)){result.add(n);if(result.size>=12)break}
-      for(const n of result){const opt=el('option');opt.value=n;options.append(opt)}
+      for(const n of suggestions(search.value)){const opt=el('option');opt.value=n;options.append(opt)}
     };
     return [search,options];
+  }
+  function deckSearch(zones,add){
+    const tools=el('div','add-card'),targets=el('div','card-targets'),field=el('div','card-search');
+    const search=cardInput(),options=el('div','card-suggestions');
+    let destination='main',active=-1,rows=[];
+    const buttons=zones.map(([zone,title])=>{
+      const choice=button('+ '+title,()=>{
+        destination=zone;
+        buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===choice)));
+        search.focus();
+      },'list');
+      choice.setAttribute('aria-pressed',String(zone===destination));
+      targets.append(choice);
+      return choice;
+    });
+    options.id='deck-suggestions';
+    options.setAttribute('role','listbox');
+    options.setAttribute('aria-label','Cartas disponibles');
+    search.setAttribute('role','combobox');
+    search.setAttribute('aria-autocomplete','list');
+    search.setAttribute('aria-controls',options.id);
+    function close(){
+      hideCard();active=-1;rows=[];options.hidden=true;options.replaceChildren();
+      search.setAttribute('aria-expanded','false');
+      search.removeAttribute('aria-activedescendant');
+    }
+    function reset(){search.value='';close()}
+    function highlight(index){
+      rows[active]?.setAttribute('aria-selected','false');
+      active=index;
+      const row=rows[index];
+      row.setAttribute('aria-selected','true');
+      search.setAttribute('aria-activedescendant',row.id);
+    }
+    function render(){
+      close();
+      if(!search.value.trim())return;
+      rows=suggestions(search.value).map((name,i)=>{
+        const row=el('div','card-result'),img=thumbnail(name);
+        row.setAttribute('role','option');row.id='deck-option-'+i;
+        row.setAttribute('aria-selected','false');
+        img.title='';
+        const plus=el('span','','+');plus.setAttribute('aria-hidden','true');
+        row.append(img,el('span','',name),plus);
+        bindCardHover(row,name);
+        row.onmouseenter=()=>highlight(i);
+        row.onmousedown=e=>e.preventDefault();
+        row.onclick=()=>{
+          if(add(destination,name,1)===false){close();return}
+          reset();search.focus({preventScroll:true});
+        };
+        options.append(row);
+        return row;
+      });
+      if(!rows.length)options.append(el('p','hint','Sin resultados. Prueba otro nombre en inglés.'));
+      options.hidden=false;options.scrollTop=0;search.setAttribute('aria-expanded','true');
+    }
+    search.onfocus=search.oninput=render;
+    search.onblur=close;
+    search.onkeydown=e=>{
+      if(e.isComposing)return;
+      if(e.key==='Escape'){close();return}
+      if(e.key==='Enter'&&rows.length){e.preventDefault();rows[Math.max(active,0)].click();return}
+      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      e.preventDefault();
+      if(options.hidden)render();
+      if(!rows.length)return;
+      hideCard();
+      const n=rows.length;
+      highlight(e.key==='ArrowDown'?(active+1)%n:active<=0?n-1:active-1);
+      rows[active].scrollIntoView({block:'nearest'});
+    };
+    close();field.append(search,options);tools.append(targets,field);
+    return {tools,reset};
   }
   const last=d=>d.raw.savedAt||Date.parse(d.raw.date)||0;
   function recentLists(lists){
@@ -672,8 +755,7 @@
       for(const [text,input] of [['Nombre del mazo',name],['Formato',format]]){
         const label=el('label','',text);label.append(input);fields.append(label);
       }
-      const [search,options]=cardField(),tools=el('div','add-card');
-      tools.append(search,options);
+      const {tools,reset}=deckSearch(zones,change);
       const msg=el('p','feedback'),columns=el('div','plans deck-list'),cover=el('select'),art=el('img'),coverRow=el('div','cover-picker');
       msg.setAttribute('role','status');
       const label=el('label','','Carta de portada');
@@ -709,16 +791,9 @@
         }
       }
       function change(zone,n,step){
-        if(step>0&&total(g.deck[zone])>=(zone==='main'?250:15)){msg.textContent='Has alcanzado el límite de esta sección.';return}
+        if(step>0&&total(g.deck[zone])>=(zone==='main'?250:15)){msg.textContent='Has alcanzado el límite de esta sección.';return false}
         adjust(g.deck[zone],n,step);
         msg.textContent='';paint();
-      }
-      for(const [zone,title] of zones){
-        tools.append(button('+ '+title,()=>{
-          const n=known.get(normalize(search.value));
-          if(!n){msg.textContent='Selecciona una carta de las sugerencias en inglés.';return}
-          change(zone,n,1);search.value='';search.focus();
-        },'list'));
       }
       const templates=el('details','stock-picker'),summary=el('summary','','Nueva plantilla');
       const choices=el('div','stock-choices'),credit=el('div','stock-credit');
@@ -738,7 +813,7 @@
             g.deck=structuredClone(t.deck);
             g.cover=t.cover;
             g.plans={};current=0;
-            search.value='';options.replaceChildren();
+            reset();
             paint();templates.open=false;paste.open=false;msg.textContent='';
             const source=external(el('a','',t.name+' · '+t.place+' · '+t.event+' · '+date+' ↗'));
             source.href=t.url;
