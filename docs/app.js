@@ -1534,7 +1534,10 @@
           const header=el('div','list-heading'),txt=el('a','create txt-download','↓ Descargar TXT');
           txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
           txt.download=(d.format+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
-          header.append(title,txt);
+          const actions=el('div','list-actions');
+          actions.append(txt);
+          if(d.mine)actions.append(link('editar/'+d.id,'create','Editar lista'));
+          header.append(title,actions);
           app.append(header);
         }else{
           const banner=el('div','hero deck-banner rival-banner'),title=el('h1');

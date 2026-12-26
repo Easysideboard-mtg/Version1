@@ -29,7 +29,13 @@ global.fetch=async(path,opt={})=>{
 for(const file of ['data','catalog','names','model','import','pdf','metagame','results','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
 const by=t=>nodes.filter(n=>n.tag===t);
-function checkTxt(deck){
+function checkTxt(deck,ownerId){
+ const actions=by('div').find(n=>n.className==='list-actions').c;
+ assert.equal(actions.length,ownerId?2:1);
+ if(ownerId){
+  assert.equal(actions[1].textContent,'Editar lista');
+  assert.equal(actions[1].href,'#editar/'+ownerId);
+ }
  const link=by('a').find(n=>n.download?.endsWith('.txt'));
  assert(link&&link.textContent.includes('Descargar TXT'));
  const raw=decodeURIComponent(link.href.split(',')[1]);
@@ -340,7 +346,7 @@ for(const m of guide(saved[0]).data.matchups){
 }
 visit('editar/'+id+'/emparejamientos/missing');
 assert(!by('div').some(d=>d.className==='match-toolbar'));
-visit(id+'/lista');checkTxt(saved[0].deck);
+visit(id+'/lista');checkTxt(saved[0].deck,id);
 assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
 visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
