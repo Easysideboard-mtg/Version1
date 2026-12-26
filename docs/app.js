@@ -66,7 +66,7 @@
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
     image.alt='';image.decoding='async';
-    identity.append(el('span','badge','Mi perfil'),title);
+    identity.append(el('span','badge',profileInfo.admin?'Administrador':'Mi perfil'),title);
     banner.append(image,identity);
     const lists=decks.filter(d=>d.mine).sort((a,b)=>last(b)-last(a));
     const counts=formats.map(format=>lists.filter(d=>d.format===format).length);
@@ -92,6 +92,14 @@
       stat.append(term,el('dd','',value));stats.append(stat);
     }
     app.append(banner,stats);
+    if(profileInfo.admin){
+      const summary=el('dl','profile-stats');
+      for(const [label,count] of [['Usuarios registrados',profileInfo.admin.users],['Sideboards de usuarios',profileInfo.admin.guides]]){
+        const stat=el('div');
+        stat.append(el('dt','',label),el('dd','',String(count)));summary.append(stat);
+      }
+      app.append(el('h2','','Administración'),summary);
+    }
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));
     const message=el('p','profile-message');
@@ -195,13 +203,31 @@
       app.append(alt);
       if(!pagesApi)app.append(platform?link('perfil','source','Crear perfil con ChatGPT'):native);
     }
+    let nextPassword,repeatPassword;
     form.onsubmit=async e=>{
       e.preventDefault();save.disabled=true;
       try{
         const body={name:name.value.trim()};
         if(login&&!editing)body.login=body.name;
         if(!editing)body.password=password.value;
+        if(nextPassword){
+          if(nextPassword.value!==repeatPassword.value)throw Error('Las contraseñas no coinciden.');
+          body.newPassword=nextPassword.value;
+        }
         const result=await api('POST',body,editing?'/api/profile':login?'/api/login':'/api/register');
+        if(result.changeRequired){
+          if(!nextPassword){
+            name.readOnly=password.readOnly=true;
+            nextPassword=field('Nueva contraseña (mínimo 12 caracteres)','password','new-password');
+            repeatPassword=field('Repite la nueva contraseña','password','new-password');
+            for(const input of [nextPassword,repeatPassword]){input.minLength=12;input.maxLength=256}
+            form.append(save,msg);
+          }
+          save.textContent='Guardar contraseña e iniciar sesión';
+          msg.textContent='Cambia tu clave inicial para activar la cuenta.';
+          save.disabled=false;nextPassword.focus();return;
+        }
+        if(nextPassword)next='perfil';
         const verified=await api('GET',null,'/api/profile');
         if(!verified.name)throw Error('No se pudo mantener la sesión. Abre el sitio en una pestaña independiente y permite las cookies.');
         profileInfo=verified;username=result.name;platform=verified.platform;showUser();

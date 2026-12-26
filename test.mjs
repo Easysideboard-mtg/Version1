@@ -608,3 +608,28 @@ db.prepare('UPDATE accounts SET email=? WHERE handle=?').run('legacy@example.org
 assert.equal((await (await pagesRequest('profile','GET',undefined,renewed)).json()).email,'legacy@example.org');
 assert.equal((await pagesRequest('login','POST',{login:'legacy@example.org',password})).status,200);
 console.log('Username, persistence, legacy sign-in and Pages API isolation OK');
+
+// Only the configured account with a valid password session may see aggregate counts.
+const admEnv={...env};
+const adminRequest=async (path,body,session='')=>worker.fetch(new Request('https://test.site/api/'+path,{
+ method:body?'POST':'GET',headers:{Origin:'https://easysideboard-mtg.github.io','Content-Type':'application/json','X-Easy-Session':session,'CF-Connecting-IP':'test-admin'},body:JSON.stringify(body)
+}),admEnv);
+const adminKey=crypto.randomUUID();
+const setup=await (await adminRequest('register',{name:'Admin',password:adminKey,admin:true})).json();
+assert(!(await (await adminRequest('profile',undefined,setup.session)).json()).admin);
+admEnv.ADMIN_OWNER=db.prepare("SELECT owner FROM accounts WHERE handle='admin'").get().owner;
+admEnv.ADMIN_INITIAL_DIGEST=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(adminKey))).toString('hex');
+const creds={login:'Admin',password:adminKey};
+assert.deepEqual(await (await adminRequest('login',creds)).json(),{changeRequired:true});
+assert.equal((await adminRequest('login',{...creds,newPassword:adminKey})).status,400);
+const newPassword=crypto.randomUUID();
+const activated=await (await adminRequest('login',{...creds,newPassword})).json();
+assert(activated.session);
+assert.equal((await adminRequest('login',creds)).status,401);
+assert(!(await (await adminRequest('profile',undefined,setup.session)).json()).admin);
+const stats=(await (await adminRequest('profile',undefined,activated.session)).json()).admin;
+assert.equal(stats.users,db.prepare('SELECT count(*) AS n FROM profiles').get().n);
+assert.equal(stats.guides,db.prepare('SELECT count(*) AS n FROM guides').get().n);
+const normal=await (await adminRequest('register',{name:'RegularAccount',password:crypto.randomUUID(),admin:true})).json();
+assert(!(await (await adminRequest('profile',undefined,normal.session)).json()).admin);
+console.log('Administrator activation and role isolation OK');

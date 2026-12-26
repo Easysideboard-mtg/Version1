@@ -44,7 +44,7 @@ function cleanGuide(g){
  }catch{return}
 }
 const pagesOrigin='https://easysideboard-mtg.github.io';
-async function handle(req,db,url,pages=false){
+async function handle(req,db,url,pages,env){
  const path=url.pathname.slice(5),method=req.method,now=Date.now();
  const st=(q,...v)=>db.prepare(q).bind(...v);
  const one=async(...args)=>(await st(...args).all()).results[0];
@@ -66,6 +66,9 @@ async function handle(req,db,url,pages=false){
   const info=profile&&await one(`SELECT p.created,p.cover,
     CASE WHEN a.email LIKE 'no-email:%' THEN NULL ELSE a.email END AS email
     FROM profiles p LEFT JOIN accounts a ON p.owner=a.owner WHERE p.owner=?`,owner);
+  if(profile&&session&&owner===env.ADMIN_OWNER){
+   info.admin=await one('SELECT (SELECT COUNT(*) FROM profiles) AS users, (SELECT COUNT(*) FROM guides) AS guides');
+  }
   return json({name:profile?.name||null,platform:!!native&&!session,...info});
  }
  if(path==='logout'&&method==='POST'){
@@ -98,6 +101,15 @@ async function handle(req,db,url,pages=false){
    const hash=await passwordHash(password,a?.salt||random());
    if(!a||await digest(hash)!==await digest(a.verifier))return fail('Usuario o contraseña incorrectos.',401);
    id=a.owner;
+   if(id===env.ADMIN_OWNER&&await digest(password)===env.ADMIN_INITIAL_DIGEST){
+    if(!body.newPassword)return json({changeRequired:true});
+    const next=body.newPassword;
+    if(typeof next!=='string'||next.length<12||next.length>256||next===password)return fail('Elige una contraseña distinta de 12 a 256 caracteres.');
+    const salt=random(),verifier=await passwordHash(next,salt);
+    const changed=await one('UPDATE accounts SET salt=?,verifier=? WHERE owner=? AND verifier=? RETURNING owner',salt,verifier,id,a.verifier);
+    if(!changed)return fail('La clave inicial ya se ha utilizado.',409);
+    await st('DELETE FROM sessions WHERE owner=?',id).run();
+   }
    name=(await one('SELECT name FROM profiles WHERE owner=?',id)).name;
   }
   const secret=random(),ttl=pages?12*3600:14*86400;
@@ -192,7 +204,7 @@ export default {
     'Access-Control-Allow-Headers':'Content-Type, X-Easy-Session','Access-Control-Max-Age':'600'
    }});
    const result=req.method==='GET'&&url.pathname.startsWith('/api/metagame/')?
-     await metagameResponse(url):await handle(req,env.DB,url,pages);
+     await metagameResponse(url):await handle(req,env.DB,url,pages,env);
    if(!pages)return result;
    const response=new Response(result.body,result);
    for(const [k,v] of Object.entries(cors))response.headers.set(k,v);
