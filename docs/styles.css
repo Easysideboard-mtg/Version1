@@ -70,6 +70,7 @@ form label,form button{display:block;margin-top:18px}
 textarea,select,input{display:block;width:100%;margin-top:7px;padding:13px 15px;border-radius:4px;background:#10150e;border:1px solid #414c38}
 textarea{min-height:145px}
 main>input{margin-top:18px}
+main>input+.grid{margin-top:12px}
 .remove{color:#ff8585;margin-top:20px;padding:12px 0}
 .grid,.plans{gap:11px}
 .plans{align-items:stretch;margin-top:20px}

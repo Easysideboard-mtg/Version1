@@ -121,6 +121,7 @@ let plans=0,rows=0;
 for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOARD_DATA},...library]){
  visit(d.id);
  assert.equal(d.data.matchups.length,20);
+ assert(!by('h2').some(h=>h.textContent.startsWith('Emparejamientos (')));
  assert(by('button').some(b=>b.className==='pdf-download'));
  assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/Count 1 /Kids'));
  assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/MediaBox [0 0 595.28 841.89]'));

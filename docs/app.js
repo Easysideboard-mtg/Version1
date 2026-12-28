@@ -1773,7 +1773,6 @@
     input.setAttribute('aria-label','Buscar rival');
     input.value=d.query||'';
     const grid=el('div','grid');
-    const heading=el('h2');
     const share=button('Compartir',async()=>{
       const address=location.origin+location.pathname+'#'+d.id;
       try{await navigator.clipboard.writeText(address);share.textContent='Enlace copiado';setTimeout(()=>share.textContent='Compartir',2200)}
@@ -1805,14 +1804,12 @@
       if(statsOpen){showStats(d);return}
     }
     if(d.mine)app.append(editMatchups(d));
-    if(data.matchups.length)app.append(input);
-    if(data.matchups.length)app.append(heading,grid);
+    if(data.matchups.length)app.append(input,grid);
     else if(!d.template)app.append(el('p','hint','Todavía no hay emparejamientos preparados.'));
     function filter(){
       d.query=input.value;
       const clean=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
       const matches=data.matchups.filter(m=>clean(m.name).includes(clean(input.value)));
-      heading.textContent='Emparejamientos ('+matches.length+')';
       grid.replaceChildren();
       for(const m of matches){
         const a=link(d.id+'/'+m.id,'match');
