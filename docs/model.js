@@ -109,3 +109,19 @@ function comparePlans(left,right){
   return {name,plans,ready,rows,different:rows.some(r=>r.delta!==0)};
  });
 }
+
+// Sum copies across prepared plans, including explicit zero-change plans.
+function sideboardStats({deck,matchups}){
+ const cards=new Map(deck.main.map(({name})=>[name,{name,count:0,plans:0}]));
+ const opponents=[];
+ for(const m of matchups){
+  if(m.pending)continue;
+  for(const {name,quantity} of m.out){
+   const card=cards.get(name);
+   if(card){card.count+=quantity;card.plans++}
+  }
+  opponents.push({name:m.name,id:m.id,cover:m.cover,count:totalCards(m.in)});
+ }
+ const descending=(a,b)=>b.count-a.count||a.name.localeCompare(b.name,'es');
+ return {cards:[...cards.values()].sort(descending),opponents:opponents.sort(descending)};
+}

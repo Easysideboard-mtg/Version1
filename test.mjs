@@ -114,6 +114,9 @@ assert.equal((await request('')).status,401);
 assert.equal((await request('a','POST',{},'https://other.site')).status,403);
 assert.equal((await request('b','POST',{})).status,400);
 for(let i=0;i<62;i++)assert.equal((await worker.fetch(new Request('https://test.site/art/'+i+'.webp'),env)).status,200);
+const sampleStats=sideboardStats({deck:{main:[{name:"A"},{name:"B"}]},matchups:[{name:"Pending",pending:true},{name:"Zero",in:[],out:[]},{name:"One",in:[{quantity:2}],out:[{name:"B",quantity:2}]}]});
+assert.deepEqual(sampleStats.cards.map(c=>[c.name,c.count,c.plans]),[["B",2,1],["A",0,0]]);
+assert.deepEqual(sampleStats.opponents.map(m=>m.count),[2,0]);
 let plans=0,rows=0;
 for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOARD_DATA},...library]){
  visit(d.id);
@@ -126,6 +129,14 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert.equal(by('a').find(a=>a.className==='source').target,'_blank');
  assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
  const covers=by('a').filter(a=>a.className==='match').map(a=>a.c[0].src);
+ assert(by('a').some(a=>a.href==='#'+d.id+'/stats'));
+ visit(d.id+'/stats');
+ const stats=sideboardStats(d.data);
+ assert.equal(by('ol').length,2);
+ assert.equal(stats.cards.length,d.data.deck.main.length);
+ assert.equal(stats.opponents.length,20);
+ assert.equal(stats.cards.reduce((s,c)=>s+c.count,0),d.data.matchups.reduce((s,m)=>s+totalCards(m.out),0));
+ for(const ranks of [stats.cards,stats.opponents])assert(ranks.every((r,i)=>!i||r.count<=ranks[i-1].count));
  visit(d.id+'/lista');checkTxt(d.data.deck);
  assert.deepEqual(by('h1')[0].c.map(n=>n.textContent),[d.name,'Lista del mazo']);
  assert.equal(by('div').filter(n=>n.className==='card-rows').length,2);
