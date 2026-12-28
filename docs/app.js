@@ -586,7 +586,7 @@
       else if(formats.includes(selected)&&list.length)results.append(el('small','hint','Metajuego del 24/12/2026 · Revisa cada plan antes de jugar.'));
     }
   }
-  let refreshMetagame,hideOpponent;
+  let refreshMetagame,hideOpponent,metaTimer;
   document.addEventListener?.('pointerdown',e=>{
     if(!e.target.closest('.pair-slot'))hideOpponent?.();
   });
@@ -660,6 +660,48 @@
         link(formatPath(fmt,'rating'),'source','Ver Sideboards de '+formatLabel(fmt)+' →'));
       return;
     }
+    function consultation(data){
+      const time=data.checkedAt?new Date(data.checkedAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' UTC':'';
+      return data.date.split('-').reverse().join('/')+(time?' · '+time:'');
+    }
+    function watchData(container,initial,draw){
+      const key='metagame-v2-'+fmt+'-'+view;
+      const timestamp=d=>Date.parse(d.checkedAt||d.date);
+      const valid=d=>d&&Number.isFinite(timestamp(d))&&(
+        view==='meta'?d.matchups?.length===20&&d.matchups.every(m=>m.source?.startsWith(snapshot.source+'/')):
+        view==='tournaments'?d.events?.length&&d.events.every(e=>e.url?.startsWith(snapshot.source+'/')):
+        d.decks?.length&&d.opponents?.length);
+      let current=initial;
+      try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        if(valid(saved)&&timestamp(saved)>timestamp(current))current=saved;
+      }catch{}
+      draw(current);
+      if(!container.isConnected)return;
+      async function update(){
+        if(document.hidden||!container.isConnected)return;
+        let fresh;
+        try{
+          const res=await fetch('https://raw.githubusercontent.com/Easysideboard-mtg/Version1/metagame-data/'+fmt+'.json');
+          if(res.ok)fresh=(await res.json())[view];
+        }catch{}
+        if(!valid(fresh)||Date.now()-timestamp(fresh)>7*3600000){
+          try{
+            const res=await fetch(pagesApi+'/api/metagame/'+fmt.toLowerCase()+(view==='meta'?'':'/'+view));
+            if(res.ok){
+              const data=await res.json();
+              if(valid(data)&&(!valid(fresh)||timestamp(data)>timestamp(fresh)))fresh=data;
+            }
+          }catch{}
+        }
+        if(!valid(fresh)||timestamp(fresh)<=timestamp(current))return;
+        current=fresh;
+        try{localStorage.setItem(key,JSON.stringify(current))}catch{}
+        if(container.isConnected)draw(current);
+      }
+      update();
+      metaTimer=setInterval(update,30*60*1000);
+    }
     function showResults(){
       const section=el('div','results');
       const sourceLink=external(el('a','source','MTGDecks'));
@@ -670,7 +712,7 @@
       const saved=resultsSnapshot[fmt][view];
       function display(data){
         section.replaceChildren();
-        const date=data.date.split('-').reverse().join('/');
+        const date=consultation(data);
         stamp.textContent=(view==='tournaments'?'Torneos recientes':'Últimos 60 días')+' · '+date;
         if(view==='tournaments'){
           for(const event of data.events){
@@ -748,13 +790,9 @@
       }
       let interacted=false;
       section.oninput=section.onpointerdown=()=>{interacted=true};
-      display(saved);
-      if(saved.date>=new Date().toISOString().slice(0,10))return;
-      fetch(pagesApi+'/api/metagame/'+fmt.toLowerCase()+'/'+view).then(async response=>{
-        if(!response.ok||!section.isConnected)return;
-        const fresh=await response.json();
-        if(fresh.date>saved.date&&!interacted&&!section.contains(document.activeElement))display(fresh);
-      }).catch(()=>{ /* Keep the dated offline data. */ });
+      watchData(section,saved,data=>{
+        if(!interacted&&!section.contains?.(document.activeElement))display(data);
+      });
     }
     if(view!=='meta'){showResults();return}
     const ranking=el('ol','ranking'),source=external(el('a','source')),matrix=external(el('a','source','Cruces y winrates ↗'));
@@ -870,7 +908,7 @@
     function render(data){
       hideOpponent?.();
       refreshMetagame=()=>render(data);
-      source.textContent='MTGDecks · 60 días · Consulta del '+data.date.split('-').reverse().join('/')+' ↗';
+      source.textContent='MTGDecks · 60 días · Consulta del '+consultation(data)+' ↗';
       entries=[];
       for(const m of data.matchups){
         const deck=sideboardFor(m.name);
@@ -899,22 +937,7 @@
       }
       arrange();
     }
-    const key='mtgdecks60fill-'+fmt;
-    let data=snapshot;
-    try{
-      const cached=JSON.parse(localStorage.getItem(key));
-      if(cached?.date>snapshot.date&&cached.matchups?.length===20&&cached.matchups.every(m=>/^https:\/\/mtgdecks\.net\//.test(m.source)))data=cached;
-    }catch{}
-    render(data);
-    if(data.date>=new Date().toISOString().slice(0,10))return;
-    fetch(pagesApi+'/api/metagame/'+fmt.toLowerCase()).then(async res=>{
-      if(!res.ok)return;
-      const fresh=await res.json();
-      if(fresh.snapshot&&ranking.isConnected)source.textContent+=' · Última copia disponible';
-      if(fresh.date<=data.date||fresh.matchups?.length!==20)return;
-      if(ranking.isConnected)render(fresh);
-      try{localStorage.setItem(key,JSON.stringify(fresh))}catch{}
-    }).catch(()=>{ /* Keep the dated offline ranking. */ });
+    watchData(ranking,snapshot,render);
   }
   function* groupedRows(container,rows){
     for(const {title,cards} of cardGroups(rows)){
@@ -1817,6 +1840,7 @@
   }
   function route(restoring=false){
     hideOpponent?.();
+    clearInterval(metaTimer);
     refreshMetagame=undefined;
     hideCard();
     document.querySelector('dialog')?.close();

@@ -27,3 +27,9 @@ El origen autorizado es `https://easysideboard-mtg.github.io`. Solo aloja códig
 El despliegue de Pages no actualiza la API. Si cambias `worker.mjs` o las migraciones de `drizzle/`, despliega el servidor por separado en un entorno compatible con Workers y D1, con el enlace de base de datos `DB`. El encabezado de identidad de plataforma solo debe proceder de un proxy de confianza que elimine valores enviados por el cliente. No despliegues el servidor de desarrollo en Internet.
 
 El metagame utiliza la última copia fechada disponible si MTGDecks no responde. Las cuentas, las sesiones y las bases de datos reales quedan fuera del repositorio.
+
+### Actualización del metagame
+
+La tarea de EasySideboard ejecuta `bash publish-meta.sh` cada seis horas desde la raíz de la rama main (Node 22+, curl y Git con acceso de escritura). MTGDecks rechazó las peticiones de GitHub Actions en pruebas. La tarea se ejecuta en el entorno de Codex y solo escribe los seis JSON públicos de la rama metagame-data. Cada sección mantiene su última consulta válida si falla una descarga. Para actualizar también los datos de reserva incluidos en la aplicación, usar `node refresh.mjs --seed` y revisar los cambios antes de publicar.
+
+La web comprueba el JSON al abrir cada pestaña y cada 30 minutos mientras está visible. Muestra la hora de consulta en UTC. El ranking y la matriz usan los últimos 60 días. Los torneos son los últimos que publica la fuente. Modern 2015 queda fuera mientras MTGDecks no ofrezca datos específicos.

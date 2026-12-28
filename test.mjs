@@ -202,7 +202,8 @@ for(const f of formats){
  }
  assert(!templatePicker.hidden);
  assert.equal(templatePicker.c[1].c.length,20);
- assert.deepEqual(stockDecks[f].map(t=>t.name),metaSnapshot[f].matchups.map(m=>m.name));
+ // Stock templates are curated separately from the rolling ranking.
+ assert.equal(new Set(stockDecks[f].map(t=>t.name)).size,20);
  for(const t of stockDecks[f]){
   checkDeck(t.deck);assert.equal(totalCards(t.deck.sideboard),15);
   assert(t.deck.main.some(c=>c.name===t.cover));
