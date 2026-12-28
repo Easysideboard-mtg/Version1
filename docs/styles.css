@@ -721,3 +721,8 @@ a.swap-stat:hover{background:#1d271b}
  .stat-art{min-height:56px}
  .swap-stats h2{font-size:22px}
 }
+
+.preview-summary{display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;margin-top:5px}
+.preview-stars{display:inline-flex;gap:2px;vertical-align:middle;filter:drop-shadow(0 1px 2px #0009)}
+.preview-stars>span{width:17px;height:17px;background:linear-gradient(to right,var(--acid) var(--fill),#858985 var(--fill));clip-path:polygon(50% 0,65% 33%,100% 38%,74% 63%,81% 100%,50% 82%,19% 100%,26% 63%,0 38%,35% 33%)}
+.recent-date .preview-stars>span{width:14px;height:14px}

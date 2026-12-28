@@ -435,6 +435,8 @@ visit('mis-guias');
 assert.deepEqual(by('a').filter(a=>a.className==='open-guide').map(a=>a.href),['#'+id]);
 visit('');
 const resultBox=by('div').find(n=>n.className==='deck-results');
+assert(by('span').some(n=>n.className==='preview-stars'));
+assert(by('span').filter(n=>n.className==='preview-stars').every(n=>n.c.length===5));
 const shown=()=>resultBox.c.find(n=>n.className==='library').c.map(a=>a.href||a.c[0].href);
 assert.equal(shown()[0],'#'+id);
 assert(shown().includes('#rakdos'));

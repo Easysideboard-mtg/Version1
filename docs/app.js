@@ -160,7 +160,7 @@
       const info=el('div','recent-date');
       const action=d.raw.edited==null?'Guardada':d.raw.edited?'Modificada':'Creada';
       info.append(el('small','',action),el('span','',last(d)?dates.format(last(d)):'—'));
-      if(isPublic)info.replaceChildren(el('small','',ratingText(d.raw)));
+      if(isPublic)info.replaceChildren(previewStars(d.raw),el('small','',ratingText(d.raw).replace('★ ','')));
       row.append(art,label,info);
       box.append(row);
     }
@@ -572,12 +572,12 @@
         if(d.personal){
           const byline=el('p','','Por ');
           byline.append(authorLink(d));
-          box.append(byline,el('p','',deckSummary(d.raw)));
+          box.append(byline,deckSummary(d.raw));
         }
         else{
           const stats=deckStats(d);
           box.append(el('p','',d.template?'Plantilla':d.data.matchups.length+' emparejamientos'));
-          if(stats.ratingCount||stats.views)box.append(el('p','',deckSummary(stats)));
+          box.append(deckSummary(stats));
         }
         a.append(box);grid.append(a);
       }
@@ -1615,8 +1615,22 @@
     }
     search.oninput=filter.onchange=render;render();
   }
+  function previewStars(stats){
+    const group=el('span','preview-stars');
+    const average=stats.ratingCount?stats.rating:0;
+    group.setAttribute('aria-hidden','true');
+    for(let i=0;i<5;i++){
+      const star=el('span');
+      star.style.setProperty('--fill',Math.round(Math.max(0,Math.min(1,average-i))*100)+'%');
+      group.append(star);
+    }
+    return group;
+  }
   function deckSummary(stats){
-    return ratingText(stats)+' · '+stats.views+(stats.views===1?' visita':' visitas');
+    const summary=el('p','preview-summary');
+    const views=stats.views||0;
+    summary.append(previewStars(stats),el('span','',ratingText(stats).replace('★ ','')+' · '+views+(views===1?' visita':' visitas')));
+    return summary;
   }
   function ratingText(state){
     return state.ratingCount?'★ '+state.rating.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' ('+state.ratingCount+')':'Sin valorar';
