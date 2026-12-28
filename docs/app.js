@@ -1510,13 +1510,12 @@
       visited.add(d.id);
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
-    app.append(banner);
+    app.append(banner,pair);
     if(!d.template&&data.matchups.length){
       const download=button('Descargar',()=>choosePDF(d),'pdf-download');
       download.setAttribute('aria-haspopup','dialog');
       app.append(download);
     }
-    app.append(pair);
     if(d.template)app.append(el('p','hint','Plantilla de MTGDecks. Duplica la lista para elegir tus In y Out.'));
     if(d.mine)app.append(editMatchups(d));
     if(data.matchups.length)app.append(input);

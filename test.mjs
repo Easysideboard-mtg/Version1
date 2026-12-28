@@ -327,7 +327,7 @@ assert.equal(by('button').filter(b=>b.className==='pdf-download').length,1);
 download.onclick();
 assert.deepEqual(by('button').filter(b=>b.className==='pdf-option').map(b=>b.textContent),['A4 para imprimir','PDF interactivo para el móvil']);
 btn('Cancelar').onclick();
-assert.deepEqual(root.c[root.c.indexOf(download)+1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil']);
+assert.deepEqual(root.c[root.c.indexOf(download)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil']);
 assert.equal(by('div').find(n=>n.className==='stars').c.length,6);
 assert.equal(by('a').find(a=>a.className==='author').href,'#perfil');
 const direct=by('a').find(a=>a.textContent==='Editar emparejamientos');
