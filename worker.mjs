@@ -139,7 +139,7 @@ async function handle(req,db,url,pages,env){
    (SELECT count(*) FROM ratings WHERE guide=g.id) AS ratingCount,
    (SELECT score FROM ratings WHERE guide=g.id AND voter=?) AS myRating
    FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY rating DESC,ratingCount DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'').all();
-  return json(results.map(({payload,created,...publicInfo})=>{
+  const guides=results.map(({payload,created,...publicInfo})=>{
    const {name,format,cover,deck,plans,customRivals,date,savedAt,edited}=JSON.parse(payload);
    if(publicInfo.mine){
     // Older lists recorded edits by UTC day only.
@@ -148,10 +148,15 @@ async function handle(req,db,url,pages,env){
    }
    const author=publicInfo.author.includes('@')?'Jugador':publicInfo.author;
    return {...publicInfo,author,name,format,cover,deck,plans,customRivals,date};
-  }));
+  });
+  if(!url.searchParams.has('catalog'))return json(guides);
+  const stats=await st(`SELECT ids.id,coalesce(v.views,0) AS views,avg(r.score) AS rating,count(r.score) AS ratingCount
+   FROM (SELECT id FROM catalog_views UNION SELECT guide FROM ratings WHERE guide NOT LIKE 'u-%') ids
+   LEFT JOIN catalog_views v ON v.id=ids.id LEFT JOIN ratings r ON r.guide=ids.id GROUP BY ids.id`).all();
+  return json({guides,stats:stats.results});
  }
+ const catalog=typeof id==='string'&&id!=='mod-d09'&&/^(rakdos|(mod|leg|sta|pau|pio)-d(0[1-9]|10))$/.test(id);
  if(path==='rating'&&(method==='GET'||method==='POST')){
-  const catalog=typeof id==='string'&&id!=='mod-d09'&&/^(rakdos|(mod|leg|sta|pau|pio)-d(0[1-9]|10))$/.test(id);
   if(!catalog&&(typeof id!=='string'||!await one('SELECT id FROM guides WHERE id=?',id)))return fail('Sideboard no encontrado.',404);
   if(method==='POST'){
    if(!profile)return fail('Inicia sesión.',401);
@@ -162,8 +167,10 @@ async function handle(req,db,url,pages,env){
    max(CASE WHEN voter=? THEN score END) AS myRating FROM ratings WHERE guide=?`,owner||'',id));
  }
  if(path==='view'&&method==='POST'&&typeof id==='string'){
-  await st('UPDATE guides SET views=views+1 WHERE id=?',id).run();
-  return json({ok:true});
+  const viewed=await one(catalog?
+   'INSERT INTO catalog_views(id,views) VALUES(?,1) ON CONFLICT(id) DO UPDATE SET views=views+1 RETURNING views':
+   'UPDATE guides SET views=views+1 WHERE id=? RETURNING views',id);
+  return viewed?json(viewed):fail('Sideboard no encontrado.',404);
  }
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);

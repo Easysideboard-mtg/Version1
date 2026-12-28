@@ -13,7 +13,9 @@
   };
   const mine='Mis Sideboards',status=document.getElementById('status');
   let selected='Modern',account='',username='',loading=true;
-  const community='Sideboards de usuarios';
+  const formatPath=(format,mode=sortBy)=>'formato/'+format.toLowerCase()+(mode==='following'?'/seguidos':mode==='views'?'/visitas':'');
+  const formatFromSlug=slug=>formats.find(f=>f.toLowerCase()===slug)||'Modern';
+  const deckStats=d=>d.personal?d.raw:(d.stats??={views:0,ratingCount:0});
   let profileInfo={},platform=false,sortBy='rating',loadingCommunity=true;
   const visited=new Set();
   function button(label,fn,cls='list'){
@@ -134,7 +136,8 @@
   function publicProfile(id){
     const lists=decks.filter(d=>d.personal&&d.raw.authorId===id).sort((a,b)=>last(b)-last(a));
     const author=lists[0];
-    app.append(link('comunidad','back','← Sideboards de usuarios'));
+    const origin=formats.includes(selected)?selected:author?.format||'Modern';
+    app.append(link(formatPath(origin),'back','← '+origin));
     if(!author){app.append(el('p','hint',account||'Este perfil no tiene Sideboards públicos.'));return}
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div');
     image.alt='';image.src=author.raw.authorCover?details(author.raw.authorCover)[1]:author.art;
@@ -297,7 +300,7 @@
     if(editing){
       app.append(logoutButton(msg));
     }else{
-      const alt=link((login?'registro':'login')+(next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
+      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/seguidos/'+next.split('/')[1]:next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
       native.href='/signin-with-chatgpt?returnTo=/';native.target='_top';
       app.append(alt);
@@ -349,12 +352,12 @@
   function home(){
     const filters=el('div',username?'filters signed':'filters');
     const tabs=new Map(),results=el('div','deck-results');
-    for(const f of [community,...formats,...(username?[mine]:[])]){
+    for(const f of [...formats,...(username?[mine]:[])]){
       const b=button(f,()=>{
         selected=f;
-        if(/^#(mis-guias|comunidad|formato)(\/|$)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);
+        rememberTab();
         showDecks();
-      },f===mine?'mine':f===community?'community':'');
+      },f===mine?'mine':'');
       tabs.set(f,b);
       filters.append(b);
     }
@@ -369,28 +372,40 @@
     if(account)app.append(el('small','hint',account));
     app.append(results);
     showDecks();
+    function rememberTab(){
+      history.replaceState(null,'','#'+(selected===mine?'mis-guias':formatPath(selected)));
+    }
     function showDecks(){
       for(const [f,b] of tabs)b.setAttribute('aria-pressed',String(selected===f));
       action.hidden=selected===mine;
       results.replaceChildren();
       const grid=el('div','library');
-      const followed=selected===community&&sortBy==='following';
-      const list=decks.filter(d=>selected===mine?d.mine:selected===community?d.personal&&(!followed||d.raw.following):!d.personal&&d.format===selected);
+      const followed=selected!==mine&&sortBy==='following';
+      const list=decks.filter(d=>selected===mine?d.mine:
+        d.format===selected&&(!followed||(d.personal&&d.raw.following)));
       if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
-      if(selected===community){
+      else{
         const order=el('div','order');
         for(const [k,t] of [['rating','Mejor valorados'],['views','Más visitados'],['following','Usuarios seguidos']]){
-          order.append(button(t,()=>{sortBy=k;showDecks()},sortBy===k?'create':'list'));
+          const choice=button(t,()=>{sortBy=k;rememberTab();showDecks()},sortBy===k?'create':'list');
+          choice.setAttribute('aria-pressed',String(sortBy===k));
+          order.append(choice);
         }
         results.append(order);
         if(followed&&!username&&!loadingCommunity){
-          results.append(link('login/seguidos','source','Inicia sesión para ver los Sideboards de los usuarios que sigues.'));
+          results.append(link('login/seguidos/'+selected.toLowerCase(),'source','Inicia sesión para ver los Sideboards de los usuarios que sigues.'));
           return;
         }
-        list.sort((a,b)=>(sortBy==='rating'?0:b.raw.views-a.raw.views)||
-          (b.raw.rating??-1)-(a.raw.rating??-1)||b.raw.ratingCount-a.raw.ratingCount||b.raw.views-a.raw.views);
+        list.sort((a,b)=>{
+          if(!!a.personal!==!!b.personal)return a.personal?-1:1;
+          const x=deckStats(a),y=deckStats(b);
+          return (sortBy==='rating'?0:y.views-x.views)||(y.rating??-1)-(x.rating??-1)||
+            y.ratingCount-x.ratingCount||y.views-x.views;
+        });
       }
-      if(!list.length)results.append(el('p','hint',selected==='Premodern'?'Todavía no hay mazos de Premodern.':loadingCommunity?'Cargando Sideboards…':selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay listas de usuarios seguidos. Abre un Sideboard y pulsa «Seguir» junto al nombre de su autor.':'Todavía no hay Sideboards publicados.'));
+      if(!list.length)results.append(el('p','hint',loadingCommunity?'Cargando Sideboards…':
+        selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay Sideboards de usuarios seguidos en '+selected+'.':
+        'Todavía no hay mazos de '+selected+'.'));
       results.append(grid);
       for(const d of list){
         const a=d.personal?el('article','hero'):link(d.id,'hero');
@@ -405,12 +420,16 @@
         if(d.personal){
           const byline=el('p','','Por ');
           byline.append(authorLink(d));
-          box.append(byline,el('p','',ratingText(d.raw)+' · '+d.raw.views+' visitas'));
+          box.append(byline,el('p','',deckSummary(d.raw)));
         }
-        else if(d.template)box.append(el('p','','Plantilla'));
-        else box.append(el('p','',d.data.matchups.length+' emparejamientos'));
+        else{
+          const stats=deckStats(d);
+          box.append(el('p','',d.template?'Plantilla':d.data.matchups.length+' emparejamientos'));
+          if(stats.ratingCount||stats.views)box.append(el('p','',deckSummary(stats)));
+        }
         a.append(box);grid.append(a);
       }
+      if(!list.some(d=>!d.personal))return;
       if(selected==='Pioneer')results.append(el('small','hint','Listas de MTGDecks. Duplica una plantilla en tu perfil para definir los cambios de cada cruce.'));
       else if(formats.includes(selected)&&list.length)results.append(el('small','hint','Metajuego del 24/12/2026 · Revisa cada plan antes de jugar.'));
     }
@@ -423,7 +442,13 @@
   async function loadGuides(){
     loadingCommunity=true;
     try{
-      const saved=await api('GET',null,'/api/community');
+      const response=await api('GET',null,'/api/community?catalog=1');
+      const saved=response.guides||response;
+      const stats=new Map((response.stats||[]).map(row=>[row.id,row]));
+      for(const d of decks.slice(0,baseDeckCount)){
+        const row=stats.get(d.id);
+        if(row)Object.assign(deckStats(d),row);
+      }
       decks.splice(baseDeckCount);
       for(const g of saved)decks.push(guide(g));
       account='';
@@ -1362,6 +1387,9 @@
     }
     search.oninput=filter.onchange=render;render();
   }
+  function deckSummary(stats){
+    return ratingText(stats)+' · '+stats.views+(stats.views===1?' visita':' visitas');
+  }
   function ratingText(state){
     return state.ratingCount?'★ '+state.rating.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' ('+state.ratingCount+')':'Sin valorar';
   }
@@ -1377,7 +1405,9 @@
         busy=true;notice.textContent='';
         try{
           const result=await api('POST',{id:d.id,score},'/api/rating');
-          changed=true;Object.assign(state,result);paint();
+          changed=true;Object.assign(state,result);
+          if(!d.personal)Object.assign(deckStats(d),{rating:result.rating,ratingCount:result.ratingCount});
+          paint();
         }catch(e){notice.textContent=e.message}
         finally{busy=false}
       },score?'star':'zero');
@@ -1402,6 +1432,23 @@
       if(!changed){state=result;paint()}
     }).catch(()=>{if(!changed)summary.textContent='Valoración no disponible'});
     return box;
+  }
+  function choosePDF(d){
+    const dialog=el('dialog','pdf-picker');
+    const title=el('h2','','¿Cómo quieres descargarlo?');
+    title.id='pdf-picker-title';
+    dialog.setAttribute('aria-labelledby',title.id);
+    dialog.append(title);
+    for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
+      const option=button(label,()=>{
+        downloadGuide(d,interactive);
+        dialog.close();
+      },'pdf-option');
+      dialog.append(option);
+    }
+    dialog.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'));
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
   }
   function opponents(d){
     const banner=el('div','hero deck-banner');
@@ -1451,25 +1498,24 @@
     input.value=d.query||'';
     const grid=el('div','grid');
     const heading=el('h2');
-    const download=el('button','pdf-download','↓  Descargar PDF · A4');
-    download.onclick=()=>downloadGuide(d);
-    const tools=el('div','print-tools');
-    const mobile=button('↓ Descargar PDF Interactivo',()=>downloadGuide(d,true),'pdf-download');
     const share=button('Compartir',async()=>{
       const address=location.origin+location.pathname+'#'+d.id;
       try{await navigator.clipboard.writeText(address);share.textContent='Enlace copiado';setTimeout(()=>share.textContent='Compartir',2200)}
       catch{prompt('Copia el enlace del Sideboard',address)}
     });
-    if(!d.template&&data.matchups.length)tools.append(download,mobile);
     const pair=el('div','sideboard-actions');
     pair.append(share,link('comparar/'+d.id,'list compare-action','Comparar'),
       button('Duplicar en mi perfil',()=>duplicateSideboard(d)));
-    if(d.personal&&!visited.has(d.id)){
+    if(!visited.has(d.id)){
       visited.add(d.id);
-      api('POST',{id:d.id},'/api/view').then(()=>d.raw.views++).catch(()=>visited.delete(d.id));
+      api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
     app.append(banner);
-    if(!d.template&&data.matchups.length)app.append(tools);
+    if(!d.template&&data.matchups.length){
+      const download=button('Descargar',()=>choosePDF(d),'pdf-download');
+      download.setAttribute('aria-haspopup','dialog');
+      app.append(download);
+    }
     app.append(pair);
     if(d.template)app.append(el('p','hint','Plantilla de MTGDecks. Duplica la lista para elegir tus In y Out.'));
     if(d.mine)app.append(editMatchups(d));
@@ -1636,33 +1682,32 @@
       window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(id==='registro'||id==='perfil'||id==='login'||(['crear','editar','mis-guias'].includes(id)&&!username)){
-      register(step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?'comunidad/seguidos':decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
+      register(step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
       document.title='Cuenta | EasySideboard';window.scrollTo(0,0);return;
     }
     if(id==='mis-guias')selected=mine;
-    else if(id==='comunidad'){
-      selected=community;
-      if(part==='seguidos')sortBy='following';
+    else if(id==='formato'||id==='comunidad'){
+      selected=formatFromSlug(part);
+      sortBy=step==='seguidos'||part==='seguidos'?'following':step==='visitas'?'views':'rating';
     }
-    else if(id==='formato')selected=formats.find(f=>f.toLowerCase()===part)||'Modern';
-    else if(restoring!==true&&!id&&[mine,community].includes(selected))selected='Modern';
+    else if(restoring!==true&&!id){selected='Modern';sortBy='rating'}
     if(id==='crear'||id==='editar'){
       const original=decks.find(d=>d.mine&&d.id===part);
       if(id==='editar'&&!original){app.append(link('mis-guias','back','← Mis Sideboards'),el('p','','No puedes editar este Sideboard.'));return}
       editor(original,!!original&&step==='emparejamientos',step==='emparejamientos'?rivalId:undefined);document.title='Editor | EasySideboard';window.scrollTo(0,0);return;
     }
     let d=decks.find(x=>x.id===id);
-    if(!d&&id.startsWith('u-')){app.append(link('comunidad','back','← Sideboards de usuarios'),el('p','',account||'Este Sideboard no está disponible.'));return}
+    if(!d&&id.startsWith('u-')){app.append(link('','back','← Sideboards'),el('p','',account||'Este Sideboard no está disponible.'));return}
     if(!d && decks[0].data.matchups.some(m=>m.id===id)){
       part=id; d=decks[0];
     }
     if(!d) home();
     else {
-      selected=d.personal?(d.mine?mine:community):d.format;data=d.data;
+      selected=d.mine&&selected===mine?mine:d.format;data=d.data;
       const m=data.matchups.find(x=>x.id===part);
       const list=part==='lista';
       if(!m&&!list){
-        app.append(link(d.mine?'mis-guias':d.personal?'comunidad':'','back',d.mine?'← Mis Sideboards':d.personal?'← Sideboards de usuarios':'← Mazos'));
+        app.append(link(selected===mine?'mis-guias':formatPath(d.format),'back',selected===mine?'← Mis Sideboards':'← '+d.format));
         opponents(d);
         if(part==='duplicar'){
           history.replaceState(null,'','#'+d.id);

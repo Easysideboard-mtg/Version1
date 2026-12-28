@@ -1,0 +1,4 @@
+CREATE TABLE catalog_views (
+  id TEXT PRIMARY KEY NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0
+);
