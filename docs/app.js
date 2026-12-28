@@ -654,6 +654,12 @@
     const heading=el('div','meta-heading');
     heading.append(el('h1','','Metagame'));
     app.append(heading,menu,tabs);
+    const tc=fmt==='Modern15';
+    if(tc&&view==='winrates'){
+      app.append(el('p','hint','TC Decks no publica resultados por enfrentamiento para Modern 2015.'),
+        link(routeFor(fmt,'meta'),'source','Ver el metagame de Modern 2015 →'));
+      return;
+    }
     if(!snapshot){
       const section={meta:'metajuego',tournaments:'torneos',winrates:'porcentajes de victoria'}[view];
       app.append(el('p','hint','Todavía no hay datos de '+section+' para '+formatLabel(fmt)+'.'),
@@ -668,6 +674,8 @@
       const key='metagame-v2-'+fmt+'-'+view;
       const timestamp=d=>Date.parse(d.checkedAt||d.date);
       const valid=d=>d&&Number.isFinite(timestamp(d))&&(
+        tc?(view==='meta'?d.source?.startsWith('https://www.tcdecks.net/tierdecks.php?')&&d.matchups?.length&&d.matchups.every(m=>m.source?.startsWith('https://www.tcdecks.net/')&&/^[a-z0-9_]+$/.test(m.art)):
+          d.events?.length&&d.events.every(e=>e.url?.startsWith('https://www.tcdecks.net/deck.php?id='))):
         view==='meta'?d.matchups?.length===20&&d.matchups.every(m=>m.source?.startsWith(snapshot.source+'/')):
         view==='tournaments'?d.events?.length&&d.events.every(e=>e.url?.startsWith(snapshot.source+'/')):
         d.decks?.length&&d.opponents?.length);
@@ -685,7 +693,7 @@
           const res=await fetch('https://raw.githubusercontent.com/Easysideboard-mtg/Version1/metagame-data/'+fmt+'.json');
           if(res.ok)fresh=(await res.json())[view];
         }catch{}
-        if(!valid(fresh)||Date.now()-timestamp(fresh)>7*3600000){
+        if(!tc&&(!valid(fresh)||Date.now()-timestamp(fresh)>49*3600000)){
           try{
             const res=await fetch(pagesApi+'/api/metagame/'+fmt.toLowerCase()+(view==='meta'?'':'/'+view));
             if(res.ok){
@@ -704,8 +712,8 @@
     }
     function showResults(){
       const section=el('div','results');
-      const sourceLink=external(el('a','source','MTGDecks'));
-      sourceLink.href=snapshot.source+'/'+view;
+      const sourceLink=external(el('a','source',tc?'TC Decks':'MTGDecks'));
+      sourceLink.href=tc?resultsSnapshot[fmt].tournaments.source:snapshot.source+'/'+view;
       const stamp=el('small','hint'),info=el('div','results-info');
       info.append(stamp,sourceLink);
       app.append(info,section);
@@ -716,12 +724,13 @@
         stamp.textContent=(view==='tournaments'?'Torneos recientes':'Últimos 60 días')+' · '+date;
         if(view==='tournaments'){
           for(const event of data.events){
-            const row=external(el('a','event-row'));
+            const row=external(el('a',tc?'event-row tc-event':'event-row'));
             row.href=event.url;
             const label=el('div'),level=el('small','event-stars','★'.repeat(event.stars));
             level.setAttribute('aria-label','Nivel '+event.stars);
-            label.append(el('b','',event.name),level);
-            row.append(el('time','',event.day.replace('-',' ')),label,
+            label.append(el('b','',event.name));
+            if(event.stars)label.append(level);
+            row.append(el('time','',tc?event.day.slice(0,6)+event.day.slice(-2):event.day.replace('-',' ')),label,
               el('small','',event.players?event.players+' jugadores':'—'),el('span','event-arrow'));
             section.append(row);
           }
@@ -795,6 +804,40 @@
       });
     }
     if(view!=='meta'){showResults();return}
+    if(tc){
+      const note=el('small','meta-note'),table=el('div','tc-table'),head=el('div','meta-head');
+      const list=el('ol','ranking'),source=external(el('a','source'));
+      let order='meta',current;
+      const controls=[];
+      for(const [key,title] of [['name','Deck'],['meta','Presencia'],['count','Listas'],['points','Puntos']]){
+        const control=button(title,()=>{order=key===order?'meta':key;draw(current)},'meta-sort');
+        controls.push([key,control]);head.append(control);
+      }
+      table.append(head,list);app.append(note,table,source);
+      function draw(data){
+        current=data;refreshMetagame=()=>draw(current);
+        const month=value=>new Date(value+'-01T00:00:00Z').toLocaleDateString('es-ES',{month:'long',year:'numeric',timeZone:'UTC'});
+        note.textContent=data.total+' listas · '+month(data.start)+' – '+month(data.end)+'. La presencia se calcula sobre las listas publicadas. TC Decks asigna puntos según las rondas y la posición en el Top 8.';
+        source.href=data.source;source.textContent='TC Decks · Consulta del '+consultation(data)+' ↗';
+        for(const [key,control] of controls)control.setAttribute('aria-pressed',String(key===order));
+        const rows=data.matchups.slice().sort((a,b)=>order==='name'?a.name.localeCompare(b.name,'es'):(b[order]??-1)-(a[order]??-1));
+        list.replaceChildren();
+        for(const m of rows){
+          const deck=sideboardFor(m.name),row=el('li');
+          const entry=deck?link(deck.id,'meta-entry'):external(el('a','meta-entry'));
+          if(!deck)entry.href=m.source;
+          const img=el('img'),label=el('div');
+          img.alt='';img.loading='lazy';img.src='meta/tc-'+m.art+'.webp';
+          img.onerror=()=>{img.onerror=null;img.src='duelist.webp'};
+          label.append(el('b','',m.name),el('small','',deck?'Ver Sideboard':'TC Decks'));
+          entry.append(img,label);
+          row.append(entry,el('b','',m.meta.toFixed(2).replace('.',',')+'%'),el('span','',m.count),el('span','',m.points??'—'));
+          list.append(row);
+        }
+      }
+      watchData(list,snapshot,draw);
+      return;
+    }
     const ranking=el('ol','ranking'),source=external(el('a','source')),matrix=external(el('a','source','Cruces y winrates ↗'));
     source.href=snapshot.source;
     matrix.href=snapshot.source+'/winrates';

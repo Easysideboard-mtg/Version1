@@ -530,11 +530,16 @@ assert.equal(guide(custom15).data.matchups[0].name,custom.name);
 assert.equal((await request('b','PUT',{...custom15,id:id15,name:'Modern15 actualizado'})).status,200);
 assert.equal((await request('b','POST',{...custom15,plans:{'mod-p01':{in:[],out:[]}}})).status,400);
 await request('b','DELETE',{id:id15});
-for(const section of ['','/tournaments','/winrates']){
- visit('metagame/modern15'+section);
- assert(by('p').some(p=>p.textContent.includes('para Modern 2015.')));
- assert(by('a').some(a=>a.href==='#formato/modern15'));
-}
+visit('metagame/modern15');
+const tc=metaSnapshot.Modern15;
+assert.equal(tc.matchups.reduce((n,m)=>n+m.count,0),tc.total);
+assert.equal(by('li').length,tc.matchups.length);
+assert(tc.matchups.every(m=>m.source.startsWith('https://www.tcdecks.net/')&&read('docs/meta/tc-'+m.art+'.webp').length));
+assert(by('a').some(a=>a.href===tc.source));
+visit('metagame/modern15/tournaments');
+assert.equal(by('a').filter(a=>a.className==='event-row tc-event'&&a.href.startsWith('https://www.tcdecks.net/deck.php?id=')).length,20);
+visit('metagame/modern15/winrates');
+assert(by('p').some(p=>p.textContent.includes('para Modern 2015.')));
 const trackedFormats=formats.filter(f=>f!=='Modern15');
 for(const fmt of trackedFormats){
  visit('metagame/'+fmt.toLowerCase());

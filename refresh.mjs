@@ -1,3 +1,4 @@
+import {formatURL,period,parseTCMeta,parseTCEvents} from './tcdecks.mjs';
 import {parseMetagame,parseResults} from './worker.mjs';
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -10,6 +11,7 @@ const results=read('docs/results.js','const resultsSnapshot=');
 mkdirSync('live',{recursive:true});
 let failures=0;
 for(const fmt of Object.keys(meta)){
+ if(fmt==='Modern15'||process.argv.includes('--tc-only'))continue;
  const file='live/'+fmt+'.json';
  const previous=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{};
  const next={meta:meta[fmt],...results[fmt],...previous};
@@ -37,6 +39,21 @@ for(const fmt of Object.keys(meta)){
  writeFileSync(file,JSON.stringify(next)+'\n');
  meta[fmt]=next.meta;
  results[fmt]={winrates:next.winrates,tournaments:next.tournaments};
+}
+const now=new Date(),file='live/Modern15.json';
+const tc=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{meta:meta.Modern15,tournaments:results.Modern15?.tournaments};
+for(const [view,url,parse] of [['meta',period(now).source,parseTCMeta],['tournaments',formatURL,parseTCEvents]]){
+ try{
+  await wait(1200);
+  const html=execFileSync('curl',['-fsSL','--max-time','35','--retry','2','-A','EasySideboard/1.0 (metagame refresh)',url],{encoding:'utf8',maxBuffer:4e6});
+  tc[view]=parse(html,now);
+  console.log('Modern 2015',view,tc[view].date);
+ }catch(e){failures++;console.error('TC Decks',view,e.message)}
+}
+if(tc.meta&&tc.tournaments){
+ writeFileSync(file,JSON.stringify(tc)+'\n');
+ meta.Modern15=tc.meta;
+ results.Modern15={tournaments:tc.tournaments};
 }
 if(failures)process.exitCode=1;
 else if(seed){
