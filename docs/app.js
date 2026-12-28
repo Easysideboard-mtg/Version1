@@ -1732,7 +1732,6 @@
       app.append(el('p','hint','No hay cambios de cartas en los emparejamientos preparados.'));
       return;
     }
-    app.append(el('p','hint',n+(n===1?' emparejamiento preparado':' emparejamientos preparados')+' · Las copias de cada carta se suman entre todos los rivales.'));
     const columns=el('div','stat-columns');
     columns.append(ranking(stats.incoming,'Cartas que entran','IN'),ranking(stats.outgoing,'Cartas que salen','OUT'));
     app.append(columns,ranking(stats.opponents,'Cartas que entran por rival','IN',false));
