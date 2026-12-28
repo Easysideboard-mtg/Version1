@@ -62,11 +62,48 @@ async function handle(req,db,url,pages,env){
  const native=pages?null:req.headers.get('oai-authenticated-user-id');
  const owner=session?.owner||native;
  const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
+ const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
+ if(path==='admin/users'||path==='admin/guides'){
+  if(!isAdmin)return fail('Solo para administradores.',403);
+  if(path==='admin/users'&&method==='GET'){
+   const {results}=await st(`SELECT p.public_id AS id,p.name,p.owner=? AS self,
+    g.id AS guideId,json_extract(g.payload,'$.name') AS title,json_extract(g.payload,'$.format') AS format
+    FROM profiles p LEFT JOIN guides g ON g.owner=p.owner
+    ORDER BY p.name COLLATE NOCASE,g.created DESC`,owner).all();
+   const users=new Map();
+   for(const {id,name,self,guideId,title,format} of results){
+    if(!users.has(id))users.set(id,{id,name,self:!!self,guides:[]});
+    if(guideId)users.get(id).guides.push({id:guideId,name:title,format});
+   }
+   return json([...users.values()]);
+  }
+  if(method!=='DELETE'||typeof body.userId!=='string')return fail('Solicitud no válida.');
+  const target=await one('SELECT owner,name FROM profiles WHERE public_id=?',body.userId);
+  if(!target)return fail('El usuario ya no existe.',404);
+  if(path==='admin/guides'){
+   if(typeof body.guideId!=='string')return fail('Elige un Sideboard.');
+   const deleted=await one('DELETE FROM guides WHERE owner=? AND id=? RETURNING id',target.owner,body.guideId);
+   return deleted?json({ok:true}):fail('El Sideboard no pertenece a esta cuenta o ya no existe.',404);
+  }
+  if(target.owner===owner)return fail('No puedes borrar la cuenta de administrador.',403);
+  if(body.confirmName!==target.name)return fail('El nombre de usuario no coincide.');
+  const user=target.owner;
+  await db.batch([
+   st('DELETE FROM sessions WHERE owner=?',user),
+   st('DELETE FROM votes WHERE voter=?',user),
+   st('DELETE FROM ratings WHERE voter=?',user),
+   st('DELETE FROM follows WHERE follower=? OR followed=?',user,user),
+   st('DELETE FROM guides WHERE owner=?',user),
+   st('DELETE FROM accounts WHERE owner=?',user),
+   st('DELETE FROM profiles WHERE owner=?',user)
+  ]);
+  return json({ok:true});
+ }
  if(path==='profile'&&method==='GET'){
   const info=profile&&await one(`SELECT p.created,p.cover,
     CASE WHEN a.email LIKE 'no-email:%' THEN NULL ELSE a.email END AS email
     FROM profiles p LEFT JOIN accounts a ON p.owner=a.owner WHERE p.owner=?`,owner);
-  if(profile&&session&&owner===env.ADMIN_OWNER){
+  if(isAdmin){
    info.admin=await one('SELECT (SELECT COUNT(*) FROM profiles) AS users, (SELECT COUNT(*) FROM guides) AS guides');
   }
   return json({name:profile?.name||null,platform:!!native&&!session,...info});

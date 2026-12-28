@@ -166,6 +166,80 @@
     }
     return box;
   }
+  function adminDirectory(){
+    const panel=el('section','admin-directory'),search=el('input'),list=el('div'),status=el('p','hint','Cargando usuarios…');
+    search.type='search';search.placeholder='Buscar usuario o Sideboard';
+    search.setAttribute('aria-label',search.placeholder);
+    status.setAttribute('role','status');
+    panel.append(search,status,list);app.append(panel);
+    let users=[];
+    function render(){
+      const query=search.value.trim().toLowerCase();
+      list.replaceChildren();
+      for(const user of users){
+        const byName=user.name.toLowerCase().includes(query);
+        const guides=user.guides.filter(g=>byName||g.name.toLowerCase().includes(query));
+        if(!byName&&!guides.length)continue;
+        const row=el('details','admin-user'),title=el('summary');
+        title.append(el('strong','',user.name),el('span','',user.guides.length+' Sideboard'+(user.guides.length===1?'':'s')));
+        row.append(title);
+        row.open=!!query;
+        for(const guide of guides){
+          const line=el('div','admin-guide'),open=link(guide.id,'',guide.name);
+          open.append(el('small','',guide.format));
+          const remove=button('Borrar',()=>confirmRemoval(user,guide),'admin-delete');
+          remove.setAttribute('aria-label','Borrar Sideboard '+guide.name);
+          line.append(open,remove);row.append(line);
+        }
+        if(!guides.length)row.append(el('p','hint','Sin Sideboards.'));
+        if(!user.self)row.append(button('Borrar usuario',()=>confirmRemoval(user),'admin-delete'));
+        list.append(row);
+      }
+      status.textContent=list.childElementCount?'':'No hay coincidencias.';
+    }
+    function confirmRemoval(user,guide){
+      const dialog=el('dialog','rival-dialog admin-confirm'),form=el('form');
+      const heading=guide?'Borrar Sideboard':'Borrar usuario';
+      dialog.setAttribute('aria-label',heading);
+      form.append(el('h2','',heading),el('p','hint',guide?
+        '¿Borrar «'+guide.name+'» de '+user.name+'? La cuenta y sus demás Sideboards se conservarán.':
+        'Se eliminarán la cuenta de '+user.name+', todos sus Sideboards ('+user.guides.length+'), sus valoraciones y sus seguimientos.'),
+        el('p','hint','Esta acción es irreversible.'));
+      const actions=el('div','actions'),cancel=button('Cancelar',()=>dialog.close()),submit=el('button','admin-delete',heading);
+      const error=el('p','feedback');
+      error.setAttribute('role','alert');
+      let input;
+      if(!guide){
+        const label=el('label','','Escribe «'+user.name+'» para confirmar');
+        input=el('input');input.autocomplete='off';input.required=true;
+        submit.disabled=true;
+        input.oninput=()=>{submit.disabled=input.value!==user.name};
+        label.append(input);form.append(label);
+      }
+      actions.append(cancel,submit);form.append(error,actions);dialog.append(form);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(submit.disabled)return;
+        submit.disabled=cancel.disabled=true;
+        if(input)input.disabled=true;
+        try{
+          if(guide)await api('DELETE',{userId:user.id,guideId:guide.id},'/api/admin/guides');
+          else await api('DELETE',{userId:user.id,confirmName:input.value},'/api/admin/users');
+        }catch(err){
+          error.textContent=err.message;submit.disabled=cancel.disabled=false;
+          if(input)input.disabled=false;
+          return;
+        }
+        dialog.close();
+        location.reload();
+      };
+      dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault()};
+      dialog.onclose=()=>dialog.remove();
+      document.body.append(dialog);dialog.showModal();(input||cancel).focus();
+    }
+    search.oninput=render;
+    api('GET',null,'/api/admin/users').then(data=>{users=data;render()}).catch(err=>{status.textContent=err.message});
+  }
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
     image.alt='';image.decoding='async';
@@ -202,6 +276,7 @@
         stat.append(el('dt','',label),el('dd','',String(count)));summary.append(stat);
       }
       app.append(el('h2','','Administración'),summary);
+      adminDirectory();
     }
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));

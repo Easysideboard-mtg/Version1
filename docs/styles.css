@@ -647,3 +647,21 @@ button:disabled{opacity:.42;cursor:default}
  .order{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
  .order button{height:100%;padding:8px 3px;letter-spacing:0;font-size:11px}
 }
+
+.admin-directory{margin:0 0 24px}
+.admin-directory>input{margin:0 0 12px;font-size:16px}
+.admin-directory .hint:empty{display:none}
+.admin-user{border:1px solid var(--line);border-radius:6px;margin:6px 0;background:#10150e;padding:0 14px}
+.admin-user summary{cursor:pointer;padding:15px 0;color:var(--acid);overflow-wrap:anywhere}
+.admin-user summary span{float:right;color:var(--muted);font-size:13px}
+.admin-user[open]{padding-bottom:12px}
+.admin-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.admin-guide a{overflow-wrap:anywhere;font-weight:600}
+.admin-guide a:hover{color:var(--acid)}
+.admin-guide small{display:block;color:var(--muted)}
+.admin-delete{padding:10px 14px;border:1px solid #94484d;border-radius:4px;color:#ff9797;background:#200e10;font-weight:650}
+.admin-delete:hover:not(:disabled){background:#571c22;color:white}
+.admin-user>.admin-delete{margin-top:12px}
+.admin-confirm .actions{margin-top:12px}
+.admin-confirm{overflow-wrap:anywhere}
+.admin-confirm input{font-size:16px}

@@ -662,8 +662,8 @@ console.log('Username, persistence, legacy sign-in and Pages API isolation OK');
 
 // Only the configured account with a valid password session may see aggregate counts.
 const admEnv={...env};
-const adminRequest=async (path,body,session='')=>worker.fetch(new Request('https://test.site/api/'+path,{
- method:body?'POST':'GET',headers:{Origin:'https://easysideboard-mtg.github.io','Content-Type':'application/json','X-Easy-Session':session,'CF-Connecting-IP':'test-admin'},body:JSON.stringify(body)
+const adminRequest=async (path,body,session='',method=body?'POST':'GET')=>worker.fetch(new Request('https://test.site/api/'+path,{
+ method,headers:{Origin:'https://easysideboard-mtg.github.io','Content-Type':'application/json','X-Easy-Session':session,'CF-Connecting-IP':'test-admin'},body:JSON.stringify(body)
 }),admEnv);
 const adminKey=crypto.randomUUID();
 const setup=await (await adminRequest('register',{name:'Admin',password:adminKey,admin:true})).json();
@@ -684,3 +684,32 @@ assert.equal(stats.guides,db.prepare('SELECT count(*) AS n FROM guides').get().n
 const normal=await (await adminRequest('register',{name:'RegularAccount',password:crypto.randomUUID(),admin:true})).json();
 assert(!(await (await adminRequest('profile',undefined,normal.session)).json()).admin);
 console.log('Administrator activation and role isolation OK');
+const directory=async()=> (await adminRequest('admin/users',undefined,activated.session)).json();
+const removeAdmin=(path,data,token=activated.session)=>adminRequest('admin/'+path,data,token,'DELETE');
+assert.equal((await adminRequest('admin/users')).status,403);
+assert.equal((await adminRequest('admin/users',undefined,normal.session)).status,403);
+const me=(await directory()).find(u=>u.self);
+assert.equal(me.name,'Admin');
+assert.equal((await removeAdmin('users',{userId:me.id,confirmName:'Admin'})).status,403);
+for(const g of pioneerLists.slice(0,2))assert.equal((await adminRequest('guides',g,normal.session)).status,201);
+const target=(await directory()).find(u=>u.name==='RegularAccount');
+assert.equal(target.guides.length,2);
+assert.deepEqual(Object.keys(target).sort(),['guides','id','name','self']);
+const userId=target.id,guideId=target.guides[0].id;
+assert.equal((await removeAdmin('guides',{userId,guideId},normal.session)).status,403);
+assert.equal((await removeAdmin('guides',{userId:me.id,guideId})).status,404);
+assert.equal((await removeAdmin('guides',{userId,guideId})).status,200);
+assert.equal((await directory()).find(u=>u.id===userId).guides.length,1);
+const victim={userId,confirmName:target.name};
+assert.equal((await removeAdmin('users',victim,normal.session)).status,403);
+assert.equal((await removeAdmin('users',{...victim,confirmName:'wrong'})).status,400);
+const remaining=target.guides[1].id;
+await adminRequest('rating',{id:remaining,score:4},activated.session);
+await adminRequest('follow',{id:remaining,follow:true},activated.session);
+assert.equal((await removeAdmin('users',victim)).status,200);
+assert(!(await directory()).some(u=>u.id===userId));
+assert.equal((await adminRequest('guides',undefined,normal.session)).status,401);
+assert.equal(db.prepare('SELECT count(*) n FROM guides WHERE id=?').get(remaining).n,0);
+assert.equal(db.prepare('SELECT count(*) n FROM ratings WHERE guide=?').get(remaining).n,0);
+assert.equal(db.prepare('SELECT count(*) n FROM accounts WHERE handle=?').get('regularaccount').n,0);
+console.log('Admin directory, deletion and access checks OK');
