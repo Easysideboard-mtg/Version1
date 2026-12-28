@@ -11,7 +11,7 @@ async function passwordHash(password,salt){
 const cookie=(token,age)=>'__Host-easy='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
 const usernameOK=s=>typeof s==='string'&&/^[\p{L}\p{N}_. -]{2,32}$/u.test(s);
 function cleanGuide(g){
- if(typeof g?.name!=='string'||!g.name.trim()||g.name.length>60||!['Modern','Legacy','Standard','Pauper','Pioneer','Premodern'].includes(g.format))return;
+ if(typeof g?.name!=='string'||!g.name.trim()||g.name.length>60||!['Modern','Modern15','Legacy','Standard','Pauper','Pioneer','Premodern'].includes(g.format))return;
  const deck={},plans={};
  function cards(rows,source){
   if(!Array.isArray(rows))throw Error();
@@ -35,7 +35,7 @@ function cleanGuide(g){
    return {id,name:name.trim(),cover:cover.trim()};
   });
   for(const [id,p] of Object.entries(g.plans||{})){
-   if(!ids.has(id)&&(!new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$').test(id)||g.format==='Premodern'))return;
+   if(!ids.has(id)&&(!new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$').test(id)||['Premodern','Modern15'].includes(g.format)))return;
    const incoming=cards(p.in,deck.sideboard),out=cards(p.out,deck.main);
    if(sum(incoming)!==sum(out))return;
    plans[id]={in:incoming,out};

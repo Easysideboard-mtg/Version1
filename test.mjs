@@ -97,7 +97,7 @@ assert.deepEqual(await api('GET',null,'/api/profile'),{...firstProfile,cover:'Li
 assert.equal((await (await profile('b')).json()).name,null);
 assert.equal((await profile('b','Bruno')).status,200);
 visit('mis-guias');
-assert.deepEqual(formats,['Modern','Legacy','Pauper','Premodern','Pioneer','Standard']);
+assert.deepEqual(formats,['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard']);
 assert.deepEqual(by('button').map(b=>b.textContent),[...formats,'Mis Sideboards']);
 assert(by('a').some(a=>a.textContent==='Crear sideboard +'&&a.href==='#crear'));
 assert(by('div').some(n=>n.className==='poster'));
@@ -194,6 +194,12 @@ templatePicker.open=true;templatePicker.ontoggle();
 const formatSelect=by('select')[0];
 for(const f of formats){
  formatSelect.value=f;formatSelect.onchange();
+ if(f==='Modern15'){
+  assert(templatePicker.hidden);
+  assert.equal(templatePicker.c[1].c.length,0);
+  continue;
+ }
+ assert(!templatePicker.hidden);
  assert.equal(templatePicker.c[1].c.length,20);
  assert.deepEqual(stockDecks[f].map(t=>t.name),metaSnapshot[f].matchups.map(m=>m.name));
  for(const t of stockDecks[f]){
@@ -513,7 +519,22 @@ for(const g of pioneerLists){
  assert(by('a').some(a=>a.href===g.source));
 }
 assert.equal((await request('b','POST',pioneerLists[0])).status,201);
-for(const fmt of formats){
+const custom15={...pioneerLists[0],format:'Modern15',customRivals:[custom],plans:{[custom.id]:{in:[],out:[]}}};
+const added15=await request('b','POST',custom15);
+assert.equal(added15.status,201);
+const id15=(await added15.json()).id;
+assert.deepEqual(rivals(custom15),[custom]);
+assert.equal(guide(custom15).data.matchups[0].name,custom.name);
+assert.equal((await request('b','PUT',{...custom15,id:id15,name:'Modern15 actualizado'})).status,200);
+assert.equal((await request('b','POST',{...custom15,plans:{'mod-p01':{in:[],out:[]}}})).status,400);
+await request('b','DELETE',{id:id15});
+for(const section of ['','/tournaments','/winrates']){
+ visit('metagame/modern15'+section);
+ assert(by('p').some(p=>p.textContent.includes('para Modern15.')));
+ assert(by('a').some(a=>a.href==='#formato/modern15'));
+}
+const trackedFormats=formats.filter(f=>f!=='Modern15');
+for(const fmt of trackedFormats){
  visit('metagame/'+fmt.toLowerCase());
  assert.equal(by('li').length,20);
  assert.equal(by('a').filter(a=>a.className==='meta-entry').length,20);
@@ -598,7 +619,7 @@ for(const fmt of formats){
   }
  }
 }
-for(const fmt of formats){
+for(const fmt of trackedFormats){
  const route='metagame/'+fmt.toLowerCase();
  visit(route+'/tournaments');
  const events=by('a').filter(a=>a.className==='event-row');

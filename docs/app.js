@@ -577,6 +577,12 @@
     const heading=el('div','meta-heading');
     heading.append(el('h1','','Metagame'));
     app.append(heading,menu,tabs);
+    if(!snapshot){
+      const section={meta:'metajuego',tournaments:'torneos',winrates:'porcentajes de victoria'}[view];
+      app.append(el('p','hint','Todavía no hay datos de '+section+' para '+fmt+'.'),
+        link(formatPath(fmt,'rating'),'source','Ver Sideboards de '+fmt+' →'));
+      return;
+    }
     function showResults(){
       const section=el('div','results');
       const sourceLink=external(el('a','source','MTGDecks'));
@@ -876,6 +882,7 @@
       format.onchange=()=>{
         if((g.customRivals.length||Object.keys(g.plans).length)&&!confirm('Cambiar el formato elimina los rivales personalizados y todos sus planes. ¿Continuar?')){format.value=g.format;return}
         g.format=format.value;g.plans={};g.customRivals=[];current=0;
+        templates.hidden=!stockDecks[g.format]?.length;
         if(templates.open)fillTemplates();
       };
       for(const [text,input] of [['Nombre del mazo',name],['Formato',format]]){
@@ -925,9 +932,10 @@
       const choices=el('div','stock-choices'),credit=el('div','stock-credit');
       credit.setAttribute('role','status');
       templates.append(summary,choices);
+      templates.hidden=!stockDecks[g.format]?.length;
       function fillTemplates(){
         choices.replaceChildren();
-        const lists=stockDecks[g.format];
+        const lists=stockDecks[g.format]||[];
         for(const [i,t] of lists.entries()){
           const pick=button('',()=>{
             const hasPlans=Object.keys(g.plans).length>0;

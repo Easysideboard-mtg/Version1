@@ -1,4 +1,4 @@
-const formats=['Modern','Legacy','Pauper','Premodern','Pioneer','Standard'];
+const formats=['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'];
 const pagesApi=location.origin==='https://easysideboard-mtg.github.io'
  ?'https://rakdos-sideboard-guide.cosmic-melon-1707.chatgpt.site':'';
 async function api(method='GET',payload,path='/api/guides'){

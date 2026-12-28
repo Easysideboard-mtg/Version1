@@ -61,41 +61,41 @@ function guidePDF(deck,interactive=false){
  }
  const annotations=[];
  if(interactive){
-  const white='1 1 1',lime='.75 1 .09',base='.035 .055 .035',tile='.09 .125 .08';
+  const white='1 1 1',mint='.3333 1 .6667',base='.035 .055 .035',tile='.09 .125 .08';
   const fit=(s,max,size)=>Math.min(size,max/width(s,1,1));
   function jump(x,y,w,h,target){
    (annotations[pages.length]??=[]).push('<< /Type /Annot /Subtype /Link /Rect ['+[x,842-y-h,x+w,842-y].join(' ')+'] /Border [0 0 0] /Dest ['+(5+2*target)+' 0 R /Fit] >>');
   }
   function page(){
    content='';rect(0,0,596,843,base);
-   draw('Easy',26,35,19,lime,1);draw('Sideboard',26+width('Easy',19,1),35,19,white,1);
-   draw(deck.format,443,35,17,lime,1);
+   draw('Easy',26,35,19,mint,1);draw('Sideboard',26+width('Easy',19,1),35,19,white,1);
+   draw(deck.format,443,35,17,mint,1);
    draw(deck.name,26,76,fit(deck.name,535,32),white,1);
   }
   const perIndex=22,indexCount=Math.ceil(ms.length/perIndex);
   for(let n=0;n<indexCount;n++){
    page();
-   draw('ELIGE UN RIVAL',26,111,16,lime,1);
+   draw('ELIGE UN RIVAL',26,111,16,mint,1);
    if(indexCount>1){
     draw((n+1)+' / '+indexCount,230,111,16,white,1);
-    if(n){draw('< Anterior',315,111,16,lime,1);jump(305,85,110,36,n-1)}
-    if(n+1<indexCount){draw('Siguiente >',450,111,16,lime,1);jump(440,85,130,36,n+1)}
+    if(n){draw('< Anterior',315,111,16,mint,1);jump(305,85,110,36,n-1)}
+    if(n+1<indexCount){draw('Siguiente >',450,111,16,mint,1);jump(440,85,130,36,n+1)}
    }
    const start=n*perIndex,rows=ms.slice(start,start+perIndex);
    const pitch=Math.min(35,Math.floor(700/rows.length));
    rows.forEach((m,j)=>{
     const y=125+j*pitch,i=start+j;
     rect(24,y,547,pitch-3,tile);
-    draw(String(i+1).padStart(2,'0'),35,y+21,17,lime,1);
+    draw(String(i+1).padStart(2,'0'),35,y+21,17,mint,1);
     draw(m.name,76,y+21,fit(m.name,380,20),white,1);
-    draw(m.pending?'Pendiente':'>',465,y+21,17,lime,1);
+    draw(m.pending?'Pendiente':'>',465,y+21,17,mint,1);
     jump(24,y,547,pitch-3,indexCount+i);
    });
    pages.push(content);
   }
   ms.forEach((m,i)=>{
    page();
-   rect(24,97,547,54,lime);draw(m.name,38,133,fit(m.name,510,28),base,1);
+   rect(24,97,547,54,mint);draw(m.name,38,133,fit(m.name,510,28),base,1);
    if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',30,210,25,white,1);
    else{
     const lines=(k,s)=>m[k].flatMap(c=>wrap(c.quantity+'× '+c.name,515,s,1));
@@ -112,7 +112,7 @@ function guidePDF(deck,interactive=false){
     }
    }
    for(const [x,label,target] of [[24,'< Anterior',indexCount+(i+ms.length-1)%ms.length],[210,'Índice',Math.floor(i/perIndex)],[396,'Siguiente >',indexCount+(i+1)%ms.length]]){
-    rect(x,763,175,54,target>=indexCount?tile:lime);
+    rect(x,763,175,54,target>=indexCount?tile:mint);
     draw(label,x+(175-width(label,20,1))/2,797,20,target>=indexCount?white:base,1);
     jump(x,763,175,54,target);
    }
@@ -122,9 +122,9 @@ function guidePDF(deck,interactive=false){
  groups.forEach((group,page)=>{
   content='';
   rect(25,15,99,21,ink);
-  draw('Easy',46,29,10,'.75 1 .09',1);
+  draw('Easy',46,29,10,'.3333 1 .6667',1);
   draw('Sideboard',46+width('Easy',10,1),29,10,'1 1 1',1);
-  content+='0.75 1 .09 RG 1.6 w 30 820 m 40 820 l 37 823 l 40 820 m 37 817 l S 1 1 1 RG 40 813 m 30 813 l 33 816 l 30 813 m 33 810 l S\n';
+  content+='0.3333 1 .6667 RG 1.6 w 30 820 m 40 820 l 37 823 l 40 820 m 37 817 l S 1 1 1 RG 40 813 m 30 813 l 33 816 l 30 813 m 33 810 l S\n';
   draw(deck.format,133,29,10,muted,1);
   draw('SIDEBOARD DE TORNEO',450,30,9,muted,1);
   draw(deck.name,26,54,Math.min(18,540/width(deck.name,1,1)),ink,1);
