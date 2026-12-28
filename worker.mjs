@@ -296,7 +296,7 @@ function decodeMeta(value){
    code[0]==='#'?String.fromCodePoint(Number(code.slice(1).replace(/^x/,'0x'))):chars[code]).trim();
 }
 const metaSource=fmt=>'https://mtgdecks.net/'+fmt;
-function parseMetagame(fmt,html,matrix){
+export function parseMetagame(fmt,html,matrix){
  if(!metagameFormats.includes(fmt)||!/value="last-2-months"[^>]*selected[^>]*>Last 60 days/i.test(html)||
    !/id="Matchresult_range_empty"[^>]*checked[^>]*><label[^>]*>60 DAYS/i.test(matrix))throw Error('Unexpected format or period');
  const clean=s=>decodeMeta(s.replace(/<[^>]*>/g,' ').replace(/\s+/g,' '));
