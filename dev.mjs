@@ -8,6 +8,7 @@ db.exec(readFileSync('drizzle/0001_profiles.sql','utf8'));
 db.exec(readFileSync('drizzle/0002_community.sql','utf8'));
 db.exec(readFileSync('drizzle/0003_profile_details.sql','utf8'));
 db.exec(readFileSync('drizzle/0004_follows.sql','utf8'));
+db.exec(readFileSync('drizzle/0005_ratings.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}

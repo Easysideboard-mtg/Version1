@@ -92,7 +92,7 @@ async function handle(req,db,url,pages,env){
    // Legacy schema requires a unique email column. This internal key is never a login.
    const accountKey='no-email:'+id;
    try{
-    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,accountKey,login,salt,hash),st('INSERT INTO profiles(owner,name,created) VALUES(?,?,?)',id,name,now)]);
+    await db.batch([st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,accountKey,login,salt,hash),st('INSERT INTO profiles(owner,name,created,public_id) VALUES(?,?,?,lower(hex(randomblob(16))))',id,name,now)]);
    }catch(e){if(/unique/i.test(e.message))return fail('Ese nombre de usuario ya está registrado.',409);throw e}
   }else{
    const a=login.includes('@')
@@ -127,17 +127,18 @@ async function handle(req,db,url,pages,env){
   if(profile){
    if(changeCover)await st('UPDATE profiles SET cover=? WHERE owner=?',cover,owner).run();
   }else{
-   await st('INSERT INTO profiles(owner,name,created,cover) VALUES(?,?,?,?)',owner,name,now,cover).run();
+   await st('INSERT INTO profiles(owner,name,created,cover,public_id) VALUES(?,?,?,?,lower(hex(randomblob(16))))',owner,name,now,cover).run();
   }
   return json({name});
  }
  const id=url.searchParams.get('id')||body.id;
  if(path==='community'&&method==='GET'){
-  const {results}=await st(`SELECT g.id, g.payload, g.created, g.views, p.name AS author, g.owner=? AS mine,
+  const {results}=await st(`SELECT g.id, g.payload, g.created, g.views, p.name AS author,p.public_id AS authorId,p.cover AS authorCover,g.owner=? AS mine,
    EXISTS(SELECT 1 FROM follows WHERE follower=? AND followed=g.owner) AS following,
-   (SELECT count(*) FROM votes WHERE guide=g.id) AS votes,
-   EXISTS(SELECT 1 FROM votes WHERE guide=g.id AND voter=?) AS liked
-   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY votes DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'').all();
+   (SELECT avg(score) FROM ratings WHERE guide=g.id) AS rating,
+   (SELECT count(*) FROM ratings WHERE guide=g.id) AS ratingCount,
+   (SELECT score FROM ratings WHERE guide=g.id AND voter=?) AS myRating
+   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY rating DESC,ratingCount DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'').all();
   return json(results.map(({payload,created,...publicInfo})=>{
    const {name,format,cover,deck,plans,customRivals,date,savedAt,edited}=JSON.parse(payload);
    if(publicInfo.mine){
@@ -148,6 +149,17 @@ async function handle(req,db,url,pages,env){
    const author=publicInfo.author.includes('@')?'Jugador':publicInfo.author;
    return {...publicInfo,author,name,format,cover,deck,plans,customRivals,date};
   }));
+ }
+ if(path==='rating'&&(method==='GET'||method==='POST')){
+  const catalog=typeof id==='string'&&id!=='mod-d09'&&/^(rakdos|(mod|leg|sta|pau|pio)-d(0[1-9]|10))$/.test(id);
+  if(!catalog&&(typeof id!=='string'||!await one('SELECT id FROM guides WHERE id=?',id)))return fail('Sideboard no encontrado.',404);
+  if(method==='POST'){
+   if(!profile)return fail('Inicia sesión.',401);
+   if(!Number.isInteger(body.score)||body.score<0||body.score>5)return fail('Elige de 0 a 5 estrellas.');
+   await st('INSERT INTO ratings(guide,voter,score) VALUES(?,?,?) ON CONFLICT(guide,voter) DO UPDATE SET score=excluded.score',id,owner,body.score).run();
+  }
+  return json(await one(`SELECT avg(score) AS rating,count(*) AS ratingCount,
+   max(CASE WHEN voter=? THEN score END) AS myRating FROM ratings WHERE guide=?`,owner||'',id));
  }
  if(path==='view'&&method==='POST'&&typeof id==='string'){
   await st('UPDATE guides SET views=views+1 WHERE id=?',id).run();
@@ -164,11 +176,6 @@ async function handle(req,db,url,pages,env){
    'DELETE FROM follows WHERE follower=? AND followed=?',owner,target.owner).run();
   const {results}=await st('SELECT id FROM guides WHERE owner=?',target.owner).all();
   return json({following:body.follow,ids:results.map(g=>g.id)});
- }
- if(path==='vote'&&method==='POST'&&typeof id==='string'){
-  if(!await one('SELECT id FROM guides WHERE id=?',id))return fail('Sideboard no encontrado.',404);
-  await st(body.like?'INSERT OR IGNORE INTO votes(guide,voter) VALUES(?,?)':'DELETE FROM votes WHERE guide=? AND voter=?',id,owner).run();
-  return json(await one('SELECT count(*) AS votes FROM votes WHERE guide=?',id));
  }
  if(path==='guides'){
   if(method==='GET'){
