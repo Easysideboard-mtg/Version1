@@ -308,11 +308,17 @@ assert.equal(guide(saved[0]).data.matchups[0].name,'Test Burn');
 for(const interactive of [true,false]){
  const pdf=Buffer.from(guidePDF(guide(saved[0]),interactive)).toString('latin1');
  assert(pdf.includes('Test Burn'));
- assert(pdf.includes('/Count '+(interactive?22:1)+' /Kids'));
+ assert(pdf.includes('/Count '+(interactive?3:1)+' /Kids'));
 }
 await assert.rejects(api('PUT',{...saved[0],customRivals:[]}));
 await assert.rejects(api('PUT',{...saved[0],customRivals:[custom,custom]}));
-assert.equal(guide(saved[0]).data.matchups.filter(m=>m.pending).length,19);
+assert.equal(rivals(saved[0]).length,21);
+assert.deepEqual(guide(saved[0]).data.matchups.map(m=>m.id),[custom.id,'mod-p01']);
+assert.equal(guide({...saved[0],plans:{}}).data.matchups.length,0);
+assert.deepEqual(guide({...saved[0],plans:{'mod-p02':{in:[],out:[]}}}).data.matchups.map(m=>m.id),['mod-p02']);
+visit(id+'/mod-p02');
+assert.equal(by('a').filter(a=>a.className==='match').length,2);
+assert(!by('h1')[0].c.some(n=>n.textContent===' VS '));
 visit(id);
 assert(by('a').some(a=>a.href==='#editar/'+id));
 const tools=by('div').find(n=>n.className==='print-tools');
@@ -457,9 +463,9 @@ assert(recent.savedAt>copy.savedAt&&recent.edited);
 visit('comparar/'+id);
 assert.deepEqual(by('a').filter(a=>a.className==='compare-choice').map(a=>a.href),['#comparar/'+id+'/'+copy.id]);
 visit('comparar/'+id+'/'+copy.id);
-assert.equal(by('article').length,21);
+assert.equal(by('article').length,2);
 assert.equal(by('small').filter(n=>n.className==='state-same').length,2);
-assert.equal(by('small').filter(n=>n.className==='state-missing').length,19);
+assert.equal(by('small').filter(n=>n.className==='state-missing').length,0);
 const leftPlan={name:'Boros Energy',in:[{name:'Fatal Push',quantity:2}],out:[{name:'Blood Moon',quantity:2}]};
 const rightPlan={name:'boros energy',in:[{name:'Fatal Push',quantity:1},{name:'Lightning Bolt',quantity:1}],out:leftPlan.out};
 const [diff,absent]=comparePlans([leftPlan],[rightPlan,{...rightPlan,name:'Extra'}]);
@@ -488,7 +494,8 @@ console.log(rows,'card links OK',plans,'plans OK, account isolation and import O
 assert.equal(pioneerLists.length,10);
 for(const g of pioneerLists){
  visit(g.id);
- assert.equal(by('a').filter(a=>a.className==='match').length,20);
+ assert.equal(by('a').filter(a=>a.className==='match').length,0);
+ assert(!root.c.some(n=>n.placeholder==='Buscar rival…'));
  assert.equal(totalCards(g.deck.sideboard),15);
  assert(totalCards(g.deck.main)>=60);
  assert.deepEqual(g.plans,{});

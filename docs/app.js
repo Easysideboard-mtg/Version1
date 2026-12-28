@@ -407,7 +407,7 @@
           byline.append(authorLink(d));
           box.append(byline,el('p','',ratingText(d.raw)+' · '+d.raw.views+' visitas'));
         }
-        else if(d.template)box.append(el('p','','Plantilla · 20 rivales'));
+        else if(d.template)box.append(el('p','','Plantilla'));
         else box.append(el('p','',d.data.matchups.length+' emparejamientos'));
         a.append(box);grid.append(a);
       }
@@ -1015,7 +1015,10 @@
           const rows=k==='in'?g.deck.sideboard:g.deck.main;
           const c=rows.find(c=>c.name===n);
           if(step>0&&(!c||c.quantity<=(plan[k].find(c=>c.name===n)?.quantity||0)))return;
-          adjust(plan[k],n,step);g.plans[id]=plan;sync();
+          adjust(plan[k],n,step);
+          if(plan.in.length||plan.out.length)g.plans[id]=plan;
+          else delete g.plans[id];
+          sync();
         };
         for(const [z,t,k] of zones){
           const label=k==='out'?'Out':'In';
@@ -1472,7 +1475,7 @@
     if(d.mine)app.append(editMatchups(d));
     if(data.matchups.length)app.append(input);
     if(data.matchups.length)app.append(heading,grid);
-    else app.append(el('p','hint','Todavía no hay emparejamientos para este formato.'));
+    else if(!d.template)app.append(el('p','hint','Todavía no hay emparejamientos preparados.'));
     function filter(){
       d.query=input.value;
       const clean=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');

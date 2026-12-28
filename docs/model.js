@@ -30,9 +30,10 @@ function rivals(g){
 function guide(g){
  const data=imported.find(d=>d.format===g.format)?.data;
  const cover=g.cover||g.deck.main[0].name;
- const matchups=rivals(g).map(({name,id,meta,cover,source})=>{
+ // The editor uses all rivals. An explicit empty plan means “Sin cambios”.
+ const matchups=rivals(g).filter(r=>g.plans?.[r.id]).map(({name,id,meta,cover,source})=>{
   const p=g.plans?.[id];
-  return {name,id,meta,cover,source,in:p?.in||[],out:p?.out||[],note:'',pending:!p};
+  return {name,id,meta,cover,source,in:p.in,out:p.out,note:''};
  });
  return {id:g.id,name:g.name,format:g.format,personal:true,mine:!!g.mine,author:g.author,raw:g,
   art:details(cover)[1],data:{deck:g.deck,date:g.date||new Date().toISOString().slice(0,10),source:g.format==='Pioneer'?metaSnapshot.Pioneer.source:data?.source,matchups}};
