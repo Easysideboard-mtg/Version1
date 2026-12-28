@@ -112,16 +112,17 @@ function comparePlans(left,right){
 
 // Sum copies across prepared plans, including explicit zero-change plans.
 function sideboardStats({deck,matchups}){
- const cards=new Map(deck.main.map(({name})=>[name,{name,count:0,plans:0}]));
+ const index=rows=>new Map(rows.map(({name})=>[name,{name,count:0,plans:0}]));
+ const incoming=index(deck.sideboard),outgoing=index(deck.main);
  const opponents=[];
  for(const m of matchups){
   if(m.pending)continue;
-  for(const {name,quantity} of m.out){
+  for(const [cards,changes] of [[incoming,m.in],[outgoing,m.out]])for(const {name,quantity} of changes){
    const card=cards.get(name);
    if(card){card.count+=quantity;card.plans++}
   }
   opponents.push({name:m.name,id:m.id,cover:m.cover,count:totalCards(m.in)});
  }
  const descending=(a,b)=>b.count-a.count||a.name.localeCompare(b.name,'es');
- return {cards:[...cards.values()].sort(descending),opponents:opponents.sort(descending)};
+ return {incoming:[...incoming.values()].sort(descending),outgoing:[...outgoing.values()].sort(descending),opponents:opponents.sort(descending)};
 }

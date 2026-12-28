@@ -1699,10 +1699,12 @@
       app.append(el('p','hint','Las estadísticas aparecerán cuando haya emparejamientos preparados.'));
       return;
     }
-    function ranking(items,cards){
+    function ranking(items,title,direction,cards=true){
       const section=el('section','swap-stats');
-      const heading=el('h2','',cards?'Cartas que salen':'Cartas que entran por rival');
-      heading.append(el('span','',cards?'OUT':'IN'));
+      const heading=el('h2','',title);
+      heading.append(el('span','stat-'+direction,direction));
+      section.append(heading);
+      if(!items.length){section.append(el('p','hint','Sin cartas.'));return section}
       const list=el('ol');
       const max=items[0].count,min=items.at(-1).count;
       for(const item of items){
@@ -1720,11 +1722,12 @@
         body.append(art,label,value);
         row.append(body);list.append(row);
       }
-      section.append(heading,list);app.append(section);
+      section.append(list);return section;
     }
     app.append(el('p','hint',n+(n===1?' emparejamiento preparado':' emparejamientos preparados')+' · Las copias de cada carta se suman entre todos los rivales.'));
-    ranking(stats.cards,true);
-    ranking(stats.opponents,false);
+    const columns=el('div','stat-columns');
+    columns.append(ranking(stats.incoming,'Cartas que entran','IN'),ranking(stats.outgoing,'Cartas que salen','OUT'));
+    app.append(columns,ranking(stats.opponents,'Cartas que entran por rival','IN',false));
   }
   function opponents(d,statsOpen){
     const banner=el('div','hero deck-banner');
