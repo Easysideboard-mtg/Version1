@@ -135,6 +135,11 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  visit(d.id+'/stats');
  const stats=sideboardStats(d.data);
  assert.equal(by('ol').length,3);
+ const visible=[stats.incoming,stats.outgoing,stats.opponents].map(rows=>rows.filter(r=>r.count>0));
+ assert.deepEqual(by('ol').map(list=>list.c.length),visible.map(rows=>rows.length));
+ assert.equal(by('div').filter(n=>n.className==='stat-bar').length,visible.flat().length);
+ assert.equal(by('ol')[0].c[0].c[0].style['--tone'],'hsl(112 90% 64%)');
+ assert.equal(by('ol')[1].c[0].c[0].style['--tone'],'hsl(0 90% 64%)');
  assert.equal(stats.incoming.length,d.data.deck.sideboard.length);
  assert.equal(stats.incoming.reduce((s,c)=>s+c.count,0),d.data.matchups.reduce((s,m)=>s+totalCards(m.in),0));
  assert.equal(stats.outgoing.length,d.data.deck.main.length);

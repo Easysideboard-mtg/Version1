@@ -1699,7 +1699,8 @@
       app.append(el('p','hint','Las estadísticas aparecerán cuando haya emparejamientos preparados.'));
       return;
     }
-    function ranking(items,title,direction,cards=true){
+    function ranking(rows,title,direction,cards=true){
+      const items=rows.filter(item=>item.count>0);
       const section=el('section','swap-stats');
       const heading=el('h2','',title);
       heading.append(el('span','stat-'+direction,direction));
@@ -1709,9 +1710,10 @@
       const max=items[0].count,min=items.at(-1).count;
       for(const item of items){
         const row=el('li'),body=cards?el('div','swap-stat'):link(d.id+'/'+item.id,'swap-stat');
-        const ratio=max===min?(max?1:0):(item.count-min)/(max-min);
-        body.style.setProperty('--tone','hsl('+Math.round(104*ratio)+' 90% 64%)');
-        body.style.setProperty('--amount',(max?item.count/max*100:0)+'%');
+        const ratio=max===min?1:(item.count-min)/(max-min);
+        const green=direction==='OUT'?1-ratio:ratio;
+        body.style.setProperty('--tone','hsl('+Math.round(112*green)+' 90% 64%)');
+        body.style.setProperty('--amount',(item.count/max*100)+'%');
         const label=el('div','stat-name');
         label.append(el('b','',item.name));
         if(cards)label.append(el('small','',item.plans+' de '+n+' rivales'));
@@ -1719,10 +1721,16 @@
         value.append(el('strong','',String(item.count)),el('small','',item.count===1?'copia':'copias'));
         const art=el('div','stat-art');
         art.append(thumbnail(cards?item.name:item.cover||signature[item.id]));
-        body.append(art,label,value);
+        const bar=el('div','stat-bar');
+        bar.setAttribute('aria-hidden','true');
+        body.append(art,label,value,bar);
         row.append(body);list.append(row);
       }
       section.append(list);return section;
+    }
+    if(!stats.opponents.some(m=>m.count)){
+      app.append(el('p','hint','No hay cambios de cartas en los emparejamientos preparados.'));
+      return;
     }
     app.append(el('p','hint',n+(n===1?' emparejamiento preparado':' emparejamientos preparados')+' · Las copias de cada carta se suman entre todos los rivales.'));
     const columns=el('div','stat-columns');
