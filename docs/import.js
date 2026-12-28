@@ -1,4 +1,6 @@
 const formats=['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'];
+// Keep stored identifiers and existing links stable when labels change.
+const formatLabel=format=>format==='Modern15'?'Modern 2015':format;
 const pagesApi=location.origin==='https://easysideboard-mtg.github.io'
  ?'https://rakdos-sideboard-guide.cosmic-melon-1707.chatgpt.site':'';
 async function api(method='GET',payload,path='/api/guides'){

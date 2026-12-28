@@ -1,0 +1,5 @@
+CREATE TABLE site_banner (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  jpeg TEXT NOT NULL,
+  version INTEGER NOT NULL
+);

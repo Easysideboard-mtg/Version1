@@ -12,6 +12,7 @@ db.exec(read('drizzle/0003_profile_details.sql','utf8'));
 db.exec(read('drizzle/0004_follows.sql','utf8'));
 db.exec(read('drizzle/0005_ratings.sql','utf8'));
 db.exec(read('drizzle/0006_catalog_views.sql','utf8'));
+db.exec(read('drizzle/0007_site_banner.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -98,7 +99,7 @@ assert.equal((await (await profile('b')).json()).name,null);
 assert.equal((await profile('b','Bruno')).status,200);
 visit('mis-guias');
 assert.deepEqual(formats,['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard']);
-assert.deepEqual(by('button').map(b=>b.textContent),[...formats,'Mis Sideboards']);
+assert.deepEqual(by('button').map(b=>b.textContent),[...formats.map(formatLabel),'Mis Sideboards']);
 assert(by('a').some(a=>a.textContent==='Crear sideboard +'&&a.href==='#crear'));
 assert(by('div').some(n=>n.className==='poster'));
 assert.equal(by('a').filter(a=>a.className==='hero').length,0);
@@ -425,7 +426,7 @@ const resultBox=by('div').find(n=>n.className==='deck-results');
 const shown=()=>resultBox.c.find(n=>n.className==='library').c.map(a=>a.href||a.c[0].href);
 assert.equal(shown()[0],'#'+id);
 assert(shown().includes('#rakdos'));
-assert.deepEqual(by('button').map(b=>b.textContent),[...formats,'Mis Sideboards','Mejor valorados','Más visitados','Usuarios seguidos']);
+assert.deepEqual(by('button').map(b=>b.textContent),[...formats.map(formatLabel),'Mis Sideboards','Mejor valorados','Más visitados','Usuarios seguidos']);
 btn('Mis Sideboards').onclick();
 assert.equal(location.hash,'#mis-guias');
 assert.deepEqual(shown(),['#'+id]);
@@ -530,7 +531,7 @@ assert.equal((await request('b','POST',{...custom15,plans:{'mod-p01':{in:[],out:
 await request('b','DELETE',{id:id15});
 for(const section of ['','/tournaments','/winrates']){
  visit('metagame/modern15'+section);
- assert(by('p').some(p=>p.textContent.includes('para Modern15.')));
+ assert(by('p').some(p=>p.textContent.includes('para Modern 2015.')));
  assert(by('a').some(a=>a.href==='#formato/modern15'));
 }
 const trackedFormats=formats.filter(f=>f!=='Modern15');
@@ -711,6 +712,10 @@ assert.equal((await adminRequest('admin/users')).status,403);
 assert.equal((await adminRequest('admin/users',undefined,normal.session)).status,403);
 const me=(await directory()).find(u=>u.self);
 assert.equal(me.name,'Admin');
+assert.equal((await adminRequest('admin/banner',{jpeg:'invalid'},normal.session,'PUT')).status,403);
+assert.equal((await adminRequest('admin/banner',{},normal.session,'DELETE')).status,403);
+assert.equal((await adminRequest('admin/banner',{jpeg:'invalid'},activated.session,'PUT')).status,400);
+assert.equal((await adminRequest('banner')).status,404);
 assert.equal((await removeAdmin('users',{userId:me.id,confirmName:'Admin'})).status,403);
 for(const g of pioneerLists.slice(0,2))assert.equal((await adminRequest('guides',g,normal.session)).status,201);
 const target=(await directory()).find(u=>u.name==='RegularAccount');

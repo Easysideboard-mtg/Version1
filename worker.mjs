@@ -48,11 +48,19 @@ async function handle(req,db,url,pages,env){
  const path=url.pathname.slice(5),method=req.method,now=Date.now();
  const st=(q,...v)=>db.prepare(q).bind(...v);
  const one=async(...args)=>(await st(...args).all()).results[0];
+ if(path==='banner'&&method==='GET'){
+  const image=await one('SELECT jpeg FROM site_banner WHERE id=?',1);
+  if(!image)return new Response(null,{status:404});
+  return new Response(Uint8Array.from(atob(image.jpeg),c=>c.charCodeAt(0)),{headers:{
+   'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'public, no-cache'
+  }});
+ }
  let body={};
  if(method!=='GET'){
   if((!pages&&req.headers.get('Origin')!==url.origin)||req.headers.get('Content-Type')!=='application/json')return fail('Origen no válido.',403);
+  if(path==='admin/banner'&&Number(req.headers.get('Content-Length'))>1250000)return fail('Imagen demasiado grande.',413);
   const raw=await req.text();
-  if(raw.length>90000)return fail('Lista demasiado grande.',413);
+  if(raw.length>(path==='admin/banner'?1250000:90000))return fail('Lista demasiado grande.',413);
   try{body=JSON.parse(raw)||{}}catch{return fail('Solicitud no válida.')}
  }
  // The Pages origin cannot use the site's cookies or platform identity.
@@ -63,6 +71,19 @@ async function handle(req,db,url,pages,env){
  const owner=session?.owner||native;
  const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
  const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
+ if(path==='admin/banner'){
+  if(!isAdmin)return fail('Solo para administradores.',403);
+  if(method==='DELETE'){
+   await st('DELETE FROM site_banner WHERE id=?',1).run();
+   return json({version:null});
+  }
+  if(method!=='PUT'||typeof body.jpeg!=='string')return fail('Selecciona una imagen.');
+  const jpeg=body.jpeg;
+  if(!jpeg.startsWith('/9j/')||!/^[A-Za-z0-9+/]+={0,2}$/.test(jpeg)||jpeg.length%4!==0||
+     !atob(jpeg).endsWith('\xff\xd9'))return fail('La imagen no es un JPEG válido.');
+  await st('INSERT INTO site_banner(id,jpeg,version) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET jpeg=excluded.jpeg,version=excluded.version',jpeg,now).run();
+  return json({version:now});
+ }
  if(path==='admin/users'||path==='admin/guides'){
   if(!isAdmin)return fail('Solo para administradores.',403);
   if(path==='admin/users'&&method==='GET'){
@@ -106,7 +127,8 @@ async function handle(req,db,url,pages,env){
   if(isAdmin){
    info.admin=await one('SELECT (SELECT COUNT(*) FROM profiles) AS users, (SELECT COUNT(*) FROM guides) AS guides');
   }
-  return json({name:profile?.name||null,platform:!!native&&!session,...info});
+  const banner=await one('SELECT version FROM site_banner WHERE id=?',1);
+  return json({name:profile?.name||null,platform:!!native&&!session,bannerVersion:banner?.version||null,...info});
  }
  if(path==='logout'&&method==='POST'){
   if(key)await st('DELETE FROM sessions WHERE token=?',key).run();

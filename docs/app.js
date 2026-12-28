@@ -137,7 +137,7 @@
     const lists=decks.filter(d=>d.personal&&d.raw.authorId===id).sort((a,b)=>last(b)-last(a));
     const author=lists[0];
     const origin=formats.includes(selected)?selected:author?.format||'Modern';
-    app.append(link(formatPath(origin),'back','← '+origin));
+    app.append(link(formatPath(origin),'back','← '+formatLabel(origin)));
     if(!author){app.append(el('p','hint',account||'Este perfil no tiene Sideboards públicos.'));return}
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div');
     image.alt='';image.src=author.raw.authorCover?details(author.raw.authorCover)[1]:author.art;
@@ -156,7 +156,7 @@
     for(const d of (isPublic?lists:lists.slice(0,5))){
       const row=link(d.id,'recent-list'),art=el('img'),label=el('div');
       art.src=d.art;art.alt='';art.loading='lazy';
-      label.append(el('strong','',d.name),el('small','',d.format));
+      label.append(el('strong','',d.name),el('small','',formatLabel(d.format)));
       const info=el('div','recent-date');
       const action=d.raw.edited==null?'Guardada':d.raw.edited?'Modificada':'Creada';
       info.append(el('small','',action),el('span','',last(d)?dates.format(last(d)):'—'));
@@ -165,6 +165,81 @@
       box.append(row);
     }
     return box;
+  }
+  function bannerImage(){
+    const version=profileInfo.bannerVersion;
+    return version?'url("'+pagesApi+'/api/banner?v='+Number(version)+'")':'url(duelist.webp)';
+  }
+  function bannerEditor(){
+    const panel=el('details','banner-editor'),file=el('input'),status=el('p','profile-message');
+    const dimensions=el('p','banner-size'),previews=el('div','banner-previews');
+    panel.append(el('summary','','Cambiar portada de la web'),
+      el('p','','Recomendado: 1800 × 600 px (3:1). JPG, PNG o WebP de hasta 10 MB. Deja espacio a la izquierda para el título.'));
+    file.type='file';file.accept='image/jpeg,image/png,image/webp';
+    file.setAttribute('aria-label','Seleccionar portada');
+    for(const [mode,label] of [['desktop','Escritorio'],['mobile','Móvil']]){
+      const group=el('div'),demo=el('div','banner-demo '+mode);
+      const title=el('strong','','Crea tu guía de side');
+      title.append(el('span','','personalizada'));
+      demo.append(title,el('b','','Crear Sideboard'),el('small','','Descárgala directamente en PDF interactivo para tu móvil o para imprimir.'));
+      group.append(el('span','',label),demo);previews.append(group);
+    }
+    const save=button('Guardar portada',()=>publish(false),'create');
+    const restore=button('Restaurar original',()=>publish(true));
+    const actions=el('div','actions');
+    status.setAttribute('role','status');
+    actions.append(save,restore);
+    panel.append(file,dimensions,previews,actions,status);
+    let jpeg='';
+    function reset(){
+      jpeg='';file.value='';save.disabled=true;restore.disabled=!profileInfo.bannerVersion;
+      dimensions.textContent='Portada actual · 1800 × 600 px';
+      previews.style.setProperty('--site-banner',bannerImage());
+    }
+    reset();
+    file.onchange=async()=>{
+      const image=file.files[0];
+      reset();status.textContent='';
+      if(!image)return;
+      if(!['image/jpeg','image/png','image/webp'].includes(image.type)||image.size>10*1024*1024){
+        status.textContent='Elige un JPG, PNG o WebP de hasta 10 MB.';return;
+      }
+      file.disabled=restore.disabled=true;
+      const url=URL.createObjectURL(image);
+      try{
+        const img=new Image();img.src=url;await img.decode();
+        const w=img.naturalWidth,h=img.naturalHeight,scale=Math.max(1800/w,600/h);
+        const canvas=el('canvas');canvas.width=1800;canvas.height=600;
+        const ctx=canvas.getContext('2d',{alpha:false});
+        ctx.imageSmoothingQuality='high';
+        ctx.drawImage(img,(1800-w*scale)/2,(600-h*scale)/2,w*scale,h*scale);
+        let data;
+        for(const quality of [.91,.82,.7,.55]){
+          data=canvas.toDataURL('image/jpeg',quality);
+          if(data.length<1240000)break;
+        }
+        if(data.length>=1240000)throw Error();
+        jpeg=data.split(',')[1];
+        previews.style.setProperty('--site-banner','url("'+data+'")');
+        dimensions.textContent='Archivo · '+w+' × '+h+' px. Portada · 1800 × 600 px.'+
+          (w!==3*h?' Se recortará desde el centro.':'')+(scale>1?' Puede perder nitidez al ampliarse.':'');
+        save.disabled=false;
+      }catch{status.textContent='No se pudo preparar la imagen. Prueba otro archivo.'}
+      finally{URL.revokeObjectURL(url);file.disabled=false;restore.disabled=!profileInfo.bannerVersion}
+    };
+    async function publish(original){
+      if(original&&!confirm('¿Restaurar la portada original de EasySideboard para todos los usuarios?'))return;
+      save.disabled=restore.disabled=file.disabled=true;
+      status.textContent='Guardando…';
+      try{
+        const result=await api(original?'DELETE':'PUT',original?{}:{jpeg},'/api/admin/banner');
+        profileInfo.bannerVersion=result.version;
+        reset();status.textContent=original?'Portada original restaurada.':'Portada publicada para todos los usuarios.';
+      }catch(err){
+        status.textContent=err.message;save.disabled=!jpeg;restore.disabled=!profileInfo.bannerVersion;
+      }finally{file.disabled=false}
+    }
+    return panel;
   }
   function adminDirectory(){
     const panel=el('section','admin-directory'),search=el('input'),list=el('div'),status=el('p','hint','Cargando usuarios…');
@@ -186,7 +261,7 @@
         row.open=!!query;
         for(const guide of guides){
           const line=el('div','admin-guide'),open=link(guide.id,'',guide.name);
-          open.append(el('small','',guide.format));
+          open.append(el('small','',formatLabel(guide.format)));
           const remove=button('Borrar',()=>confirmRemoval(user,guide),'admin-delete');
           remove.setAttribute('aria-label','Borrar Sideboard '+guide.name);
           line.append(open,remove);row.append(line);
@@ -255,7 +330,7 @@
     }):'No disponible';
     for(const [label,value] of [
       ['Listas creadas',account?'—':String(lists.length)],
-      ['Formato favorito',account?'—':favorite||'Sin definir'],
+      ['Formato favorito',account?'—':formatLabel(favorite)||'Sin definir'],
       ['Email',profileInfo.email||'Sin configurar'],
       ['Usuario desde',since]
     ]){
@@ -276,6 +351,7 @@
         stat.append(el('dt','',label),el('dd','',String(count)));summary.append(stat);
       }
       app.append(el('h2','','Administración'),summary);
+      app.append(bannerEditor());
       adminDirectory();
     }
     if(account)app.append(el('p','hint',account));
@@ -428,7 +504,7 @@
     const filters=el('div',username?'filters signed':'filters');
     const tabs=new Map(),results=el('div','deck-results');
     for(const f of [...formats,...(username?[mine]:[])]){
-      const b=button(f,()=>{
+      const b=button(formatLabel(f),()=>{
         selected=f;
         rememberTab();
         showDecks();
@@ -437,6 +513,7 @@
       filters.append(b);
     }
     const row=el('div','poster');
+    if(profileInfo.bannerVersion)row.style.setProperty('--site-banner',bannerImage());
     const heading=el('h1','','Crea tu guía de side ');
     heading.append(el('span','','personalizada'));
     const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
@@ -479,8 +556,8 @@
         });
       }
       if(!list.length)results.append(el('p','hint',loadingCommunity?'Cargando Sideboards…':
-        selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay Sideboards de usuarios seguidos en '+selected+'.':
-        'Todavía no hay mazos de '+selected+'.'));
+        selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
+        'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
       for(const d of list){
         const a=d.personal?el('article','hero'):link(d.id,'hero');
@@ -490,7 +567,7 @@
         }
         a.style.backgroundImage='url("'+d.art+'")';
         const box=el('div');
-        if(d.personal)box.append(el('span','badge',d.format));
+        if(d.personal)box.append(el('span','badge',formatLabel(d.format)));
         box.append(el('h2','',d.name));
         if(d.personal){
           const byline=el('p','','Por ');
@@ -569,7 +646,7 @@
     }
     const tabs=el('div','filters');
     for(const f of formats){
-      const b=el('button','',f);
+      const b=el('button','',formatLabel(f));
       b.setAttribute('aria-pressed',String(f===fmt));
       b.onclick=()=>{location.hash=routeFor(f,view)};
       tabs.append(b);
@@ -579,8 +656,8 @@
     app.append(heading,menu,tabs);
     if(!snapshot){
       const section={meta:'metajuego',tournaments:'torneos',winrates:'porcentajes de victoria'}[view];
-      app.append(el('p','hint','Todavía no hay datos de '+section+' para '+fmt+'.'),
-        link(formatPath(fmt,'rating'),'source','Ver Sideboards de '+fmt+' →'));
+      app.append(el('p','hint','Todavía no hay datos de '+section+' para '+formatLabel(fmt)+'.'),
+        link(formatPath(fmt,'rating'),'source','Ver Sideboards de '+formatLabel(fmt)+' →'));
       return;
     }
     function showResults(){
@@ -877,7 +954,9 @@
       const name=el('input'),format=el('select');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
       name.oninput=()=>g.name=name.value;
-      for(const f of formats)format.append(el('option','',f));
+      for(const f of formats){
+        const option=el('option','',formatLabel(f));option.value=f;format.append(option);
+      }
       format.value=g.format;
       format.onchange=()=>{
         if((g.customRivals.length||Object.keys(g.plans).length)&&!confirm('Cambiar el formato elimina los rivales personalizados y todos sus planes. ¿Continuar?')){format.value=g.format;return}
@@ -1404,7 +1483,7 @@
         const a=link(path+'/'+x.id,'compare-choice');
         const img=el('img');img.src=x.art;img.alt='';img.loading='lazy';
         const text=el('div');
-        text.append(el('b','',x.name),el('small','',x.format+' · '+x.data.matchups.filter(m=>!m.pending).length+' emparejamientos preparados'));
+        text.append(el('b','',x.name),el('small','',formatLabel(x.format)+' · '+x.data.matchups.filter(m=>!m.pending).length+' emparejamientos preparados'));
         a.append(img,text,el('span','','›'));list.append(a);
       }
       app.append(list);
@@ -1422,7 +1501,7 @@
     labels.append(el('span','','Carta'));
     for(const [i,x] of [d,other].entries()){
       const label=el('div');
-      label.append(el('small','',(i?'Tu lista':x.author||'Original')+' · '+x.format),el('strong','',x.name));
+      label.append(el('small','',(i?'Tu lista':x.author||'Original')+' · '+formatLabel(x.format)),el('strong','',x.name));
       labels.append(label);
     }
     app.append(el('p','hint','El número resaltado indica cuántas copias usa esa lista. El + muestra cuántas lleva de más.'),tools,labels,results);
@@ -1542,7 +1621,7 @@
     const row=el('div','row');
     banner.append(row);
     const title=el('div');
-    title.append(el('span','badge',d.format),el('h1','',d.name));
+    title.append(el('span','badge',formatLabel(d.format)),el('h1','',d.name));
     if(d.personal){
       const author=el('div','author-line');
       author.append(el('span','','Por'),authorLink(d));
@@ -1789,7 +1868,7 @@
       const m=data.matchups.find(x=>x.id===part);
       const list=part==='lista';
       if(!m&&!list){
-        app.append(link(selected===mine?'mis-guias':formatPath(d.format),'back',selected===mine?'← Mis Sideboards':'← '+d.format));
+        app.append(link(selected===mine?'mis-guias':formatPath(d.format),'back',selected===mine?'← Mis Sideboards':'← '+formatLabel(d.format)));
         opponents(d);
         if(part==='duplicar'){
           history.replaceState(null,'','#'+d.id);
@@ -1802,7 +1881,7 @@
           title.append(el('span','',d.name),el('span','','Lista del mazo'));
           const header=el('div','list-heading'),txt=el('a','create txt-download','↓ Descargar TXT');
           txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
-          txt.download=(d.format+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
+          txt.download=(formatLabel(d.format)+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
           const actions=el('div','list-actions');
           actions.append(txt);
           if(d.mine)actions.append(link('editar/'+d.id,'create','Editar lista'));
