@@ -1701,9 +1701,12 @@
     }
     function ranking(rows,title,direction,cards=true){
       const items=rows.filter(item=>item.count>0);
+      const rowCount=items.length+1;
       const section=el('section','swap-stats');
-      const heading=el('h2','',title);
-      heading.append(el('span','stat-'+direction,direction));
+      if(cards)section.style.setProperty('--rows',rowCount);
+      const heading=el('h2');
+      heading.setAttribute('aria-label',title+' · Copias');
+      heading.append(el('span','stat-'+direction,cards?direction:'IN por rival'),el('small','','Copias'));
       section.append(heading);
       if(!items.length){section.append(el('p','hint','Sin cartas.'));return section}
       const list=el('ol');
@@ -1716,9 +1719,10 @@
         body.style.setProperty('--amount',(item.count/max*100)+'%');
         const label=el('div','stat-name');
         label.append(el('b','',item.name));
-        if(cards)label.append(el('small','',item.plans+' de '+n+' rivales'));
+        if(cards)label.append(el('small','',item.plans+'/'+n+' rivales'));
         const value=el('div','stat-value');
-        value.append(el('strong','',String(item.count)),el('small','',item.count===1?'copia':'copias'));
+        value.append(el('strong','',String(item.count)));
+        value.setAttribute('aria-label',item.count+(item.count===1?' copia':' copias'));
         const art=el('div','stat-art');
         art.append(thumbnail(cards?item.name:item.cover||signature[item.id]));
         const bar=el('div','stat-bar');
