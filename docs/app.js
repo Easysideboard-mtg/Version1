@@ -148,6 +148,7 @@
   function photoEditor(){
     const dialog=el('dialog','rival-dialog photo-dialog'),file=el('input'),msg=el('p','hint');
     const preview=avatar(username,profileInfo.id,profileInfo.avatar);
+    const maxMB=30;
     let jpeg='',busy=false;
     file.type='file';file.accept='image/jpeg,image/png,image/webp';
     file.setAttribute('aria-label','Seleccionar foto de perfil');
@@ -156,23 +157,31 @@
     save.disabled=true;remove.hidden=!profileInfo.avatar;
     file.onchange=async()=>{
       const img=file.files[0];if(!img)return;
-      save.disabled=true;file.disabled=true;
+      jpeg='';save.disabled=file.disabled=remove.disabled=true;
+      msg.textContent='Comprimiendo foto…';
       try{
-        if(img.size>12*1024*1024)throw Error('Elige una imagen de hasta 12 MB.');
+        if(img.size>maxMB*1024*1024)throw Error('Elige una imagen de hasta '+maxMB+' MB.');
         if(!['image/jpeg','image/webp','image/png'].includes(img.type))throw Error('Usa JPG, PNG o WebP.');
-        const bitmap=await createImageBitmap(img);
+        const bitmap=await createImageBitmap(img,{imageOrientation:'from-image'});
         const canvas=el('canvas'),s=Math.min(bitmap.width,bitmap.height);
         canvas.width=canvas.height=224;
-        const ctx=canvas.getContext('2d');
-        ctx.fillStyle='#141b10';ctx.fillRect(0,0,224,224);
-        ctx.drawImage(bitmap,(bitmap.width-s)/2,(bitmap.height-s)/2,s,s,0,0,224,224);
-        bitmap.close();
-        const data=canvas.toDataURL('image/jpeg',.86);
-        jpeg=data.split(',')[1];
+        try{
+          const ctx=canvas.getContext('2d');
+          ctx.imageSmoothingQuality='high';
+          ctx.fillStyle='#141b10';ctx.fillRect(0,0,224,224);
+          ctx.drawImage(bitmap,(bitmap.width-s)/2,(bitmap.height-s)/2,s,s,0,0,224,224);
+        }finally{bitmap.close()}
+        // Keep the encoded avatar within the API limit, even for noisy photos.
+        for(const quality of [.9,.82,.72,.6]){
+          const encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1];
+          if(encoded&&encoded.length<=86000){jpeg=encoded;break}
+        }
+        if(!jpeg)throw Error('No se pudo comprimir la foto. Prueba con otra imagen.');
+        const data='data:image/jpeg;base64,'+jpeg;
         preview.textContent='';preview.style.backgroundImage='url("'+data+'")';
-        save.disabled=false;msg.textContent='';
+        save.disabled=false;msg.textContent='Foto lista · '+Math.ceil(jpeg.length*3/4096)+' KB';
       }catch(err){msg.textContent=err.name==='Error'?err.message:'No se pudo leer la imagen.'}
-      finally{file.disabled=false}
+      finally{file.disabled=remove.disabled=false}
     };
     async function submit(clear){
       if(busy)return;
@@ -189,7 +198,7 @@
     const actions=el('div','actions');
     actions.append(button('Cancelar',()=>dialog.close()),remove,save);
     dialog.setAttribute('aria-label','Foto de perfil');
-    dialog.append(el('h2','','Foto de perfil'),preview,el('p','hint','Tu foto será pública. Elige un JPG, PNG o WebP de hasta 12 MB.'),file,msg,actions);
+    dialog.append(el('h2','','Foto de perfil'),preview,el('p','hint','Tu foto será pública. Elige un JPG, PNG o WebP de hasta '+maxMB+' MB. Se comprimirá antes de subirla.'),file,msg,actions);
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
