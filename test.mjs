@@ -236,7 +236,14 @@ assert.equal(by('select')[1].c[0].textContent,'Elige una carta de tu lista para 
 const templatePicker=by('details')[0];
 const importsBox=by('div').find(n=>n.className==='deck-imports');
 const importToggle=by('button').find(n=>n.className==='imports-toggle');
-assert(!importsBox.hidden&&importToggle.hidden);
+const metadataBox=by('div').find(n=>n.className==='deck-metadata');
+assert.equal(importToggle.textContent,'Más opciones');
+assert.deepEqual(metadataBox.c.map(n=>n.className),['edit-fields','cover-picker']);
+assert(!importsBox.hidden&&!metadataBox.hidden&&!importToggle.hidden);
+const [deckFields,coverField]=metadataBox.c;
+assert(!deckFields.c[0].hidden&&deckFields.c[1].hidden&&!coverField.hidden);
+importToggle.onclick();
+assert(!deckFields.c[1].hidden);
 assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
 assert.equal(by('details')[1].c[0].textContent,'Importar una lista de texto');
 templatePicker.open=true;templatePicker.ontoggle();
@@ -266,9 +273,9 @@ for(const f of formats){
 }
 formatSelect.value='Modern';formatSelect.onchange();
 templatePicker.c[1].c[0].onclick();
-assert(importsBox.hidden&&!importToggle.hidden);
+assert(importsBox.hidden&&metadataBox.hidden&&!importToggle.hidden);
 importToggle.onclick();
-assert(!importsBox.hidden);
+assert(!importsBox.hidden&&!metadataBox.hidden);
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
 assert(!by('a').some(a=>a.href===stockDecks.Modern[0].url));

@@ -1016,16 +1016,31 @@
     let stockName='';
     function listStep(){
       app.replaceChildren();
-      const heading=el('div','editor-heading'),imports=el('div','deck-imports');
+      const heading=el('div','editor-heading'),metadata=el('div','deck-metadata'),imports=el('div','deck-imports');
+      metadata.id='deck-metadata';
       imports.id='deck-imports';
-      const toggle=button('',()=>setImports(imports.hidden),'imports-toggle');
-      toggle.setAttribute('aria-controls',imports.id);
-      function setImports(expanded){
-        imports.hidden=!expanded;
-        toggle.setAttribute('aria-expanded',String(expanded));
-        toggle.title=(expanded?'Ocultar':'Mostrar')+' opciones de importación';
-        toggle.setAttribute('aria-label',toggle.title);
-        if(!expanded){templates.open=false;paste.open=false}
+      const revealed=new Set();
+      const toggle=button('Más opciones',()=>setOptions(!revealed.size),'imports-toggle');
+      toggle.setAttribute('aria-controls',metadata.id+' '+imports.id);
+      function setOptions(expanded){
+        revealed.clear();
+        if(expanded){
+          for(const field of [nameLabel,formatLabelRow,coverRow,imports]){
+            if(field.hidden)revealed.add(field);
+          }
+        }
+        updateOptions();
+      }
+      function updateOptions(completed){
+        revealed.delete(completed);
+        nameLabel.hidden=!!name.value.trim()&&!revealed.has(nameLabel);
+        formatLabelRow.hidden=!!format.value&&!revealed.has(formatLabelRow);
+        coverRow.hidden=!!g.cover&&!revealed.has(coverRow);
+        fields.hidden=nameLabel.hidden&&formatLabelRow.hidden;
+        metadata.hidden=fields.hidden&&coverRow.hidden;
+        imports.hidden=!!(g.deck.main.length||g.deck.sideboard.length)&&!revealed.has(imports);
+        toggle.hidden=!revealed.size&&![nameLabel,formatLabelRow,coverRow,imports].some(el=>el.hidden);
+        toggle.setAttribute('aria-expanded',String(!!revealed.size));
       }
       heading.append(el('h1','',original?'Editar lista':'Crear Sideboard'),toggle);
       app.append(back(),heading);
@@ -1042,21 +1057,26 @@
         g.format=format.value;g.plans={};g.customRivals=[];current=0;
         templates.hidden=!stockDecks[g.format]?.length;
         if(templates.open)fillTemplates();
+        updateOptions(formatLabelRow);
       };
-      for(const [text,input] of [['Nombre del mazo',name],['Formato',format]]){
-        const label=el('label','',text);label.append(input);fields.append(label);
-      }
+      const nameLabel=el('label','','Nombre del mazo'),formatLabelRow=el('label','','Formato');
+      nameLabel.append(name);formatLabelRow.append(format);fields.append(nameLabel,formatLabelRow);
+      name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)name.blur()};
+      name.onblur=()=>{
+        // Let the click that moved focus finish before shifting the form.
+        setTimeout(()=>{if(document.activeElement!==name)updateOptions(nameLabel)},150);
+      };
       const {tools,reset}=deckSearch(zones,change);
       const msg=el('p','feedback'),columns=el('div','plans deck-list'),cover=el('select'),art=el('img'),coverRow=el('div','cover-picker');
       msg.setAttribute('role','status');
       cover.setAttribute('aria-label','Carta de portada');
       art.alt='';coverRow.append(art,cover);
-      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1]};
+      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1];updateOptions(coverRow)};
       function paint(){
         columns.replaceChildren();cover.replaceChildren();
         const all=[...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
-        toggle.hidden=!all.length;
-        setImports(toggle.hidden);
+        revealed.clear();
+        templates.open=false;paste.open=false;
         if(!all.includes(g.cover))g.cover='';
         const placeholder=el('option','','Elige una carta de tu lista para la portada');placeholder.value='';cover.append(placeholder);
         for(const n of all)cover.append(el('option','',n));
@@ -1134,9 +1154,9 @@
       }));
       function validateList(){
         g.name=name.value.trim();
-        if(!g.name)throw Error('Escribe el nombre del mazo.');
+        if(!g.name){updateOptions();name.focus();throw Error('Escribe el nombre del mazo.')}
         checkDeck(g.deck);
-        if(!g.cover)throw Error('Selecciona una carta de portada.');
+        if(!g.cover){updateOptions();cover.focus();throw Error('Selecciona una carta de portada.')}
       }
       const actions=el('div','actions');
       const next=button(original?'Editar emparejamientos →':'Siguiente - Editar emparejamientos',()=>{
@@ -1148,7 +1168,8 @@
       if(!original)next.prepend(document.querySelector('.brand svg').cloneNode(true));
       actions.append(next);
       if(original)actions.append(saveButton(msg,validateList));
-      app.append(fields,coverRow,tools);
+      metadata.append(fields,coverRow);
+      app.append(metadata,tools);
       imports.append(templates,paste);
       app.append(imports,msg,actions,columns);
       paint();

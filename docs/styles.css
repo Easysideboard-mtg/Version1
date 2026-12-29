@@ -826,9 +826,10 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
  .peer-rival .stat-art{width:25px}
 }
 
-.editor-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.imports-toggle{width:42px;height:40px;flex:none;color:var(--acid);padding:0}
-.imports-toggle:before{content:'';display:inline-block;width:11px;height:11px;border:solid currentColor;border-width:0 3px 3px 0;transform:translateY(-3px) rotate(45deg)}
+.editor-heading{margin-bottom:16px}
+.deck-metadata .edit-fields{margin-top:0}
+.imports-toggle:not([hidden]){display:flex;align-items:center;gap:10px;min-height:40px;margin-top:4px;padding:0 10px 0 3px;color:var(--acid);font-size:14px;font-weight:700}
+.imports-toggle:before{content:'';display:inline-block;width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
 .imports-toggle[aria-expanded=true]:before{transform:translateY(3px) rotate(225deg)}
 .imports-toggle:hover{background:#c0ff1614;border-radius:4px}
 
@@ -859,3 +860,6 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
  .peer-name img{width:30px;height:30px}
  .peer-rival .stat-art{width:20px}
 }
+
+.deck-metadata [hidden]{display:none}
+.edit-fields:has(>label[hidden]){grid-template-columns:1fr}
