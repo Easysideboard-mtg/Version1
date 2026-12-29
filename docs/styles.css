@@ -889,7 +889,7 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .position-column .hint{text-align:center}
 @media(min-width:760px){
  .position-column section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- .position-column section h2,.position-column .swap:only-of-type{grid-column:1/-1}
+ .position-column section h2,.position-column .swap:last-child:nth-of-type(odd){grid-column:1/-1}
 }
 @media(max-width:600px){
  .position-select{width:100%}
