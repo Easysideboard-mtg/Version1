@@ -167,7 +167,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/MediaBox [0 0 595.28 841.89]'));
  assert.equal(by('img')[0].src,d.art||'art/45.webp');
  assert.equal(by('img').length,1+d.data.matchups.reduce((n,m)=>n+1+m.in.length+m.out.length,0));
- assert.equal(by('a').find(a=>a.className==='source').target,'_blank');
+ assert(!by('a').some(a=>a.textContent?.startsWith('Metajuego · ')));
  assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
  if(d.id==='rakdos'){
   const image={w:4,h:3,bytes:'\xff\xd8\xff\xd9'},first=d.data.matchups[0];

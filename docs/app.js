@@ -2082,9 +2082,6 @@
     }
     input.oninput=filter;
     filter();
-    const source=el('a','source',(d.format==='Pioneer'?'Metajuego · MTGDecks · ':'Metajuego · MTGGoldfish · ')+data.date.split('-').reverse().join('/'));
-    external(source).href=data.source;
-    if(data.source)app.append(source);
     if(d.mine){
       const remove=el('button','remove','Eliminar mi Sideboard');
       remove.onclick=async()=>{
