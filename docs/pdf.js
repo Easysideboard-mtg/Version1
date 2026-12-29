@@ -84,13 +84,29 @@ function guidePDF(deck,interactive=false,art=new Map()){
   const fit=(s,max,size)=>Math.min(size,max/width(s,1,1));
   const positive='.45 1 .64',negative='1 .52 .52';
   const total=cards=>cards.reduce((sum,c)=>sum+c.quantity,0);
-  function picture(key,x,y,w,h){
+  // Use the same rounded path for fills and for clipping embedded artwork.
+  function rounded(x,y,w,h,radius=7){
+   const b=842-y-h,t=b+h,right=x+w,r=Math.min(radius,w/2,h/2);
+   const k=+(r*.552285).toFixed(2);
+   return [
+    x+r,b,'m',right-r,b,'l',right-r+k,b,right,b+r-k,right,b+r,'c',
+    right,t-r,'l',right,t-r+k,right-r+k,t,right-r,t,'c',
+    x+r,t,'l',x+r-k,t,x,t-r+k,x,t-r,'c',
+    x,b+r,'l',x,b+r-k,x+r-k,b,x+r,b,'c h'
+   ].map(v=>typeof v==='number'?+v.toFixed(2):v).join(' ');
+  }
+  function box(x,y,w,h,color,radius){
+   content+=color+' rg '+rounded(x,y,w,h,radius)+' f\n';
+  }
+  function picture(key,x,y,w,h,stroke){
    const image=art.get(key);
    if(!image)return false;
    if(!images.has(image))images.set(image,images.size+1);
    const scale=Math.max(w/image.w,h/image.h),sw=image.w*scale,sh=image.h*scale;
    const matrix=[sw,0,0,sh,x+(w-sw)/2,842-y-(h+sh)/2].map(n=>n.toFixed(2)).join(' ');
-   content+='q '+[x,842-y-h,w,h].join(' ')+' re W n '+matrix+' cm /Im'+images.get(image)+' Do Q\n';
+   const frame=rounded(x,y,w,h,Math.min(5,h/4));
+   content+='q '+frame+' W n '+matrix+' cm /Im'+images.get(image)+' Do Q\n';
+   if(stroke)content+='q '+stroke+' RG 1 w '+frame+' S Q\n';
    return true;
   }
   function jump(x,y,w,h,target){
@@ -116,8 +132,8 @@ function guidePDF(deck,interactive=false,art=new Map()){
    const pitch=Math.min(71,Math.floor(700/Math.ceil(rows.length/2)));
    rows.forEach((m,j)=>{
     const x=24+(j%2)*278,y=125+Math.floor(j/2)*pitch,h=pitch-6;
-    rect(x,y,269,h,tile);
-    const left=picture(m,x,y,80,h)?90:10;
+    box(x,y,269,h,tile);
+    const left=picture(m,x+4,y+4,78,h-8)?90:10;
     let size=17;
     while(size>11&&wrap(m.name,258-left,size,1).length>2)size--;
     const lines=wrap(m.name,258-left,size,1);
@@ -138,8 +154,8 @@ function guidePDF(deck,interactive=false,art=new Map()){
   }
   ms.forEach((m,i)=>{
    page();
-   rect(24,97,547,64,tile);
-   const edge=picture(m,466,97,105,64)?451:555;
+   box(24,97,547,64,tile);
+   const edge=picture(m,466,101,101,56)?451:555;
    draw('VS',36,137,19,lime,1);
    draw(m.name,80,138,fit(m.name,edge-80,27),white,1);
    const split=isSplit(m);
@@ -150,7 +166,7 @@ function guidePDF(deck,interactive=false,art=new Map()){
     let y=172;
     if(split){
      const label=positionNames[positions[j]];
-     rect(x,y,col,32,lime);
+     box(x,y,col,32,lime);
      draw(label,x+(col-width(label,19,1))/2,y+23,19,base,1);
      y+=35;
     }
@@ -163,9 +179,9 @@ function guidePDF(deck,interactive=false,art=new Map()){
      y+=34;
      for(const card of side[k]){
       const h=pitch-3,w=Math.min(split?68:112,Math.round(h*1.6)),size=Math.min(split?16:24,h*.78);
-      rect(x,y,col,h,tile);
-      rect(x,y,4,h,color);
-      const left=x+(split?10:16)+(picture(card.name,x+4,y,w,h)?w:0);
+      const inset=Math.min(4,Math.floor(h/6));
+      box(x,y,col,h,k==='in'?'.06 .135 .11':'.16 .085 .095',Math.min(7,h/4));
+      const left=x+(split?12:16)+(picture(card.name,x+inset,y+inset,w,h-2*inset,color)?w:0);
       draw(card.quantity+'×',left,y+h/2+size*.33,size,color,1);
       const offset=left+(split?32:47),available=x+col-offset-6;
       const lines=split&&h>=38?wrap(card.name,available,size,1):[card.name];
@@ -180,7 +196,7 @@ function guidePDF(deck,interactive=false,art=new Map()){
     }
    });
    for(const [x,label,target] of [[24,'< Anterior',indexCount+(i+ms.length-1)%ms.length],[210,'Índice',Math.floor(i/perIndex)],[396,'Siguiente >',indexCount+(i+1)%ms.length]]){
-    rect(x,763,175,54,target>=indexCount?tile:lime);
+    box(x,763,175,54,target>=indexCount?tile:lime);
     draw(label,x+(175-width(label,20,1))/2,797,20,target>=indexCount?white:base,1);
     jump(x,763,175,54,target);
    }

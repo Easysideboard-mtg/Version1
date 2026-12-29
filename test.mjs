@@ -82,7 +82,16 @@ visit('crear');
 assert.equal(by('textarea').length,0);
 assert(!by('button').some(b=>b.textContent==='Mis Sideboards'));
 visit('comparar/rakdos');
-assert(by('input').some(i=>i.type==='password'));
+assert(!by('input').some(i=>i.type==='password'));
+assert(by('h1').some(h=>h.textContent==='Comparar Sideboards'));
+{
+ const source={id:'a',name:'abcdefghij',format:'Modern'};
+ const choices=comparisonChoices(source,[source,{...source,id:'b',name:'abcdefgxyz',author:'Otra',format:'Legacy'},
+  {...source,id:'c',name:'abcdefwxyz',mine:true},{...source,id:'d',name:'Copia de ABCDEFGHIJ v2'},
+  {...source,id:'e',template:true}]);
+ assert.deepEqual(choices.map(x=>[x.deck.id,x.score]),[['d',100],['b',70]]);
+ assert(!similarArchetypes('abcdefghij','abcdefgxyz'));
+}
 visit('registro');
 by('input')[0].value=' Alicia ';
 assert.deepEqual(by('input').map(i=>i.type),['text','password']);
@@ -175,6 +184,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
   const pdf=Buffer.from(guidePDF(d,true,art)).toString('latin1');
   assert.equal(pdf.match(/\/Subtype \/Image/g).length,1);
   assert(pdf.match(/\/Im1 Do/g).length>=25);
+  assert.equal(pdf.match(/c h W n/g).length,pdf.match(/\/Im1 Do/g).length);
   assert.equal(pdf.match(/\/Subtype \/Link/g).length,80);
   assert.deepEqual(guidePDF(d,false,art),guidePDF(d));
  }
@@ -596,9 +606,9 @@ await assert.rejects(api('POST',{id,follow:true},'/api/follow'));
 assert.equal((await followAuthor('b',id,true)).status,200);
 assert.deepEqual((await (await followAuthor('b',id,true)).json()).ids,[id]);
 btn('Duplicar en mi perfil').onclick();
-by('input').at(-1).value='Mi copia';
+by('input').at(-1).value='Copia de Personal';
 await by('form').at(-1).onsubmit({preventDefault(){}});
-const copy=(await api()).find(g=>g.name==='Mi copia');
+const copy=(await api()).find(g=>g.name==='Copia de Personal');
 assert(copy&&copy.id!==id);
 const followedBy=async user=>(await (await request(user,'GET',undefined,undefined,'/api/community')).json()).filter(g=>g.following).map(g=>g.id).sort();
 assert.deepEqual(await followedBy('b'),[copy.id,id].sort());

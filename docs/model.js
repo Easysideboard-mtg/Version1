@@ -150,11 +150,10 @@ function archetypeKey(name,format){
  const tokens=words.filter(w=>w!==format.toLowerCase());
  return (tokens.length?tokens:words).sort().join(' ');
 }
-function similarArchetypes(a,b){
- if(!a||!b)return false;
- if(a===b)return true;
- const limit=Math.floor(Math.max(a.length,b.length)*0.2);
- if(!limit||Math.abs(a.length-b.length)>limit)return false;
+function archetypeSimilarity(a,b){
+ if(!a||!b)return 0;
+ if(a===b)return 100;
+ const length=Math.max(a.length,b.length);
  // Levenshtein distance, one row at a time.
  const distances=Array.from({length:b.length+1},(_,i)=>i);
  for(let i=1;i<=a.length;i++){
@@ -166,7 +165,18 @@ function similarArchetypes(a,b){
    diagonal=prev;
   }
  }
- return distances[b.length]<=limit;
+ return 100*(length-distances[b.length])/length;
+}
+function similarArchetypes(a,b){
+ return archetypeSimilarity(a,b)>=80;
+}
+function comparisonChoices(source,library){
+ const key=archetypeKey(source.name,source.format);
+ return library.filter(d=>d.id!==source.id&&!d.template)
+  .map(deck=>({deck,score:archetypeSimilarity(key,archetypeKey(deck.name,deck.format))}))
+  .filter(row=>row.score>=70)
+  .sort((a,b)=>b.score-a.score||Number(b.deck.format===source.format)-Number(a.deck.format===source.format)||
+    a.deck.name.localeCompare(b.deck.name,'es'));
 }
 function communityStats(deck,opponents,library,position="play"){
  const key=archetypeKey(deck.name,deck.format);

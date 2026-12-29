@@ -1620,23 +1620,24 @@
   }
   function comparison(d,otherId){
     const path='comparar/'+d.id;
-    const other=decks.find(x=>x.mine&&x.id===otherId&&x.id!==d.id);
+    const choices=comparisonChoices(d,decks);
+    const other=choices.find(row=>row.deck.id===otherId)?.deck;
+    const author=x=>x.mine?'Tu lista':x.author||'EasySideboard';
     app.append(link(d.id,'back','← '+d.name),el('h1','','Comparar Sideboards'));
     if(!other){
-      const choices=decks.filter(x=>x.mine&&x.id!==d.id)
-        .sort((a,b)=>Number(b.format===d.format)-Number(a.format===d.format));
-      if(account){app.append(el('p','hint',account));return}
+      if(account)app.append(el('p','hint',account));
       if(!choices.length){
-        app.append(el('p','hint','Necesitas otro Sideboard en tu perfil para comparar.'),link('crear','create','Crear Sideboard +'));
+        app.append(el('p','hint','No hay otros Sideboards con al menos un 70 % de coincidencia en el nombre.'));
         return;
       }
-      app.append(el('h2','','Elige uno de tus Sideboards'));
+      app.append(el('h2','','Sideboards similares a '+d.name));
       const list=el('div','compare-choices');
-      for(const x of choices){
+      for(const {deck:x,score} of choices){
         const a=link(path+'/'+x.id,'compare-choice');
         const img=el('img');img.src=x.art;img.alt='';img.loading='lazy';
         const text=el('div');
-        text.append(el('b','',x.name),el('small','',formatLabel(x.format)+' · '+x.data.matchups.filter(m=>!m.pending).length+' emparejamientos preparados'));
+        text.append(el('b','',x.name),el('small','',author(x)+' · '+formatLabel(x.format)),
+          el('small','',Math.floor(score)+' % de coincidencia · '+x.data.matchups.filter(m=>!m.pending).length+' emparejamientos preparados'));
         a.append(img,text,el('span','','›'));list.append(a);
       }
       app.append(list);
@@ -1652,9 +1653,9 @@
     tools.append(search,filter,link(path,'list','Cambiar lista'));
     const labels=el('div','compare-head'),results=el('div','compare-results');
     labels.append(el('span','','Carta'));
-    for(const [i,x] of [d,other].entries()){
+    for(const x of [d,other]){
       const label=el('div');
-      label.append(el('small','',(i?'Tu lista':x.author||'Original')+' · '+formatLabel(x.format)),el('strong','',x.name));
+      label.append(el('small','',author(x)+' · '+formatLabel(x.format)),el('strong','',x.name));
       labels.append(label);
     }
     app.append(el('p','hint','El número resaltado indica cuántas copias usa esa lista. El + muestra cuántas lleva de más.'),tools,labels,results);
@@ -2219,7 +2220,6 @@
     if(id==='comparar'){
       const source=decks.find(x=>x.id===part);
       if(!source)app.append(link('','back','← Mazos'),el('p','',account||'Este Sideboard no está disponible.'));
-      else if(!username)register('comparar/'+part,true);
       else comparison(source,step);
       document.title='Comparar Sideboards | EasySideboard';
       window.scrollTo(0,0);app.focus({preventScroll:true});return;

@@ -531,9 +531,9 @@ button:disabled{opacity:.42;cursor:default}
 .event-arrow{height:9px;width:9px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
 
 /* Quick matchup previews */
-.match{--card-offset:34px;flex-direction:column;justify-content:flex-end;align-items:stretch;padding-top:51px;gap:7px}
+.match{--card-offset:34px;flex-direction:column;justify-content:center;align-items:stretch;padding-block:34px;gap:7px}
 .match:has(.mini-swaps)>b{margin-left:var(--card-offset)}
-.match:before{background:linear-gradient(transparent 8%,#04080499 44%,#040804f5)}
+.match:before{background:linear-gradient(#04080424,#04080499 42%,#040804e8)}
 .match:after{pointer-events:none}
 .mini-in{--tone:#77ffac}
 .mini-out{--tone:#ff8585}
@@ -577,7 +577,7 @@ button:disabled{opacity:.42;cursor:default}
 .compare-extra{display:flex;justify-content:center;align-items:center;gap:6px;align-self:stretch;color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent);font-weight:800}
 .compare-extra small{border-radius:4px;padding:2px 4px;color:#0b1009;background:var(--tone)}
 @media(max-width:680px){
- .match{--card-offset:23px;padding:40px 6px 7px;gap:5px}
+ .match{--card-offset:23px;padding:27px 6px;gap:5px}
  .mini-swaps{gap:3px}
  .mini-group{gap:3px}
  .mini-label{top:7px;width:20px;font-size:12px}
