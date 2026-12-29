@@ -211,8 +211,16 @@
     }
     paint();return change;
   }
+  function shareButton(d){
+    const share=button('Compartir',async()=>{
+      const address=location.origin+location.pathname+'#'+d.id;
+      try{await navigator.clipboard.writeText(address);share.textContent='Enlace copiado';setTimeout(()=>share.textContent='Compartir',2200)}
+      catch{prompt('Copia el enlace del Sideboard',address)}
+    });
+    return share;
+  }
   function social(){
-    const title=el('h1','','Social'),grid=el('div','social-grid'),tabs=el('div','social-tabs');
+    const title=el('h1','social-title','Social'),grid=el('div','social-grid'),tabs=el('div','social-tabs');
     const columns=[],buttons=[];
     for(const [i,name] of ['Últimos sideboards','Creadores destacados','Amigos'].entries()){
       const panel=el('div','social-panel'),heading=el('h2','',name);
@@ -228,9 +236,25 @@
     activate(0);
     app.append(title,tabs,grid);
     const [feed,top,friends]=columns;
+    grid.replaceChildren(top,feed,friends);
+    feed.classList.add('social-feed');
+    const timeline=el('div','timeline');
+    let followedOnly=false;
+    if(username){
+      const filters=el('div','feed-filters');
+      for(const [i,label] of ['Todos','Siguiendo'].entries()){
+        const tab=button(label,()=>{
+          followedOnly=!!i;
+          for(const control of filters.children)control.setAttribute('aria-pressed',String(control===tab));
+          showPosts();
+        },'feed-filter');
+        tab.setAttribute('aria-pressed',String(!i));
+        filters.append(tab);
+      }
+      feed.append(filters);
+    }
+    feed.append(timeline);
     const {recent,ranking}=socialSummary(decks);
-    if(account)feed.append(el('p','hint',account));
-    else if(!recent.length)feed.append(el('p','hint','Todavía no se han publicado sideboards.'));
     const time=new Intl.RelativeTimeFormat('es',{numeric:'auto'});
     function age(created){
       const minutes=Math.floor((Date.now()-created)/60000);
@@ -247,16 +271,33 @@
       }
       paint();
     }
-    batch(feed,recent,d=>{
-      const row=el('article','activity-row'),body=el('div'),image=link(d.id,'activity-cover');
-      const art=el('img');art.src=d.art;art.alt=d.name;art.loading='lazy';image.append(art);
+    function showPosts(){
+      timeline.replaceChildren();
+      const items=followedOnly?recent.filter(d=>d.raw.following):recent;
+      if(account||!items.length){
+        timeline.append(el('p','hint',account||(followedOnly?'Todavía no hay publicaciones de jugadores que sigas.':'Todavía no se han publicado sideboards.')));
+        return;
+      }
+      batch(timeline,items,post);
+    }
+    function post(d){
+      const row=el('article','activity-row'),head=el('div','activity-head'),cover=link(d.id,'activity-cover');
       const created=Number(d.raw.publishedAt)||Date.parse(d.raw.date)||0;
-      const phrase=el('p'),when=el('time','',age(created));
+      const when=el('time','',age(created));
       when.dateTime=new Date(created).toISOString();
       when.title=new Date(created).toLocaleString('es-ES');
-      phrase.append(authorLink(d),' creó un sideboard para ',link(d.id,'activity-deck',d.name),' en '+formatLabel(d.format)+'.');
-      body.append(phrase,when);row.append(body,image);return row;
-    });
+      head.append(authorLink(d),when);
+      const art=el('img');art.src=d.art;art.alt='';art.loading='lazy';
+      const count=d.data.matchups.length;
+      cover.append(art,el('span','activity-format',formatLabel(d.format)),el('strong','',d.name),
+        el('span','activity-count',count+(count===1?' emparejamiento':' emparejamientos')));
+      const foot=el('div','activity-foot'),share=shareButton(d);
+      share.className='activity-share';
+      foot.append(deckSummary(d.raw),share);
+      row.append(head,el('p','activity-action','Publicó un nuevo sideboard'),cover,foot);
+      return row;
+    }
+    showPosts();
     top.append(el('p','social-caption','Media de todos los votos · Desempate por número de sideboards'));
     if(!ranking.length)top.append(el('p','hint','Aún no hay creadores.'));
     batch(top,ranking,({deck,count,votes,average},i)=>{
@@ -270,12 +311,12 @@
       friends.append(el('p','hint','Inicia sesión para buscar jugadores y ver a quién sigues.'),link('login/social','create','Iniciar sesión'));return;
     }
     const search=el('input'),results=el('div'),following=el('div');
-    search.type='search';search.placeholder='Buscar por nombre de usuario';search.maxLength=32;
+    search.type='search';search.placeholder='Buscar usuario';search.maxLength=32;
     search.setAttribute('aria-label',search.placeholder);
     friends.append(search,results,el('h3','','Usuarios que sigues'),following);
     function playerRow(player){
       const row=el('div','friend-row');
-      row.append(playerLink(player),followPlayer(player,refresh));return row;
+      row.append(playerLink(player),followPlayer(player,()=>{refresh();if(followedOnly)showPosts()}));return row;
     }
     let timer,sequence=0;
     async function refresh(){
@@ -2389,11 +2430,7 @@
     input.setAttribute('aria-label','Buscar rival');
     input.value=d.query||'';
     const grid=el('div','grid');
-    const share=button('Compartir',async()=>{
-      const address=location.origin+location.pathname+'#'+d.id;
-      try{await navigator.clipboard.writeText(address);share.textContent='Enlace copiado';setTimeout(()=>share.textContent='Compartir',2200)}
-      catch{prompt('Copia el enlace del Sideboard',address)}
-    });
+    const share=shareButton(d);
     const pair=el('div','sideboard-actions');
     pair.append(share,link('comparar/'+d.id,'list compare-action','Comparar'),
       button('Duplicar en mi perfil',()=>duplicateSideboard(d)));
@@ -2560,7 +2597,7 @@
     app.replaceChildren();
     let [id,part,step,rivalId]=location.hash.slice(1).split('/');
     for(const tab of ['sideboards','social','metagame']){
-      document.getElementById(tab).setAttribute('aria-current',tab===(['metagame','social'].includes(id)?id:'sideboards')?'page':'false');
+      document.getElementById('nav-'+tab).setAttribute('aria-current',tab===(['metagame','social'].includes(id)?id:'sideboards')?'page':'false');
     }
     if(id==='metagame'){
       metagame(part,step);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
