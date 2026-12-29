@@ -1018,7 +1018,7 @@
     await loadGuides();
     if(!location.hash||/^#(u-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar)/.test(location.hash))route(true);
   }
-  function metagame(part,step){
+  function metagame(part,step,encodedName){
     const view=['tournaments','winrates'].includes(step)?step:'meta';
     const routeFor=(format,page)=>'metagame/'+format.toLowerCase()+(page==='meta'?'':'/'+page);
     const fmt=formats.find(f=>f.toLowerCase()===part)||(formats.includes(selected)?selected:'Modern');
@@ -1031,11 +1031,56 @@
       Standard:{'4 Color Control':'sta-d01','Jund Biotech':'sta-d04','Dimir Uldaros':'sta-d05','Selesnya Gearhulk':'sta-d09'},
       Pauper:{'UB Faeries':'pau-d01','Mono Blue Terror':'pau-d03','Boros Metalcraft':'pau-d05','Monster Tron':'pau-d07','Red Storm':'pau-d10'}
     };
+    function referenceFor(name){
+      return decks.find(d=>d.format===fmt&&d.id===aliases[fmt]?.[name]);
+    }
+    const destinations=new Map();
     function sideboardFor(name){
-      const id=aliases[fmt]?.[name],key=normalize(name);
-      const matches=decks.filter(d=>d.format===fmt&&(d.id===id||normalize(d.name)===key));
-      return matches.find(d=>!d.personal&&!d.template)||
-        matches.find(d=>d.personal&&d.data.matchups.some(m=>!m.pending))||matches[0];
+      if(!destinations.has(name))destinations.set(name,destination(name));
+      return destinations.get(name);
+    }
+    function destination(name){
+      if(metagameChoices(name,fmt,decks).length||referenceFor(name)){
+        return {id:routeFor(fmt,'sideboards')+'/'+encodeURIComponent(name),name};
+      }
+      return decks.find(d=>d.template&&d.format===fmt&&normalize(d.name)===normalize(name));
+    }
+    if(step==='sideboards'){
+      let name='';
+      try{name=decodeURIComponent(encodedName||'').trim().slice(0,120)}catch{}
+      app.append(link(routeFor(fmt,'meta'),'back','← Metagame · '+formatLabel(fmt)),
+        el('h1','',name||'Sideboards'));
+      const results=el('div','compare-choices meta-sideboards');
+      app.append(results);
+      function showMatches(){
+        results.replaceChildren();
+        if(loadingCommunity){results.append(el('p','hint','Cargando sideboards…'));return}
+        const choices=metagameChoices(name,fmt,decks);
+        if(account)results.append(el('p','hint',account));
+        if(!choices.length&&!account)results.append(el('p','hint','No hay sideboards de este formato con un 70 % de coincidencia en el nombre.'));
+        let group;
+        for(const {deck,score,created,related} of choices){
+          if(group!==related){
+            group=related;
+            results.append(el('h2','',related?'Más sideboards de '+related[0].toUpperCase()+related.slice(1):'Últimos sideboards'));
+          }
+          const a=link(deck.id,'compare-choice'),img=el('img'),info=el('div');
+          img.src=deck.art;img.alt='';img.loading='lazy';
+          const author=el('small','',deck.author||'EasySideboard');
+          if(deck.personal)identify(author,deck.author,deck.raw.authorId,deck.raw.avatar);
+          const date=created?new Date(created).toLocaleDateString('es-ES',{dateStyle:'medium'}):'';
+          info.append(el('b','',deck.name),author,el('small','',[date,related?'Mismos colores':Math.floor(score)+' % de coincidencia'].filter(Boolean).join(' · ')));
+          a.append(img,info,el('span','','›'));results.append(a);
+        }
+        // Keep the curated guide reachable without counting an alias as a name match.
+        const ref=referenceFor(name);
+        if(ref&&!choices.some(c=>c.deck===ref)){
+          results.append(link(ref.id,'source','Guía de referencia de EasySideboard · '+ref.name+' →'));
+        }
+      }
+      refreshMetagame=showMatches;
+      showMatches();
+      return;
     }
     const snapshot=metaSnapshot[fmt];
     const menu=el('div','filters meta-menu');
@@ -1216,6 +1261,7 @@
       }
       table.append(head,list);app.append(note,table,source);
       function draw(data){
+        destinations.clear();
         current=data;refreshMetagame=()=>draw(current);
         const month=value=>new Date(value+'-01T00:00:00Z').toLocaleDateString('es-ES',{month:'long',year:'numeric',timeZone:'UTC'});
         note.textContent=data.total+' listas · '+month(data.start)+' – '+month(data.end)+'. La presencia se calcula sobre las listas publicadas. TC Decks asigna puntos según las rondas y la posición en el Top 8.';
@@ -1230,7 +1276,7 @@
           const img=el('img'),label=el('div');
           img.alt='';img.loading='lazy';img.src='meta/tc-'+m.art+'.webp';
           img.onerror=()=>{img.onerror=null;img.src='duelist.webp'};
-          label.append(el('b','',m.name),el('small','',deck?'Ver Sideboard':'TC Decks'));
+          label.append(el('b','',m.name),el('small','',deck?'Ver Sideboards':'TC Decks'));
           entry.append(img,label);
           row.append(entry,el('b','',m.meta.toFixed(2).replace('.',',')+'%'),el('span','',m.count),el('span','',m.points??'—'));
           list.append(row);
@@ -1330,7 +1376,7 @@
           const img=artwork(x);
           img.loading='eager';
           pop.append(img,el('b','',x.name),el('span','',result));
-          if(deck)pop.append(link(deck.id,'',deck.template?'Ver plantilla →':'Ver Sideboard →'));
+          if(deck)pop.append(link(deck.id,'',deck.template?'Ver plantilla →':'Ver Sideboards →'));
           box.append(pop);
           const r=trigger.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
           const left=Math.max(8,Math.min(innerWidth-w-8,r.left+(r.width-w)/2));
@@ -1351,6 +1397,7 @@
     }
     function render(data){
       hideOpponent?.();
+      destinations.clear();
       refreshMetagame=()=>render(data);
       source.textContent='MTGDecks · 60 días · Consulta del '+consultation(data)+' ↗';
       entries=[];
@@ -1361,8 +1408,7 @@
         if(!deck)entry.href=m.source;
         else entry.title=deck.name;
         const label=el('div');
-        const metaLink=el('small','',deck?(deck.template?'Ver plantilla':deck.personal?'Sideboard de '+deck.author:'Ver Sideboard'):'Ver mazo ↗');
-        if(deck?.personal)identify(metaLink,deck.author,deck.raw.authorId,deck.raw.avatar);
+        const metaLink=el('small','',deck?(deck.template?'Ver plantilla':'Ver Sideboards'):'Ver mazo ↗');
         label.append(el('b','',m.name),metaLink);
         entry.append(artwork(m),label);
         const stats=el('div','meta-stats');
@@ -2685,7 +2731,7 @@
       document.getElementById('nav-'+tab).setAttribute('aria-current',tab===(['metagame','social'].includes(id)?id:'sideboards')?'page':'false');
     }
     if(id==='metagame'){
-      metagame(part,step);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
+      metagame(part,step,rivalId);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(loadingCommunity&&/^(u-|social|crear|editar|mis-guias|login|perfil|registro|comparar)/.test(id)){app.append(el('p','','Cargando…'));return}
     if(id==='social'){

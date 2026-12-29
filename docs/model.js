@@ -170,6 +170,31 @@ function archetypeSimilarity(a,b){
 function similarArchetypes(a,b){
  return archetypeSimilarity(a,b)>=80;
 }
+// Only match complete color names or color codes, never generic words such as "Control".
+const metaColors={azorius:'wu',dimir:'ub',rakdos:'br',gruul:'rg',selesnya:'gw',orzhov:'wb',izzet:'ur',golgari:'bg',boros:'rw',simic:'gu',
+ esper:'wub',grixis:'ubr',jund:'brg',naya:'rgw',bant:'gwu',abzan:'wbg',jeskai:'urw',sultai:'bgu',mardu:'rwb',temur:'gur'};
+function metaColor(key){
+ for(const word of key.split(' ')){
+  if(Object.hasOwn(metaColors,word))return word;
+  if(/^[wubrg]{2,3}$/.test(word)){
+   const code=[...word].sort().join('');
+   const match=Object.keys(metaColors).find(k=>[...metaColors[k]].sort().join('')===code);
+   if(match)return match;
+  }
+ }
+ return '';
+}
+function metagameChoices(name,format,library){
+ const key=archetypeKey(name,format),color=metaColor(key);
+ const rows=[];
+ for(const deck of library){
+  if(deck.format!==format||deck.template)continue;
+  const other=archetypeKey(deck.name,format),score=archetypeSimilarity(key,other);
+  if(score<70&&(!color||metaColor(other)!==color))continue;
+  rows.push({deck,score,related:score<70?color:'',created:deck.personal?Number(deck.raw.publishedAt)||0:0});
+ }
+ return rows.sort((a,b)=>Number(!!a.related)-Number(!!b.related)||b.created-a.created||b.score-a.score||a.deck.name.localeCompare(b.deck.name,'es'));
+}
 function comparisonChoices(source,library){
  const key=archetypeKey(source.name,source.format);
  return library.filter(d=>d.id!==source.id&&!d.template)

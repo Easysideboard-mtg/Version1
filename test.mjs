@@ -720,11 +720,11 @@ for(const fmt of trackedFormats){
  assert.equal(by('a').filter(a=>a.className==='meta-entry').length,20);
  const rows=metaSnapshot[fmt].matchups;
  const destinations=new Map(by('li').map((li,i)=>[rows[i].name,li.c[0].href]));
- for(const d of [...library,...pioneerLists,...(fmt==='Modern'?[{id:'rakdos',format:fmt}]:[])].filter(d=>d.format===fmt)){
-  assert([...destinations.values()].includes('#'+d.id),d.name||d.id);
+ for(const [name,href] of destinations){
+  if(href.startsWith('#metagame/'))assert.equal(href,'#metagame/'+fmt.toLowerCase()+'/sideboards/'+encodeURIComponent(name));
  }
- if(fmt==='Modern')assert.equal(destinations.get('Dimir Frog'),'#mod-d03');
- if(fmt==='Standard')assert.equal(destinations.get('Dimir Midrange'),'#sta-d06');
+ if(fmt==='Modern')assert.equal(destinations.get('Dimir Frog'),'#metagame/modern/sideboards/Dimir%20Frog');
+ if(fmt==='Standard')assert.equal(destinations.get('Dimir Midrange'),'#metagame/standard/sideboards/Dimir%20Midrange');
 
  for(const [i,row] of by('li').entries()){
   const m=rows[i],conversion=row.c[1].c[3];
@@ -965,3 +965,23 @@ assert.equal(db.prepare('SELECT count(*) n FROM guides WHERE id=?').get(remainin
 assert.equal(db.prepare('SELECT count(*) n FROM ratings WHERE guide=?').get(remaining).n,0);
 assert.equal(db.prepare('SELECT count(*) n FROM accounts WHERE handle=?').get('regularaccount').n,0);
 console.log('Admin directory, deletion and access checks OK');
+
+{
+ const sample=(name,publishedAt,format='Modern')=>({name,format,personal:true,raw:{publishedAt}});
+ const rows=metagameChoices('abcdefghij','Modern',[sample('abcdefgXYZ',20),sample('abcdefghij',10),
+  sample('abcdefXXXX',40),sample('abcdefghij',100,'Legacy'),{...sample('abcdefghij',90),template:true}]);
+ assert.deepEqual(rows.map(x=>[x.score,x.created]),[[70,20],[100,10]]);
+ visit('metagame/standard/sideboards/Dimir%20Midrange');
+ assert(by('a').some(a=>a.className==='compare-choice'&&a.href==='#sta-d06'));
+ assert(!by('a').some(a=>a.href==='#mod-d03'));
+}
+{
+ const rows=metagameChoices('Dimir Frog','Modern',[
+  {name:'Dimir Midrange',format:'Modern'}, {name:'Dimir Frog',format:'Modern'},
+  {name:'Dimir Control',format:'Legacy'}, {name:'UB Control',format:'Modern'},
+  {name:'Esper Control',format:'Modern'}, {name:'Dimirx Aggro',format:'Modern'}]);
+ assert.deepEqual(rows.map(x=>x.related),['','dimir','dimir']);
+ visit('metagame/modern/sideboards/Dimir%20Frog');
+ assert(by('a').some(a=>a.className==='compare-choice'&&a.href==='#mod-d03'));
+ assert(by('h2').some(n=>n.textContent==='Más sideboards de Dimir'));
+}
