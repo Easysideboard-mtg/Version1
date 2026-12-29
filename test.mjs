@@ -15,6 +15,7 @@ db.exec(read('drizzle/0006_catalog_views.sql','utf8'));
 db.exec(read('drizzle/0007_site_banner.sql','utf8'));
 db.exec(read('drizzle/0008_site_visits.sql','utf8'));
 db.exec(read('drizzle/0009_avatars.sql','utf8'));
+db.exec(read('drizzle/0010_feedback.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -127,11 +128,12 @@ assert.equal((await (await profile('b')).json()).name,null);
 assert.equal((await profile('b','Bruno')).status,200);
 visit('mis-guias');
 assert.deepEqual(formats,['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard']);
-assert.deepEqual(by('button').map(b=>b.textContent),[...formats.map(formatLabel),'Mis Sideboards']);
+assert.deepEqual(by('button').filter(b=>b.className!=='feedback-open').map(b=>b.textContent),[...formats.map(formatLabel),'Mis Sideboards']);
 assert(by('a').some(a=>a.textContent==='Crear sideboard +'&&a.href==='#crear'));
 assert(by('div').some(n=>n.className==='poster'));
 assert.equal(by('a').filter(a=>a.className==='hero').length,0);
 visit('');
+assert(by('button').some(b=>b.textContent==='Feedback y errores'));
 const signedPoster=by('div').find(n=>n.className==='poster');
 assert.deepEqual(signedPoster.c.map(n=>n.tag),['h1','a','p']);
 assert.equal(signedPoster.c[1].textContent,'Crear Sideboard');
@@ -598,7 +600,7 @@ assert(by('span').filter(n=>n.className==='preview-stars').every(n=>n.c.length==
 const shown=()=>resultBox.c.find(n=>n.className==='library').c.map(a=>a.href||a.c[0].href);
 assert.equal(shown()[0],'#'+id);
 assert(shown().includes('#rakdos'));
-assert.deepEqual(by('button').map(b=>b.textContent),[...formats.map(formatLabel),'Mis Sideboards','Mejor valorados','Más visitados','Usuarios seguidos']);
+assert.deepEqual(by('button').filter(b=>b.className!=='feedback-open').map(b=>b.textContent),[...formats.map(formatLabel),'Mis Sideboards','Mejor valorados','Más visitados','Usuarios seguidos']);
 btn('Mis Sideboards').onclick();
 assert.equal(location.hash,'#mis-guias');
 assert.deepEqual(shown(),['#'+id]);
@@ -883,6 +885,23 @@ assert.equal(stats.guides,db.prepare('SELECT count(*) AS n FROM guides').get().n
 const normal=await (await adminRequest('register',{name:'RegularAccount',password:crypto.randomUUID(),admin:true})).json();
 assert(!(await (await adminRequest('profile',undefined,normal.session)).json()).admin);
 console.log('Administrator activation and role isolation OK');
+assert.equal((await adminRequest('admin/feedback')).status,403);
+assert.equal((await adminRequest('admin/feedback',undefined,normal.session)).status,403);
+assert.equal((await adminRequest('feedback',{message:'Sin cuenta',name:'Admin'})).status,401);
+assert.equal((await adminRequest('feedback',{message:'   '},normal.session)).status,400);
+assert.equal((await adminRequest('feedback',{message:'x'.repeat(2001)},normal.session)).status,400);
+assert.equal((await adminRequest('feedback',{message:'  Consulta  ',name:'Admin'},activated.session)).status,201);
+assert.equal((await adminRequest('feedback',{message:'<b>error</b>',name:'Admin'},normal.session)).status,201);
+const inbox=async(path='')=>(await adminRequest('admin/feedback'+path,undefined,activated.session)).json();
+assert.deepEqual((await inbox()).rows.map(r=>[r.name,r.message]),[['RegularAccount','<b>error</b>'],['Admin','Consulta']]);
+for(const token of [activated.session,normal.session]){
+ for(let i=0;i<4;i++)assert.equal((await adminRequest('feedback',{message:'test'},token)).status,201);
+ assert.equal((await adminRequest('feedback',{message:'limit'},token)).status,429);
+}
+db.prepare('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)').run(admEnv.ADMIN_OWNER,'test',Date.now());
+const firstPage=await inbox();
+assert.equal(firstPage.rows.length,10);
+assert.equal((await inbox('?before='+firstPage.next)).rows[0].message,'Consulta');
 const visits=async()=> (await adminRequest('admin/visits',undefined,activated.session)).json();
 assert.equal((await adminRequest('admin/visits')).status,403);
 assert.equal((await adminRequest('admin/visits',undefined,normal.session)).status,403);

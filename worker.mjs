@@ -86,6 +86,27 @@ async function handle(req,db,url,pages,env){
  const owner=session?.owner||native;
  const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
  const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
+ if(path==='feedback'&&method==='POST'){
+  if(!profile)return fail('Para enviar un mensaje tienes que registrarte o iniciar sesión.',401);
+  const message=typeof body.message==='string'?body.message.trim():'';
+  if(!message||message.length>2000)return fail('Escribe un mensaje de hasta 2000 caracteres.');
+  const sender='user:'+owner;
+  const bucket=await digest('feedback|'+sender+'|'+Math.floor(now/600000));
+  const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
+  if(rate.hits>5)return fail('Has enviado varios mensajes. Vuelve a intentarlo en diez minutos.',429);
+  await db.batch([st('DELETE FROM throttles WHERE expires<?',now),
+   st('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)',owner,message,now)]);
+  return json({ok:true},201);
+ }
+ if(path==='admin/feedback'&&method==='GET'){
+  if(!isAdmin)return fail('Solo para administradores.',403);
+  const before=Number(url.searchParams.get('before')??Number.MAX_SAFE_INTEGER);
+  if(!Number.isSafeInteger(before)||before<1)return fail('Página no válida.');
+  const {results}=await st(`SELECT f.id AS entry,f.created,f.message,p.name,p.public_id AS id,a.version AS avatar
+    FROM feedback f LEFT JOIN profiles p ON p.owner=f.owner LEFT JOIN avatars a ON a.owner=f.owner
+    WHERE f.id<? ORDER BY f.id DESC LIMIT 11`,before).all();
+  return json({rows:results.slice(0,10),next:results.length>10?results[9].entry:null});
+ }
  if(path==='avatar'){
   if(!profile)return fail('Inicia sesión.',401);
   if(method==='DELETE'){
@@ -195,6 +216,7 @@ async function handle(req,db,url,pages,env){
    st('DELETE FROM guides WHERE owner=?',user),
    st('DELETE FROM accounts WHERE owner=?',user),
    st('UPDATE site_visits SET owner=NULL WHERE owner=?',user),
+   st('UPDATE feedback SET owner=NULL WHERE owner=?',user),
    st('DELETE FROM profiles WHERE owner=?',user)
   ]);
   return json({ok:true});

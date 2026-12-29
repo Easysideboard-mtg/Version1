@@ -13,6 +13,7 @@ db.exec(readFileSync('drizzle/0006_catalog_views.sql','utf8'));
 db.exec(readFileSync('drizzle/0007_site_banner.sql','utf8'));
 db.exec(readFileSync('drizzle/0008_site_visits.sql','utf8'));
 db.exec(readFileSync('drizzle/0009_avatars.sql','utf8'));
+db.exec(readFileSync('drizzle/0010_feedback.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}

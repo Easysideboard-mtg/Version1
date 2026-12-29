@@ -485,6 +485,85 @@
   for(const event of ['pointerdown','keydown','scroll']){
     window.addEventListener?.(event,visitActivity,{passive:true});
   }
+  let pendingFeedback='';
+  function feedbackDialog(){
+    const dialog=el('dialog','rival-dialog feedback-dialog'),form=el('form');
+    const title=el('h2','','Feedback y errores'),label=el('label','','Tu mensaje'),input=el('textarea');
+    const status=el('p','hint'),actions=el('div','actions');
+    const cancel=button('Cancelar',()=>dialog.close()),send=el('button','create','Enviar');
+    dialog.setAttribute('aria-label',title.textContent);
+    input.placeholder='¿Qué mejorarías? Si encontraste un error, cuéntanos qué pasó y en qué pantalla.';
+    input.required=!!username;input.maxLength=2000;input.rows=5;input.value=pendingFeedback;pendingFeedback='';
+    label.append(input);
+    status.setAttribute('role','status');
+    send.type='submit';send.disabled=!!username&&!input.value.trim();
+    input.oninput=()=>{if(username){send.disabled=!input.value.trim();status.textContent=''}};
+    actions.append(cancel,send);
+    const privacy=el('p','hint','Solo el administrador verá tu mensaje y tu alias.');
+    form.append(title,privacy,label,status,actions);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(!username){
+        const signup=link('registro/feedback','create','Regístrate'),login=link('login/feedback','list','Iniciar sesión');
+        signup.onclick=login.onclick=()=>{pendingFeedback=input.value};
+        const links=el('span','feedback-auth');
+        links.append(signup,login);
+        status.replaceChildren('Para enviar un mensaje tienes que registrarte o iniciar sesión.',links);
+        return;
+      }
+      if(send.disabled||!input.value.trim())return;
+      send.disabled=cancel.disabled=input.disabled=true;
+      status.textContent='Enviando…';
+      try{
+        await api('POST',{message:input.value.trim()},'/api/feedback');
+        status.textContent='¡Gracias! Tu mensaje se ha enviado al administrador.';
+        label.remove();privacy.remove();send.remove();
+        cancel.textContent='Cerrar';cancel.disabled=false;cancel.focus();
+      }catch(err){
+        status.textContent=err.message;
+        send.disabled=cancel.disabled=input.disabled=false;
+      }
+    };
+    dialog.onclose=()=>dialog.remove();
+    dialog.append(form);document.body.append(dialog);dialog.showModal();input.focus();
+  }
+  function announcements(){
+    const box=el('aside','announcements'),head=el('div'),news=el('p');
+    box.setAttribute('aria-label','Novedades');
+    head.append(el('strong','','EasySideboard está en fase beta'),button('Feedback y errores',feedbackDialog,'feedback-open'));
+    news.append('Ya puedes entrar en ',link('social','','Social'),' para ver los últimos sides de la comunidad, buscar usuarios y seguirlos.');
+    box.append(head,news);
+    return box;
+  }
+  function feedbackInbox(){
+    const panel=el('section','visit-chart feedback-inbox'),header=el('div','visit-heading'),controls=el('div','visit-controls');
+    const list=el('div','feedback-list'),status=el('p','hint');
+    const update=button('Actualizar',()=>load(null),'visit-refresh'),more=button('Ver más',()=>load(cursor),'social-more');
+    let cursor=null;
+    status.setAttribute('role','status');more.hidden=true;
+    controls.append(update);header.append(el('h2','','Feedback y errores'),controls);
+    panel.append(header,list,status,more);
+    async function load(before){
+      update.disabled=more.disabled=true;
+      status.textContent='Cargando mensajes…';
+      try{
+        const {rows,next}=await api('GET',null,'/api/admin/feedback'+(before?'?before='+before:''));
+        if(!before)list.replaceChildren();
+        for(const row of rows){
+          const item=el('article'),head=el('div'),date=new Date(row.created);
+          const time=el('time','',date.toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'}));
+          time.dateTime=date.toISOString();
+          head.append(row.name?playerLink(row):el('strong','','Cuenta no disponible'),time);
+          item.append(head,el('p','',row.message));list.append(item);
+        }
+        cursor=next;more.hidden=!next;
+        status.textContent=list.childElementCount?'':'Todavía no hay mensajes.';
+      }catch(err){status.textContent=err.message}
+      finally{update.disabled=more.disabled=false}
+    }
+    load(null);
+    return panel;
+  }
   function visitChart(){
     const panel=el('section','visit-chart'),header=el('div','visit-heading'),controls=el('div','visit-controls');
     const body=el('div','visit-body'),update=button('Actualizar',load,'visit-refresh');
@@ -670,7 +749,7 @@
         stat.append(el('dt','',label),el('dd','',String(count)));summary.append(stat);
       }
       app.append(el('h2','','Administración'),summary);
-      app.append(visitChart(),bannerEditor());
+      app.append(visitChart(),feedbackInbox(),bannerEditor());
       adminDirectory();
     }
     if(account)app.append(el('p','hint',account));
@@ -772,7 +851,7 @@
     if(editing){
       app.append(logoutButton(msg));
     }else{
-      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/seguidos/'+next.split('/')[1]:next==='social'||next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
+      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/seguidos/'+next.split('/')[1]:next==='feedback'||next==='social'||next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
       native.href='/signin-with-chatgpt?returnTo=/';native.target='_top';
       app.append(alt);
@@ -840,8 +919,7 @@
     const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
     if(username)row.append(heading,action);else row.append(action,heading);
     row.append(el('p','','Descárgala directamente en PDF interactivo para tu móvil o para imprimir.'));
-    app.append(row);
-    app.append(filters);
+    app.append(row,announcements(),filters);
     if(account)app.append(el('small','hint',account));
     app.append(results);
     showDecks();
@@ -2626,7 +2704,7 @@
       window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(id==='registro'||id==='perfil'||id==='login'||(['crear','editar','mis-guias'].includes(id)&&!username)){
-      register(part==='social'?'social':step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
+      register(part==='feedback'?'feedback':part==='social'?'social':step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
       document.title='Cuenta | EasySideboard';window.scrollTo(0,0);return;
     }
     if(id==='mis-guias')selected=mine;
@@ -2645,7 +2723,7 @@
     if(!d && decks[0].data.matchups.some(m=>m.id===id)){
       part=id; d=decks[0];
     }
-    if(!d) home();
+    if(!d){home();if(id==='feedback')feedbackDialog()}
     else {
       selected=d.mine&&selected===mine?mine:d.format;data=d.data;
       const m=data.matchups.find(x=>x.id===part);
