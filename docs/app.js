@@ -499,7 +499,7 @@
     send.type='submit';send.disabled=!!username&&!input.value.trim();
     input.oninput=()=>{if(username){send.disabled=!input.value.trim();status.textContent=''}};
     actions.append(cancel,send);
-    const privacy=el('p','hint','Solo el administrador verá tu mensaje y tu alias.');
+    const privacy=el('p','hint','Solo el administrador verá tu mensaje.');
     form.append(title,privacy,label,status,actions);
     form.onsubmit=async e=>{
       e.preventDefault();
