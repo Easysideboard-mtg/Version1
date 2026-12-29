@@ -204,3 +204,26 @@ function peerCards(current,peers,zone){
  return [...cards.values()].map(c=>({...c,average:c.sum/peers.length}))
   .sort((a,b)=>b.count-a.count||b.sum-a.sum||a.name.localeCompare(b.name,'es'));
 }
+
+function deckTokens(deck){
+ const found=new Map();
+ for(const [zone,cards] of [['Mainboard',deck.main],['Sideboard',deck.sideboard]]){
+  for(const {name} of cards){
+   const key=details(name)[0].split(' // ')[0].toLowerCase();
+   if(!Object.hasOwn(tokenLookup,key))continue;
+   for(const index of tokenLookup[key]){
+    if(!found.has(index)){
+     const [title,stats,id,path]=tokenCatalog[index];
+     found.set(index,{title,stats,id,path,sources:[]});
+    }
+    found.get(index).sources.push({name,zone});
+   }
+  }
+ }
+ return [...found.values()].sort((a,b)=>a.title.localeCompare(b.title)||a.stats.localeCompare(b.stats));
+}
+function decklistURL(d){
+ const lines=cards=>cards.map(c=>c.quantity+' '+c.name).join('\n');
+ const {main,sideboard}=d.data.deck;
+ return 'https://decklist.org/?'+new URLSearchParams({deckname:d.name,deckmain:lines(main),deckside:lines(sideboard)});
+}

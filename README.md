@@ -33,3 +33,9 @@ El metagame utiliza la última copia fechada disponible si MTGDecks no responde.
 La tarea de EasySideboard ejecuta `bash publish-meta.sh` cada dos días desde la raíz de la rama main (Node 22+, curl y Git con acceso de escritura). MTGDecks rechazó las peticiones de GitHub Actions en pruebas. La tarea se ejecuta en el entorno de Codex y solo escribe los siete JSON públicos de la rama metagame-data. Cada sección mantiene su última consulta válida si falla una descarga. Para actualizar también los datos de reserva incluidos en la aplicación, usar `node refresh.mjs --seed` y revisar los cambios antes de publicar.
 
 La web comprueba el JSON al abrir cada pestaña y cada 30 minutos mientras está visible. Muestra la hora de consulta en UTC. El ranking y la matriz usan los últimos 60 días. Los torneos son los últimos que publica la fuente. Modern 2015 usa el gráfico Metagame Overview y las puntuaciones de TC Decks del mes actual y el anterior, así como sus últimos 20 torneos. No se calculan winrates sin resultados de partidas. Para actualizar solo este formato, usar `bash publish-meta.sh --tc-only`.
+
+### Fichas y exportación
+
+El índice de fichas se genera desde Oracle Cards de Scryfall. Para regenerarlo, descargar el archivo JSONL comprimido que indica `jsonl_download_uri` en https://api.scryfall.com/bulk-data/oracle-cards y ejecutar `python3 build-tokens.py /ruta/oracle.jsonl.gz`. El script consulta las impresiones relacionadas que faltan mediante la API de colecciones. El desplegable muestra tipos de ficha, sin estimar cantidades de juego.
+
+La exportación a Decklist.org usa su enlace directo con los parámetros deckname, deckmain y deckside. Solo se abre al pulsar la opción de exportación.

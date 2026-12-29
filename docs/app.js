@@ -565,7 +565,8 @@
           const open=link(d.id,'open-guide');
           open.setAttribute('aria-label',d.name);a.append(open);
         }
-        a.style.backgroundImage='url("'+d.art+'")';
+        const illustration=el('span','preview-art');
+        illustration.style.backgroundImage='url("'+d.art+'")';
         const box=el('div');
         if(d.personal)box.append(el('span','badge',formatLabel(d.format)));
         box.append(el('h2','',d.name));
@@ -579,7 +580,7 @@
           box.append(el('p','',d.template?'Plantilla':d.data.matchups.length+' emparejamientos'));
           box.append(deckSummary(stats));
         }
-        a.append(box);grid.append(a);
+        a.append(box,illustration);grid.append(a);
       }
       if(!list.some(d=>!d.personal))return;
       if(selected==='Pioneer')results.append(el('small','hint','Listas de MTGDecks. Duplica una plantilla en tu perfil para definir los cambios de cada cruce.'));
@@ -1067,12 +1068,14 @@
         setTimeout(()=>{if(document.activeElement!==name)updateOptions(nameLabel)},150);
       };
       const {tools,reset}=deckSearch(zones,change);
+      const tokens=tokenPicker();
       const msg=el('p','feedback'),columns=el('div','plans deck-list'),cover=el('select'),art=el('img'),coverRow=el('div','cover-picker');
       msg.setAttribute('role','status');
       cover.setAttribute('aria-label','Carta de portada');
       art.alt='';coverRow.append(art,cover);
       cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1];updateOptions(coverRow)};
       function paint(){
+        tokens.update(g.deck);
         columns.replaceChildren();cover.replaceChildren();
         const all=[...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
         revealed.clear();
@@ -1174,7 +1177,7 @@
       metadata.append(fields,coverRow);
       app.append(metadata,tools);
       imports.append(templates,paste);
-      app.append(imports,msg,actions,columns);
+      app.append(imports,msg,actions,columns,tokens.box);
       paint();
     }
     function planStep(){
@@ -1490,10 +1493,14 @@
   "VEN",
   "Olivier Bernard"
 ];
+  function artworkURL(name){
+    if(!name)return '';
+    const i=cardNames.indexOf(name), j=references.findIndex(d=>d.cover===name);
+    return i>=0?'art/'+i+'.webp':j>=0?'art/'+(46+j)+'.webp':details(name)[1];
+  }
   function thumbnail(name, label=false){
     const img=el('img','thumb');
-    const i=cardNames.indexOf(name), j=references.findIndex(d=>d.cover===name);
-    img.src=i>=0?'art/'+i+'.webp':j>=0?'art/'+(46+j)+'.webp':details(name)[1];
+    img.src=artworkURL(name);
     img.loading='lazy';
     img.alt=label?name:'';
     img.title=name+' · '+(artists[cardNames.indexOf(name)]||catalog[name]?.[2]||'');
@@ -1713,20 +1720,61 @@
     }).catch(()=>{if(!changed)summary.textContent='Valoración no disponible'});
     return box;
   }
-  function choosePDF(d){
+  function tokenPicker(){
+    const box=el('details','stock-picker token-picker'),summary=el('summary'),grid=el('div','token-grid');
+    box.append(summary,grid);
+    function update(deck){
+      const tokens=deckTokens(deck);
+      box.hidden=!deck.main.length&&!deck.sideboard.length;
+      summary.textContent='Tokens necesarios ('+tokens.length+')';
+      function render(){
+        grid.replaceChildren();
+        if(!tokens.length)grid.append(el('p','hint','Scryfall no indica fichas para esta lista.'));
+        for(const {title,stats,id,path,sources} of tokens){
+          const token=external(el('a','token-item')),img=el('img');
+          token.href='https://scryfall.com/card/'+path;
+          img.alt='';img.loading='lazy';img.decoding='async';
+          img.src='https://cards.scryfall.io/normal/front/'+id[0]+'/'+id[1]+'/'+id+'.jpg';
+          img.onerror=()=>img.remove();
+          token.append(img,el('b','',[title,stats].filter(Boolean).join(' · ')));
+          for(const zone of ['Mainboard','Sideboard']){
+            const names=sources.filter(s=>s.zone===zone).map(s=>s.name);
+            if(names.length)token.append(el('small','',zone+' · '+names.join(', ')));
+          }
+          grid.append(token);
+        }
+      }
+      box.ontoggle=()=>{if(box.open)render()};
+      if(box.open)render();
+    }
+    return {box,update};
+  }
+  function chooseDownload(d){
     const dialog=el('dialog','pdf-picker');
     const title=el('h2','','¿Cómo quieres descargarlo?');
     title.id='pdf-picker-title';
     dialog.setAttribute('aria-labelledby',title.id);
     dialog.append(title);
-    for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
-      const option=button(label,()=>{
-        downloadGuide(d,interactive);
+    if(!d.template&&d.data.matchups.length)for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
+      const option=button(label,async()=>{
+        let art;
+        if(interactive){
+          option.disabled=true;
+          option.textContent='Preparando ilustraciones…';
+          const controller=new AbortController();
+          dialog.addEventListener('close',()=>controller.abort(),{once:true});
+          art=await guideArtwork(d,key=>key===d?d.art:artworkURL(typeof key==='string'?key:key.cover||signature[key.id]),controller.signal);
+          if(!dialog.open)return;
+        }
+        downloadGuide(d,interactive,art);
         dialog.close();
       },'pdf-option');
       dialog.append(option);
     }
-    dialog.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'));
+    const exportLink=external(el('a','pdf-option decklist-export','Exportar a Decklist.org'));
+    exportLink.href=decklistURL(d);
+    exportLink.onclick=()=>dialog.close();
+    dialog.append(exportLink,button('Cancelar',()=>dialog.close(),'pdf-cancel'));
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
@@ -1939,8 +1987,8 @@
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
     app.append(banner,pair);
-    if(!d.template&&data.matchups.length){
-      const download=button('Descargar',()=>choosePDF(d),'pdf-download');
+    if(data.deck.main.length){
+      const download=button('Descargar',()=>chooseDownload(d),'pdf-download');
       download.setAttribute('aria-haspopup','dialog');
       app.append(download);
     }
@@ -2177,7 +2225,11 @@
         if(list) plans.append(panel(data.deck.main,'Mainboard','main'),panel(data.deck.sideboard,'Sideboard','side'));
         else plans.append(panel(m.in,'In','in'),document.querySelector('.brand svg').cloneNode(true),panel(m.out,'Out','out'));
         app.append(plans);
-        if(list)app.append(el('small','hint','Pasa el ratón o toca una carta para verla completa. Abre su ficha en Scryfall con el enlace.'));
+        if(list){
+          const tokens=tokenPicker();
+          tokens.update(data.deck);
+          app.append(tokens.box,el('small','hint','Pasa el ratón o toca una carta para verla completa. Abre su ficha en Scryfall con el enlace.'));
+        }
         else if(!m.in.length)app.append(el('small','hint',m.pending?'Pendiente':'Sin cambios.'));
         if(list&&data.listSource){
           const ref=el('a','source',d.template?'Lista original en MTGDecks ↗':'Lista original en MTGGoldfish ↗');

@@ -1,6 +1,6 @@
 const widths=[[761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584, 761, 556, 761, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 761, 611, 761, 761, 222, 222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 761, 500, 667, 278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611, 667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278, 556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500], [761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 761, 278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584, 761, 556, 761, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 761, 611, 761, 761, 278, 278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 761, 500, 667, 278, 333, 556, 556, 556, 556, 280, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 611, 556, 278, 333, 333, 365, 556, 834, 834, 834, 611, 722, 722, 722, 722, 722, 722, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278, 611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556]];
 // A4, in points. Base-14 Helvetica metrics allow line breaks without a browser canvas.
-function guidePDF(deck,interactive=false){
+function guidePDF(deck,interactive=false,art=new Map()){
  const enc=s=>Array.from(s.normalize('NFC'),ch=>{
   const n=ch.codePointAt(0),ext='€?‚ƒ„…†‡ˆ‰Š‹Œ?Ž??‘’“”•–—˜™š›œ?žŸ'.indexOf(ch);
   return n<=255?ch:ext>=0?String.fromCharCode(128+ext):'?';
@@ -59,10 +59,21 @@ function guidePDF(deck,interactive=false){
   if(height(groups.at(-1))+row.h>722)groups.push([]);
   groups.at(-1).push(row);
  }
- const annotations=[];
+ const annotations=[],images=new Map();
  if(interactive){
   const white='1 1 1',lime='.75 1 .09',base='.035 .055 .035',tile='.09 .125 .08';
   const fit=(s,max,size)=>Math.min(size,max/width(s,1,1));
+  const positive='.45 1 .64',negative='1 .52 .52';
+  const total=cards=>cards.reduce((sum,c)=>sum+c.quantity,0);
+  function picture(key,x,y,w,h){
+   const image=art.get(key);
+   if(!image)return false;
+   if(!images.has(image))images.set(image,images.size+1);
+   const scale=Math.max(w/image.w,h/image.h),sw=image.w*scale,sh=image.h*scale;
+   const matrix=[sw,0,0,sh,x+(w-sw)/2,842-y-(h+sh)/2].map(n=>n.toFixed(2)).join(' ');
+   content+='q '+[x,842-y-h,w,h].join(' ')+' re W n '+matrix+' cm /Im'+images.get(image)+' Do Q\n';
+   return true;
+  }
   function jump(x,y,w,h,target){
    (annotations[pages.length]??=[]).push('<< /Type /Annot /Subtype /Link /Rect ['+[x,842-y-h,x+w,842-y].join(' ')+'] /Border [0 0 0] /Dest ['+(5+2*target)+' 0 R /Fit] >>');
   }
@@ -70,7 +81,8 @@ function guidePDF(deck,interactive=false){
    content='';rect(0,0,596,843,base);
    draw('Easy',26,35,19,lime,1);draw('Sideboard',26+width('Easy',19,1),35,19,white,1);
    draw(formatLabel(deck.format),443,35,17,lime,1);
-   draw(deck.name,26,76,fit(deck.name,535,32),white,1);
+   const left=picture(deck,26,47,63,38)?101:26;
+   draw(deck.name,left,76,fit(deck.name,568-left,32),white,1);
   }
   const perIndex=22,indexCount=Math.ceil(ms.length/perIndex);
   for(let n=0;n<indexCount;n++){
@@ -82,33 +94,49 @@ function guidePDF(deck,interactive=false){
     if(n+1<indexCount){draw('Siguiente >',450,111,16,lime,1);jump(440,85,130,36,n+1)}
    }
    const start=n*perIndex,rows=ms.slice(start,start+perIndex);
-   const pitch=Math.min(35,Math.floor(700/rows.length));
+   const pitch=Math.min(71,Math.floor(700/Math.ceil(rows.length/2)));
    rows.forEach((m,j)=>{
-    const y=125+j*pitch,i=start+j;
-    rect(24,y,547,pitch-3,tile);
-    draw(String(i+1).padStart(2,'0'),35,y+21,17,lime,1);
-    draw(m.name,76,y+21,fit(m.name,380,20),white,1);
-    draw(m.pending?'Pendiente':'>',465,y+21,17,lime,1);
-    jump(24,y,547,pitch-3,indexCount+i);
+    const x=24+(j%2)*278,y=125+Math.floor(j/2)*pitch,h=pitch-6;
+    rect(x,y,269,h,tile);
+    const left=picture(m,x,y,80,h)?90:10;
+    let size=17;
+    while(size>11&&wrap(m.name,258-left,size,1).length>2)size--;
+    const lines=wrap(m.name,258-left,size,1);
+    if(lines.length>2)lines.splice(1,lines.length-1,lines.slice(1).join(' '));
+    lines.forEach((line,k)=>draw(line,x+left,y+(lines.length===1?26:17+k*17),fit(line,258-left,size),white,1));
+    if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',x+left,y+h-8,13,lime,1);
+    else{
+     draw('IN  '+total(m.in),x+left,y+h-8,14,positive,1);
+     draw('OUT  '+total(m.out),x+left+60,y+h-8,14,negative,1);
+    }
+    jump(x,y,269,h,indexCount+start+j);
    });
    pages.push(content);
   }
   ms.forEach((m,i)=>{
    page();
-   rect(24,97,547,54,lime);draw(m.name,38,133,fit(m.name,510,28),base,1);
+   rect(24,97,547,64,tile);
+   const edge=picture(m,466,97,105,64)?451:555;
+   draw('VS',36,137,19,lime,1);
+   draw(m.name,80,138,fit(m.name,edge-80,27),white,1);
    if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',30,210,25,white,1);
    else{
-    const lines=(k,s)=>m[k].flatMap(c=>wrap(c.quantity+'× '+c.name,515,s,1));
-    let s=25;
-    while((lines('in',s).length+lines('out',s).length)*1.25*s>475)s-=.5;
-    let y=190;
-    for(const [k,color] of [['in','.45 1 .64'],['out','1 .52 .52']]){
-     draw(k.toUpperCase()+'   /   '+m[k].reduce((n,c)=>n+c.quantity,0),30,y,22,color,1);
-     y+=9;
-     for(const line of lines(k,s)){
-      y+=1.25*s;draw(line,40,y,s,white,1);
+    const pitch=Math.min(72,Math.floor(485/(m.in.length+m.out.length)));
+    let y=172;
+    for(const [k,color] of [['in',positive],['out',negative]]){
+     draw(k.toUpperCase()+'   /   '+total(m[k]),26,y+24,22,color,1);
+     y+=34;
+     for(const card of m[k]){
+      const h=pitch-3,w=Math.round(h*1.6),size=Math.min(24,h*.78);
+      rect(24,y,547,h,tile);
+      rect(24,y,4,h,color);
+      const left=picture(card.name,28,y,w,h)?40+w:40;
+      const baseline=y+h/2+size*.33;
+      draw(card.quantity+'×',left,baseline,size,color,1);
+      draw(card.name,left+47,baseline,fit(card.name,511-left,size),white,1);
+      y+=pitch;
      }
-     y+=48;
+     y+=8;
     }
    }
    for(const [x,label,target] of [[24,'< Anterior',indexCount+(i+ms.length-1)%ms.length],[210,'Índice',Math.floor(i/perIndex)],[396,'Siguiente >',indexCount+(i+1)%ms.length]]){
@@ -146,9 +174,17 @@ function guidePDF(deck,interactive=false){
  });
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(5+2*i)+' 0 R').join(' ')+'] >>',
  ...['Helvetica','Helvetica-Bold'].map(f=>'<< /Type /Font /Subtype /Type1 /BaseFont /'+f+' /Encoding /WinAnsiEncoding >>')];
+ const imageRef=5+pages.length*2;
+ const resources=images.size?' /XObject '+imageRef+' 0 R':'';
  for(const [i,stream] of pages.entries()){
-  objects.push('<< /Type /Page /Annots ['+(annotations[i]||[]).join(' ')+'] /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F0 3 0 R /F1 4 0 R >> >> /Contents '+(objects.length+2)+' 0 R >>');
+  objects.push('<< /Type /Page /Annots ['+(annotations[i]||[]).join(' ')+'] /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F0 3 0 R /F1 4 0 R >>'+resources+' >> /Contents '+(objects.length+2)+' 0 R >>');
   objects.push('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
+ }
+ if(images.size){
+  objects.push('<< '+[...images.values()].map(n=>'/Im'+n+' '+(imageRef+n)+' 0 R').join(' ')+' >>');
+  for(const image of images.keys()){
+   objects.push('<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width '+image.w+' /Height '+image.h+' /Filter /DCTDecode /Length '+image.bytes.length+' >>\nstream\n'+image.bytes+'\nendstream');
+  }
  }
  let out='%PDF-1.4\n',xref='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n';
  objects.forEach((obj,i)=>{
@@ -156,11 +192,41 @@ function guidePDF(deck,interactive=false){
   out+=(i+1)+' 0 obj\n'+obj+'\nendobj\n';
  });
  out+=xref+'trailer\n<< /Size '+(objects.length+1)+' /Root 1 0 R >>\nstartxref\n'+out.length+'\n%%EOF\n';
- return Uint8Array.from(out,c=>c.charCodeAt(0));
+ const bytes=new Uint8Array(out.length);
+ for(let i=0;i<out.length;i++)bytes[i]=out.charCodeAt(i);
+ return bytes;
 }
-function downloadGuide(deck,interactive=false){
+async function guideArtwork(deck,resolve,signal){
+ const urls=new Map(),art=new Map();
+ for(const key of new Set([deck,...deck.data.matchups.flatMap(m=>[m,...m.in.map(c=>c.name),...m.out.map(c=>c.name)])])){
+  const url=resolve(key);
+  if(!url)continue;
+  if(!urls.has(url))urls.set(url,[]);
+  urls.get(url).push(key);
+ }
+ const queue=urls.entries();
+ async function load(){
+  const canvas=document.createElement('canvas');
+  for(const [url,keys] of queue){
+   if(signal.aborted)return;
+   try{
+    const response=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)]),referrerPolicy:'no-referrer'});
+    if(!response.ok)continue;
+    const bitmap=await createImageBitmap(await response.blob());
+    const w=canvas.width=Math.min(340,bitmap.width),h=canvas.height=Math.round(bitmap.height*w/bitmap.width);
+    canvas.getContext('2d').drawImage(bitmap,0,0,w,h);
+    bitmap.close();
+    const image={w,h,bytes:atob(canvas.toDataURL('image/jpeg',.85).split(',')[1])};
+    for(const key of keys)art.set(key,image);
+   }catch{/* Keep the text and navigation available if an illustration is offline. */}
+  }
+ }
+ await Promise.all(Array.from({length:6},load));
+ return art;
+}
+function downloadGuide(deck,interactive=false,art){
  const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([guidePDF(deck,interactive)],{type:'application/pdf'}));
+ a.href=URL.createObjectURL(new Blob([guidePDF(deck,interactive,art)],{type:'application/pdf'}));
  a.download=[formatLabel(deck.format),deck.name,interactive?'Interactivo':'A4'].join('-').replace(/[^\p{L}\p{N}-]+/gu,'_')+'.pdf';
  document.body.append(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),60000);

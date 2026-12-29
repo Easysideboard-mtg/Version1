@@ -29,8 +29,14 @@ global.fetch=async(path,opt={})=>{
  if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
  return r;
 };
-for(const file of ['data','catalog','names','model','import','pdf','metagame','results','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
+for(const file of ['data','catalog','names','tokens','model','import','pdf','metagame','results','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
+const sampleTokens=deckTokens({main:[{name:'Thraben Inspector',quantity:4}],sideboard:[{name:'Novice Inspector',quantity:2}]});
+assert.equal(sampleTokens.length,1);
+assert.equal(sampleTokens[0].title,'Clue');
+assert.deepEqual(sampleTokens[0].sources.map(s=>s.zone),['Mainboard','Sideboard']);
+assert(deckTokens({main:[],sideboard:[{name:'Ajani, Nacatl Pariah'}]}).some(t=>t.title==='Cat Warrior'));
+assert.deepEqual(deckTokens({main:[{name:'Lightning Bolt'}],sideboard:[]}),[]);
 const by=t=>nodes.filter(n=>n.tag===t);
 function checkTxt(deck,ownerId){
  const actions=by('div').find(n=>n.className==='list-actions').c;
@@ -152,6 +158,15 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert.equal(by('img').length,1+d.data.matchups.reduce((n,m)=>n+1+m.in.length+m.out.length,0));
  assert.equal(by('a').find(a=>a.className==='source').target,'_blank');
  assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
+ if(d.id==='rakdos'){
+  const image={w:4,h:3,bytes:'\xff\xd8\xff\xd9'},first=d.data.matchups[0];
+  const art=new Map([[d,image],[first,image],[first.in[0].name,image],[first.out[0].name,image]]);
+  const pdf=Buffer.from(guidePDF(d,true,art)).toString('latin1');
+  assert.equal(pdf.match(/\/Subtype \/Image/g).length,1);
+  assert(pdf.match(/\/Im1 Do/g).length>=25);
+  assert.equal(pdf.match(/\/Subtype \/Link/g).length,80);
+  assert.deepEqual(guidePDF(d,false,art),guidePDF(d));
+ }
  const covers=by('a').filter(a=>a.className==='match').map(a=>a.c[0].src);
  assert(by('a').some(a=>a.href==='#'+d.id+'/stats'));
  visit(d.id+'/stats');
@@ -171,6 +186,11 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert.equal(stats.outgoing.reduce((s,c)=>s+c.count,0),d.data.matchups.reduce((s,m)=>s+totalCards(m.out),0));
  for(const ranks of [stats.incoming,stats.outgoing,stats.opponents])assert(ranks.every((r,i)=>!i||r.count<=ranks[i-1].count));
  visit(d.id+'/lista');checkTxt(d.data.deck);
+ const exportURL=new URL(decklistURL(d));
+ assert.equal(exportURL.origin,'https://decklist.org');
+ assert.equal(exportURL.searchParams.get('deckname'),d.name);
+ assert.deepEqual(parseDeckText(exportURL.searchParams.get('deckmain'),exportURL.searchParams.get('deckside')),d.data.deck);
+ assert(by('details').some(n=>n.className.includes('token-picker')));
  assert.deepEqual(by('h1')[0].c.map(n=>n.textContent),[d.name,'Lista del mazo']);
  assert.equal(by('div').filter(n=>n.className==='card-rows').length,2);
  const links=by('a').filter(a=>a.className==='list-card');
@@ -233,7 +253,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
 }
 visit('crear');
 assert.equal(by('select')[1].c[0].textContent,'Elige una carta de tu lista para la portada');
-const templatePicker=by('details')[0];
+const templatePicker=by('details').find(n=>n.className==='stock-picker');
 const importsBox=by('div').find(n=>n.className==='deck-imports');
 const importToggle=by('button').find(n=>n.className==='imports-toggle');
 const metadataBox=by('div').find(n=>n.className==='deck-metadata');
@@ -245,7 +265,7 @@ assert(!deckFields.c[0].hidden&&deckFields.c[1].hidden&&!coverField.hidden);
 importToggle.onclick();
 assert(!deckFields.c[1].hidden);
 assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
-assert.equal(by('details')[1].c[0].textContent,'Importar una lista de texto');
+assert.equal(by('details').find(n=>n.className.includes('paste')).c[0].textContent,'Importar una lista de texto');
 templatePicker.open=true;templatePicker.ontoggle();
 const formatSelect=by('select')[0];
 for(const f of formats){
@@ -406,6 +426,9 @@ assert(by('a').some(a=>a.href==='#editar/'+id));
 const download=btn('Descargar');
 assert.equal(by('button').filter(b=>b.className==='pdf-download').length,1);
 download.onclick();
+const decklistLink=by('a').find(n=>n.className?.includes('decklist-export'));
+assert.equal(decklistLink.target,'_blank');
+assert.equal(new URL(decklistLink.href).origin,'https://decklist.org');
 assert.deepEqual(by('button').filter(b=>b.className==='pdf-option').map(b=>b.textContent),['A4 para imprimir','PDF interactivo para el móvil']);
 btn('Cancelar').onclick();
 assert.deepEqual(root.c[root.c.indexOf(download)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil']);
