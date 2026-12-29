@@ -257,6 +257,14 @@ for(const f of formats){
  }
  assert(!templatePicker.hidden);
  assert.equal(templatePicker.c[1].c.length,20);
+ for(const [i,choice] of templatePicker.c[1].c.entries()){
+  const lines=choice.c[2].c,t=stockDecks[f][i];
+  assert.equal(lines.length,2);
+  assert.equal(lines[0].textContent,t.name);
+  assert(lines[1].textContent.startsWith(t.place+' · '));
+  assert(!/#\d+|\d{4}[/-]\d{2}[/-]\d{2}|\bMTGO\b/.test(lines[1].textContent));
+  if(t.event.startsWith('MTGO '))assert.equal(lines[1].textContent,t.place+' · '+t.event.split(' #')[0].slice(5));
+ }
  // Stock templates are curated separately from the rolling ranking.
  assert.equal(new Set(stockDecks[f].map(t=>t.name)).size,20);
  for(const t of stockDecks[f]){

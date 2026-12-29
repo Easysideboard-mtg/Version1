@@ -1132,9 +1132,12 @@
             paint();msg.textContent='';
             toggle.focus({preventScroll:true});
           },'stock-choice');
-          const img=el('img'),label=el('span'),date=t.date.split('-').reverse().join('/');
+          const img=el('img'),label=el('span');
+          const tournament=t.event.replace(/^MTGO\s+/i,'').replace(/\s*#\d+\b/g,'')
+            .replace(/\s+@.*$|\s+\([^)]*(?:\)|\.\.\.)$/g,'')
+            .replace(/\s*(?:-\s*)?\b(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{2}W\d{2}|(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre) \d{4})$/i,'').trim();
           img.src=t.art;img.alt='';img.loading='lazy';
-          label.append(el('b','',t.name),el('small','',t.place+' · '+t.event),el('small','',date));
+          label.append(el('b','',t.name),el('small','',t.place+' · '+tournament));
           pick.append(el('span','stock-rank',String(i+1).padStart(2,'0')),img,label);
           choices.append(pick);
         }
