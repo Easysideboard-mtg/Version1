@@ -381,7 +381,7 @@ button:disabled{opacity:.42;cursor:default}
 .rival-banner .cover-art{width:var(--wing);object-position:center 34%}
 .rival-banner .opponent-art{inset:0 0 0 auto;clip-path:polygon(0 0,100% 0,100% 100%,10% 100%)}
 .rival-banner h1{grid-column:2;align-self:center;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:14px 4px;text-align:center;font-size:clamp(22px,3.8vw,46px);line-height:1;text-wrap:balance}
-.rival-banner .versus{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--acid);font-size:.65em;font-style:italic}
+.rival-banner .versus{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--acid);font-size:.65em;font-style:normal}
 .versus:before,.versus:after{content:'';height:1px;width:18%;background:#c0ff1677}
 @media(max-width:680px){
  .hero.rival-banner{--wing:24%}
