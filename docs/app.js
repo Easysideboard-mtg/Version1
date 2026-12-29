@@ -368,7 +368,7 @@
   function recentLists(lists,isPublic=false){
     const box=el('div','recent-lists'),head=el('div','row');
     if(isPublic)head.append(el('h2','','Sideboards ('+lists.length+')'));
-    else head.append(el('h2','','Listas recientes'),link('mis-guias','', 'Ver todas'));
+    else head.append(el('h2','','Sides recientes'),link('mis-guias','', 'Ver todas'));
     box.append(head);
     if(!lists.length)box.append(link('crear','recent-empty','Crea tu primer Sideboard +'));
     const dates=new Intl.DateTimeFormat('es-ES',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
