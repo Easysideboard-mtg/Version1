@@ -761,3 +761,37 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
  .stat-columns .swap-stat{height:100%;grid-template-rows:1fr auto}
  @media(max-width:650px){.stat-columns{row-gap:11px}}
 }
+
+/* IN por rival */
+.rival-chart ol{
+ --plot:clamp(128px,16vw,184px);
+ --baseline:calc(var(--plot) + 32px);
+ display:flex;gap:0;overflow-x:auto;overscroll-behavior-x:contain;
+ scroll-snap-type:x proximity;scrollbar-color:#536445 transparent;
+ padding-bottom:12px;
+}
+.rival-chart li{flex:1 0 46px;max-width:90px;scroll-snap-align:start}
+.rival-chart .swap-stat{
+ display:flex;flex-direction:column;position:relative;gap:9px;
+ padding-top:calc(var(--baseline) + 10px);
+ background:linear-gradient(var(--line),var(--line)) 0 var(--baseline)/100% 1px no-repeat,
+ repeating-linear-gradient(to top,#ffffff12 0 1px,transparent 1px 25%) 0 32px/100% var(--plot) no-repeat;
+}
+.rival-chart .stat-bar,.rival-chart .stat-value{
+ position:absolute;left:50%;transform:translateX(-50%);
+ top:calc(var(--baseline) - var(--plot) * var(--height));
+}
+.rival-chart .stat-bar{
+ width:clamp(12px,1.3vw,18px);height:calc(var(--plot) * var(--height));
+ border-radius:4px 4px 0 0;background:linear-gradient(var(--tone),color-mix(in srgb,var(--tone) 65%,transparent));
+}
+.rival-chart .stat-bar:before{display:none}
+.rival-chart .stat-value{margin-top:-27px;font-size:21px}
+.rival-chart .stat-art{width:clamp(34px,3.2vw,42px)}
+.rival-chart .stat-name{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:14px}
+.rival-chart .swap-stat:is(:hover,:focus-visible) .stat-art{outline:2px solid var(--acid)}
+.rival-chart .swap-stat:focus-visible{outline-offset:-2px}
+@media(max-width:650px){
+ .rival-chart li{flex-basis:44px}
+ .rival-chart .stat-name{font-size:13px}
+}

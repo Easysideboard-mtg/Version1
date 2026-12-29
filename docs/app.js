@@ -1702,6 +1702,7 @@
       const rowCount=items.length+1;
       const section=el('section','swap-stats');
       if(cards)section.style.setProperty('--rows',rowCount);
+      else section.className+=' rival-chart';
       const heading=el('h2');
       heading.setAttribute('aria-label',title+' · Copias');
       heading.append(el('span','stat-'+direction,cards?direction:'IN por rival'),el('small','','Copias'));
@@ -1714,7 +1715,8 @@
         const ratio=max===min?1:(item.count-min)/(max-min);
         const green=direction==='OUT'?1-ratio:ratio;
         body.style.setProperty('--tone','hsl('+Math.round(112*green)+' 90% 64%)');
-        body.style.setProperty('--amount',(item.count/max*100)+'%');
+        if(cards)body.style.setProperty('--amount',(item.count/max*100)+'%');
+        else body.style.setProperty('--height',item.count/max);
         const label=el('div','stat-name');
         label.append(el('b','',item.name));
         if(cards)label.append(el('small','',item.plans+'/'+n+' rivales'));

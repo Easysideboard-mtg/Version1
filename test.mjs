@@ -137,6 +137,8 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  assert.equal(by('ol').length,3);
  const visible=[stats.incoming,stats.outgoing,stats.opponents].map(rows=>rows.filter(r=>r.count>0));
  assert.deepEqual(by('ol').map(list=>list.c.length),visible.map(rows=>rows.length));
+ const chart=by('ol')[2];
+ assert.deepEqual(chart.c.map(row=>row.c[0].style['--height']),visible[2].map(m=>m.count/visible[2][0].count));
  assert.equal(by('div').filter(n=>n.className==='stat-bar').length,visible.flat().length);
  assert.equal(by('ol')[0].c[0].c[0].style['--tone'],'hsl(112 90% 64%)');
  assert.equal(by('ol')[1].c[0].c[0].style['--tone'],'hsl(0 90% 64%)');
