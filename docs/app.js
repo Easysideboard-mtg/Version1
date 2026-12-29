@@ -298,7 +298,6 @@
       return row;
     }
     showPosts();
-    top.append(el('p','social-caption','Media de todos los votos · Desempate por número de sideboards'));
     if(!ranking.length)top.append(el('p','hint','Aún no hay creadores.'));
     batch(top,ranking,({deck,count,votes,average},i)=>{
       const row=el('div','creator-row'),body=el('div'),score=el('div','social-score');
@@ -325,7 +324,6 @@
         const [saved,hits]=await Promise.all([api('GET',null,'/api/players'),query?api('GET',null,'/api/players?q='+encodeURIComponent(query)):[]]);
         if(request!==sequence)return;
         following.replaceChildren(...saved.map(playerRow));
-        if(!saved.length)following.append(el('p','hint','Busca a un jugador y pulsa Seguir para añadirlo aquí.'));
         results.replaceChildren(...hits.map(playerRow));
         if(query&&!hits.length)results.append(el('p','hint','No se encontraron jugadores.'));
       }catch(err){if(request===sequence)results.replaceChildren(el('p','hint',err.message))}
