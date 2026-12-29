@@ -156,7 +156,7 @@ function similarArchetypes(a,b){
 function communityStats(deck,opponents,library){
  const key=archetypeKey(deck.name,deck.format);
  const rivalKey=name=>name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
- const samples=new Map(opponents.filter(m=>m.count>0).map(m=>[rivalKey(m.name),{...m,sum:0,lists:0}]));
+ const samples=new Map(opponents.filter(m=>m.count>0).map(m=>[rivalKey(m.name),{...m,sum:0,lists:0,peers:[]}]));
  let lists=0;
  for(const other of library){
   if(other.id===deck.id||other.template||other.format!==deck.format||
@@ -168,6 +168,7 @@ function communityStats(deck,opponents,library){
    if(!row||!rival||seen.has(rival))continue;
    seen.add(rival);
    row.sum+=totalCards(plan.in);
+   row.peers.push({deck:other,plan});
    row.lists++;
   }
   if(seen.size)lists++;
@@ -179,4 +180,27 @@ function communityStats(deck,opponents,library){
  }
  const mean=key=>rows.length?rows.reduce((sum,row)=>sum+row[key],0)/rows.length:null;
  return {rows,lists,count:mean('count'),average:mean('average'),similarity:mean('similarity')};
+}
+
+// Average across every prepared list, including lists that omit the card.
+function peerCards(current,peers,zone){
+ const cards=new Map();
+ function add(plan,own){
+  const seen=new Set();
+  for(const {name,quantity} of plan[zone]){
+   const key=details(name)[0].toLowerCase();
+   if(!cards.has(key))cards.set(key,{name,count:0,sum:0,used:0});
+   const card=cards.get(key);
+   if(own)card.count+=quantity;
+   else{
+    card.sum+=quantity;
+    if(!seen.has(key))card.used++;
+    seen.add(key);
+   }
+  }
+ }
+ add(current,true);
+ for(const peer of peers)add(peer.plan,false);
+ return [...cards.values()].map(c=>({...c,average:c.sum/peers.length}))
+  .sort((a,b)=>b.count-a.count||b.sum-a.sum||a.name.localeCompare(b.name,'es'));
 }

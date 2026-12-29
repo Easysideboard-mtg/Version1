@@ -1016,7 +1016,19 @@
     let stockName='';
     function listStep(){
       app.replaceChildren();
-      app.append(back(),el('h1','',original?'Editar lista':'Crear Sideboard'));
+      const heading=el('div','editor-heading'),imports=el('div','deck-imports');
+      imports.id='deck-imports';
+      const toggle=button('',()=>setImports(imports.hidden),'imports-toggle');
+      toggle.setAttribute('aria-controls',imports.id);
+      function setImports(expanded){
+        imports.hidden=!expanded;
+        toggle.setAttribute('aria-expanded',String(expanded));
+        toggle.title=(expanded?'Ocultar':'Mostrar')+' opciones de importación';
+        toggle.setAttribute('aria-label',toggle.title);
+        if(!expanded){templates.open=false;paste.open=false}
+      }
+      heading.append(el('h1','',original?'Editar lista':'Crear Sideboard'),toggle);
+      app.append(back(),heading);
       const fields=el('div','edit-fields');
       const name=el('input'),format=el('select');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
@@ -1043,6 +1055,8 @@
       function paint(){
         columns.replaceChildren();cover.replaceChildren();
         const all=[...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
+        toggle.hidden=!all.length;
+        setImports(toggle.hidden);
         if(!all.includes(g.cover))g.cover='';
         const placeholder=el('option','','Elige una carta de tu lista para la portada');placeholder.value='';cover.append(placeholder);
         for(const n of all)cover.append(el('option','',n));
@@ -1095,8 +1109,8 @@
             g.cover=t.cover;
             g.plans={};current=0;
             reset();
-            paint();templates.open=false;paste.open=false;msg.textContent='';
-            summary.focus({preventScroll:true});
+            paint();msg.textContent='';
+            toggle.focus({preventScroll:true});
           },'stock-choice');
           const img=el('img'),label=el('span'),date=t.date.split('-').reverse().join('/');
           img.src=t.art;img.alt='';img.loading='lazy';
@@ -1115,7 +1129,7 @@
           if(!draft.main.length)throw Error('Pega primero la lista principal.');
           await resolveCards(draft,t=>msg.textContent=t);
           if(g.deck.main.length&&!confirm('¿Sustituir la lista actual por la importada?'))return;
-          g.deck=draft;stockName='';paint();templates.open=false;paste.open=false;msg.textContent='';
+          g.deck=draft;stockName='';paint();msg.textContent='';
         }catch(e){msg.textContent=e.message}
       }));
       function validateList(){
@@ -1135,8 +1149,8 @@
       actions.append(next);
       if(original)actions.append(saveButton(msg,validateList));
       app.append(fields,coverRow,tools);
-      if(!original)app.append(templates);
-      app.append(paste,msg,actions,columns);
+      imports.append(templates,paste);
+      app.append(imports,msg,actions,columns);
       paint();
     }
     function planStep(){
@@ -1699,8 +1713,43 @@
     const number=new Intl.NumberFormat('es-ES',{maximumFractionDigits:2});
     const percent=new Intl.NumberFormat('es-ES',{style:'percent',maximumFractionDigits:1});
     const countLabel=n=>n+(n===1?' lista':' listas');
+    function breakdown(row){
+      const current=d.data.matchups.find(m=>m.id===row.id);
+      const box=el('div','peer-detail'),select=el('select'),groups=el('div','peer-groups');
+      select.setAttribute('aria-label','Comparar contra '+row.name);
+      const all=el('option','','Todas las listas similares ('+row.lists+')');
+      all.value='';select.append(all);
+      row.peers.forEach(({deck},i)=>{
+        const option=el('option','',deck.name+' · '+(deck.author||'EasySideboard'));
+        option.value=String(i);select.append(option);
+      });
+      function update(){
+        const individual=select.value!=='';
+        const peers=individual?[row.peers[Number(select.value)]]:row.peers;
+        groups.replaceChildren();
+        for(const zone of ['in','out']){
+          const group=el('div'),heading=el('div','peer-card peer-label');
+          heading.append(el('b','stat-'+zone.toUpperCase(),zone.toUpperCase()),el('span','',d.mine?'Tu lista':'Esta lista'),el('span','',individual?'Otra lista':'Media'));
+          if(!individual)heading.append(el('span','','Listas'));
+          group.append(heading);
+          for(const c of peerCards(current,peers,zone)){
+            const line=el('div','peer-card'),name=el('div','peer-name');
+            name.append(thumbnail(c.name),el('span','',c.name));bindCardHover(name,c.name);
+            line.append(name,el('b',c.count>c.average?'peer-extra':'',String(c.count)),el('b',c.average>c.count?'peer-extra':'',number.format(c.average)));
+            if(!individual)line.append(el('small','',c.used+'/'+peers.length));
+            group.append(line);
+          }
+          groups.append(group);
+        }
+        groups.className='peer-groups'+(individual?' individual':'');
+      }
+      select.onchange=update;select.value='';update();
+      box.append(select,groups,link(d.id+'/'+row.id,'source','Ver emparejamiento →'));
+      return box;
+    }
+
     function draw(){
-      const title=el('h2','','IN · Comparativa');
+      const title=el('h2','','Comparativa por rival');
       section.replaceChildren(title);
       if(loadingCommunity||account){
         section.append(el('p','hint',loadingCommunity?'Cargando listas…':account));
@@ -1713,15 +1762,28 @@
       }
       title.append(el('small','',countLabel(result.lists)));
       const table=el('table'),head=el('thead'),headers=el('tr'),body=el('tbody');
-      for(const text of ['Rival',d.mine?'Tu lista':'Esta lista','Media','Similitud'])headers.append(el('th','',text));
+      for(const text of ['Rival',d.mine?'Tu IN':'IN','Media IN','Similitud'])headers.append(el('th','',text));
       head.append(headers);
       for(const row of [result,...result.rows]){
         const summary=row===result;
         const tr=el('tr'),label=el('th');
+        let expanded;
         label.scope='row';
         if(summary)label.textContent='Media por rival';
         else{
-          const entry=link(d.id+'/'+row.id,'peer-rival'),text=el('span','',row.name);
+          expanded=el('tr','peer-expanded');expanded.hidden=true;
+          const cell=el('td');cell.colSpan=4;expanded.append(cell);
+          expanded.id='peer-detail-'+result.rows.indexOf(row);
+          const entry=button('',()=>{
+            if(!cell.firstChild)cell.append(breakdown(row));
+            expanded.hidden=!expanded.hidden;
+            entry.setAttribute('aria-expanded',String(!expanded.hidden));
+          },'peer-rival'),text=el('span','',row.name);
+          entry.setAttribute('aria-controls',expanded.id);
+          entry.setAttribute('aria-expanded','false');
+          tr.className='peer-toggle';
+          tr.onclick=e=>{if(!entry.contains(e.target))entry.click()};
+
           const art=el('span','stat-art');
           art.append(thumbnail(row.cover||signature[row.id]));
           text.append(el('small','',countLabel(row.lists)));
@@ -1732,10 +1794,11 @@
         score.style.setProperty('--tone','hsl('+Math.round(112*row.similarity)+' 90% 64%)');
         tr.append(label,el('td','',number.format(row.count)),el('td','',number.format(row.average)),score);
         body.append(tr);
+        if(expanded)body.append(expanded);
       }
       table.append(head,body);section.append(table);
       const info=el('details','peer-info');
-      info.append(el('summary','','Cómo se calcula'),el('p','','Se comparan las copias que entran contra cada rival en otras listas del mismo formato con al menos un 80 % de coincidencia en el nombre. «Sin cambios» cuenta como cero. Los planes pendientes quedan fuera. La similitud divide la cifra menor entre la mayor. La primera fila promedia los rivales comparados, con el mismo peso para cada uno.'));
+      info.append(el('summary','','Cómo se calcula'),el('p','','Se comparan las copias que entran contra cada rival en otras listas del mismo formato con al menos un 80 % de coincidencia en el nombre. «Sin cambios» cuenta como cero. Los planes pendientes quedan fuera. La similitud divide la cifra menor entre la mayor. La primera fila promedia los rivales comparados, con el mismo peso para cada uno. Al abrir un rival, la media por carta incluye las listas que no la usan. La columna «Listas» indica cuántas la usan.'));
       section.append(info);
     }
     refreshComparison=draw;

@@ -128,6 +128,14 @@ assert.deepEqual(peerResult.rows.map(r=>r.average),[3,3,2.5]);
 assert.deepEqual(peerResult.rows.map(r=>r.similarity),[1,0.3,0.4]);
 assert.equal(peerResult.count,14/3);
 assert.equal(communityStats(peerDeck,[],[]).similarity,null);
+const comparisonPlans=[
+ {plan:{in:[{name:'Lightning Bolt',quantity:2}],out:[{name:'Fatal Push',quantity:2}]}},
+ {plan:{in:[],out:[]}}
+];
+const thisPlan={in:[{name:'Thoughtseize',quantity:1}],out:[{name:'Fatal Push',quantity:1}]};
+assert.deepEqual(peerCards(thisPlan,comparisonPlans,'in').map(c=>[c.name,c.count,c.average,c.used]),[['Thoughtseize',1,0,0],['Lightning Bolt',0,1,1]]);
+assert.deepEqual(peerCards(thisPlan,comparisonPlans,'out').map(c=>[c.count,c.average,c.used]),[[1,1,1]]);
+assert.equal(peerCards(thisPlan,comparisonPlans.slice(0,1),'out')[0].average,2);
 const sampleStats=sideboardStats({deck:{main:[{name:"A"},{name:"B"}],sideboard:[{name:"A"},{name:"C"}]},matchups:[{name:"Pending",pending:true},{name:"Zero",in:[],out:[]},{name:"One",in:[{name:"A",quantity:2}],out:[{name:"B",quantity:2}]}]});
 assert.deepEqual(sampleStats.outgoing.map(c=>[c.name,c.count,c.plans]),[["B",2,1],["A",0,0]]);
 assert.deepEqual(sampleStats.incoming.map(c=>[c.name,c.count,c.plans]),[["A",2,1],["C",0,0]]);
@@ -226,6 +234,9 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
 visit('crear');
 assert.equal(by('select')[1].c[0].textContent,'Elige una carta de tu lista para la portada');
 const templatePicker=by('details')[0];
+const importsBox=by('div').find(n=>n.className==='deck-imports');
+const importToggle=by('button').find(n=>n.className==='imports-toggle');
+assert(!importsBox.hidden&&importToggle.hidden);
 assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
 assert.equal(by('details')[1].c[0].textContent,'Importar una lista de texto');
 templatePicker.open=true;templatePicker.ontoggle();
@@ -255,6 +266,9 @@ for(const f of formats){
 }
 formatSelect.value='Modern';formatSelect.onchange();
 templatePicker.c[1].c[0].onclick();
+assert(importsBox.hidden&&!importToggle.hidden);
+importToggle.onclick();
+assert(!importsBox.hidden);
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
 assert(!by('a').some(a=>a.href===stockDecks.Modern[0].url));
