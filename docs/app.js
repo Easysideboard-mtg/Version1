@@ -1724,11 +1724,11 @@
   }
   function ratingBox(d){
     const box=el('div','rating'),stars=el('div','stars'),summary=el('small'),notice=el('small','rating-note');
-    stars.setAttribute('role','group');stars.setAttribute('aria-label','Valorar de 0 a 5 estrellas');
+    stars.setAttribute('role','group');stars.setAttribute('aria-label','Valorar de 1 a 5 estrellas');
     notice.setAttribute('role','status');
     let state=d.personal?d.raw:{},busy=false,changed=false;
-    const buttons=Array.from({length:6},(_,score)=>{
-      const b=button(score?'★':'0',async()=>{
+    const buttons=[1,2,3,4,5].map(score=>{
+      const b=button('★',async()=>{
         if(!username){location.hash='login/'+d.id;return}
         if(busy)return;
         busy=true;notice.textContent='';
@@ -1739,7 +1739,7 @@
           paint();
         }catch(e){notice.textContent=e.message}
         finally{busy=false}
-      },score?'star':'zero');
+      },'star');
       b.title=score+(score===1?' estrella':' estrellas');
       b.setAttribute('aria-label',b.title);
       b.onmouseenter=b.onfocus=()=>fill(score);
@@ -1747,11 +1747,11 @@
       return b;
     });
     function fill(value){
-      buttons.forEach((b,i)=>b.className=i?'star'+(i<=value?' lit':''):'zero'+(value===0?' lit':''));
+      buttons.forEach((b,i)=>b.className='star'+(i<value?' lit':''));
     }
     function paint(){
       fill(state.myRating??(state.ratingCount?Math.round(state.rating):-1));
-      buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state.myRating)));
+      buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===state.myRating)));
       summary.textContent=ratingText(state);
       if(state.myRating!=null)notice.textContent='Tu valoración · '+state.myRating+'/5';
     }

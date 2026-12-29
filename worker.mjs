@@ -226,7 +226,7 @@ async function handle(req,db,url,pages,env){
   if(!catalog&&(typeof id!=='string'||!await one('SELECT id FROM guides WHERE id=?',id)))return fail('Sideboard no encontrado.',404);
   if(method==='POST'){
    if(!profile)return fail('Inicia sesión.',401);
-   if(!Number.isInteger(body.score)||body.score<0||body.score>5)return fail('Elige de 0 a 5 estrellas.');
+   if(!Number.isInteger(body.score)||body.score<1||body.score>5)return fail('Elige de 1 a 5 estrellas.');
    await st('INSERT INTO ratings(guide,voter,score) VALUES(?,?,?) ON CONFLICT(guide,voter) DO UPDATE SET score=excluded.score',id,owner,body.score).run();
   }
   return json(await one(`SELECT avg(score) AS rating,count(*) AS ratingCount,

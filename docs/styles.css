@@ -357,7 +357,6 @@ button:disabled{opacity:.42;cursor:default}
 .rating{display:flex;flex-wrap:wrap;align-items:center;gap:2px 9px;width:fit-content;max-width:100%}
 .stars{display:flex;align-items:center;max-width:100%}
 .stars button{padding:0;width:clamp(23px,7vw,32px);height:34px;color:#92988b;font:24px/1 system-ui}
-.stars .zero{font-size:13px;border:1px solid #747c69;border-radius:4px;height:24px;margin-right:4px}
 .stars .lit{color:var(--acid);border-color:var(--acid)}
 .rating small{font-size:13px;color:#e5e9dd}
 .rating-note:empty{display:none}
