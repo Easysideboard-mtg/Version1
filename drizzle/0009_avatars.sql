@@ -1,0 +1,5 @@
+CREATE TABLE avatars (
+  owner TEXT PRIMARY KEY NOT NULL REFERENCES profiles(owner) ON DELETE CASCADE,
+  jpeg TEXT NOT NULL,
+  version INTEGER NOT NULL
+);

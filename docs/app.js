@@ -27,7 +27,7 @@
   function showUser(){
     status.replaceChildren();
     if(loading)return;
-    if(username)status.append(link('perfil','user-name',username));
+    if(username)status.append(identify(link('perfil','user-name',username),username,profileInfo.id,profileInfo.avatar));
     else status.append(link('login','login','Iniciar sesión'),link('registro','signup','Registrarse'));
   }
   function suggestions(value){
@@ -130,21 +130,192 @@
     return {tools,reset};
   }
   const last=d=>d.raw.savedAt||Date.parse(d.raw.date)||0;
-  function authorLink(d){
-    return link(d.mine?'perfil':'perfil/'+d.raw.authorId,'author',d.author);
+  function avatar(name,id,version){
+    const face=el('span','avatar');
+    face.setAttribute('aria-hidden','true');
+    if(id&&version){
+      face.style.backgroundImage='url("'+pagesApi+'/api/avatar?id='+encodeURIComponent(id)+'&v='+Number(version)+'")';
+    }else face.textContent=Array.from(name||'?')[0].toUpperCase();
+    return face;
   }
-  function publicProfile(id){
+  function identify(node,name,id,version){
+    node.prepend(avatar(name,id,version));
+    return node;
+  }
+  function playerLink(player){
+    return identify(link(player.id===profileInfo.id?'perfil':'perfil/'+player.id,'player-link',player.name),player.name,player.id,player.avatar);
+  }
+  function photoEditor(){
+    const dialog=el('dialog','rival-dialog photo-dialog'),file=el('input'),msg=el('p','hint');
+    const preview=avatar(username,profileInfo.id,profileInfo.avatar);
+    let jpeg='',busy=false;
+    file.type='file';file.accept='image/jpeg,image/png,image/webp';
+    file.setAttribute('aria-label','Seleccionar foto de perfil');
+    msg.setAttribute('role','status');
+    const save=button('Guardar foto',()=>submit(false),'create'),remove=button('Quitar foto',()=>submit(true));
+    save.disabled=true;remove.hidden=!profileInfo.avatar;
+    file.onchange=async()=>{
+      const img=file.files[0];if(!img)return;
+      save.disabled=true;file.disabled=true;
+      try{
+        if(img.size>12*1024*1024)throw Error('Elige una imagen de hasta 12 MB.');
+        if(!['image/jpeg','image/webp','image/png'].includes(img.type))throw Error('Usa JPG, PNG o WebP.');
+        const bitmap=await createImageBitmap(img);
+        const canvas=el('canvas'),s=Math.min(bitmap.width,bitmap.height);
+        canvas.width=canvas.height=224;
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle='#141b10';ctx.fillRect(0,0,224,224);
+        ctx.drawImage(bitmap,(bitmap.width-s)/2,(bitmap.height-s)/2,s,s,0,0,224,224);
+        bitmap.close();
+        const data=canvas.toDataURL('image/jpeg',.86);
+        jpeg=data.split(',')[1];
+        preview.textContent='';preview.style.backgroundImage='url("'+data+'")';
+        save.disabled=false;msg.textContent='';
+      }catch(err){msg.textContent=err.name==='Error'?err.message:'No se pudo leer la imagen.'}
+      finally{file.disabled=false}
+    };
+    async function submit(clear){
+      if(busy)return;
+      busy=true;file.disabled=save.disabled=remove.disabled=true;
+      try{
+        const result=await api(clear?'DELETE':'PUT',clear?{}:{jpeg},'/api/avatar');
+        profileInfo.avatar=result.version;
+        for(const d of decks)if(d.mine)d.raw.avatar=result.version;
+        dialog.close();showUser();route(true);
+      }catch(err){
+        busy=false;msg.textContent=err.message;file.disabled=remove.disabled=false;save.disabled=!jpeg;
+      }
+    }
+    const actions=el('div','actions');
+    actions.append(button('Cancelar',()=>dialog.close()),remove,save);
+    dialog.setAttribute('aria-label','Foto de perfil');
+    dialog.append(el('h2','','Foto de perfil'),preview,el('p','hint','Tu foto será pública. Elige un JPG, PNG o WebP de hasta 12 MB.'),file,msg,actions);
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
+  }
+  function followPlayer(player,onChange){
+    const change=button('',async()=>{
+      change.disabled=true;
+      try{
+        const result=await api('POST',{playerId:player.id,follow:!player.following},'/api/follow');
+        player.following=result.following;
+        for(const d of decks)if(d.raw?.authorId===player.id)d.raw.following=result.following;
+        paint();onChange?.();
+      }catch(err){change.textContent='Reintentar';change.title=err.message}
+      finally{change.disabled=false}
+    },'friend-toggle');
+    function paint(){
+      change.textContent=player.following?'Dejar de seguir':'Seguir';
+      change.setAttribute('aria-label',change.textContent+' a '+player.name);
+      change.setAttribute('aria-pressed',String(!!player.following));
+    }
+    paint();return change;
+  }
+  function social(){
+    const title=el('h1','','Social'),grid=el('div','social-grid'),tabs=el('div','social-tabs');
+    const columns=[],buttons=[];
+    for(const [i,name] of ['Últimos sideboards','Creadores destacados','Amigos'].entries()){
+      const panel=el('div','social-panel'),heading=el('h2','',name);
+      const tab=button(['Actividad','Creadores','Amigos'][i],()=>activate(i),'social-tab');
+      columns.push(panel);buttons.push(tab);panel.append(heading);grid.append(panel);tabs.append(tab);
+    }
+    function activate(n){
+      buttons.forEach((b,i)=>{
+        b.setAttribute('aria-pressed',String(i===n));
+        columns[i].setAttribute('data-active',String(i===n));
+      });
+    }
+    activate(0);
+    app.append(title,tabs,grid);
+    const [feed,top,friends]=columns;
+    const {recent,ranking}=socialSummary(decks);
+    if(account)feed.append(el('p','hint',account));
+    else if(!recent.length)feed.append(el('p','hint','Todavía no se han publicado sideboards.'));
+    const time=new Intl.RelativeTimeFormat('es',{numeric:'auto'});
+    function age(created){
+      const minutes=Math.floor((Date.now()-created)/60000);
+      return minutes<1?'Ahora mismo':minutes<60?time.format(-minutes,'minute'):minutes<1440?
+        time.format(-Math.floor(minutes/60),'hour'):new Date(created).toLocaleDateString('es-ES',{dateStyle:'medium'});
+    }
+    function batch(panel,items,render){
+      let offset=0;
+      const more=button('Ver más',paint,'social-more');
+      function paint(){
+        more.remove();
+        for(const row of items.slice(offset,offset+10))panel.append(render(row,++offset));
+        if(offset<items.length)panel.append(more);
+      }
+      paint();
+    }
+    batch(feed,recent,d=>{
+      const row=el('article','activity-row'),body=el('div'),image=link(d.id,'activity-cover');
+      const art=el('img');art.src=d.art;art.alt=d.name;art.loading='lazy';image.append(art);
+      const created=Number(d.raw.publishedAt)||Date.parse(d.raw.date)||0;
+      const phrase=el('p'),when=el('time','',age(created));
+      when.dateTime=new Date(created).toISOString();
+      when.title=new Date(created).toLocaleString('es-ES');
+      phrase.append(authorLink(d),' creó un sideboard para ',link(d.id,'activity-deck',d.name),' en '+formatLabel(d.format)+'.');
+      body.append(phrase,when);row.append(body,image);return row;
+    });
+    top.append(el('p','social-caption','Media de todos los votos · Desempate por número de sideboards'));
+    if(!ranking.length)top.append(el('p','hint','Aún no hay creadores.'));
+    batch(top,ranking,({deck,count,votes,average},i)=>{
+      const row=el('div','creator-row'),body=el('div'),score=el('div','social-score');
+      body.append(authorLink(deck),el('small','',count+' sideboard'+(count===1?'':'s')));
+      score.append(el('b','',votes?'★ '+average.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'),
+        el('small','',votes?votes+' voto'+(votes===1?'':'s'):'Sin votos'));
+      row.append(el('span','creator-rank',String(i).padStart(2,'0')),body,score);return row;
+    });
+    if(!username){
+      friends.append(el('p','hint','Inicia sesión para buscar jugadores y ver a quién sigues.'),link('login/social','create','Iniciar sesión'));return;
+    }
+    const search=el('input'),results=el('div'),following=el('div');
+    search.type='search';search.placeholder='Buscar por nombre de usuario';search.maxLength=32;
+    search.setAttribute('aria-label',search.placeholder);
+    friends.append(search,results,el('h3','','Usuarios que sigues'),following);
+    function playerRow(player){
+      const row=el('div','friend-row');
+      row.append(playerLink(player),followPlayer(player,refresh));return row;
+    }
+    let timer,sequence=0;
+    async function refresh(){
+      const query=search.value.trim(),request=++sequence;
+      try{
+        const [saved,hits]=await Promise.all([api('GET',null,'/api/players'),query?api('GET',null,'/api/players?q='+encodeURIComponent(query)):[]]);
+        if(request!==sequence)return;
+        following.replaceChildren(...saved.map(playerRow));
+        if(!saved.length)following.append(el('p','hint','Busca a un jugador y pulsa Seguir para añadirlo aquí.'));
+        results.replaceChildren(...hits.map(playerRow));
+        if(query&&!hits.length)results.append(el('p','hint','No se encontraron jugadores.'));
+      }catch(err){if(request===sequence)results.replaceChildren(el('p','hint',err.message))}
+    }
+    search.oninput=()=>{clearTimeout(timer);sequence++;timer=setTimeout(refresh,240)};
+    refresh();
+  }
+  function authorLink(d){
+    return identify(link(d.mine?'perfil':'perfil/'+d.raw.authorId,'author',d.author),d.author,d.raw.authorId,d.raw.avatar);
+  }
+  async function publicProfile(id){
     const lists=decks.filter(d=>d.personal&&d.raw.authorId===id).sort((a,b)=>last(b)-last(a));
     const author=lists[0];
-    const origin=formats.includes(selected)?selected:author?.format||'Modern';
-    app.append(link(formatPath(origin),'back','← '+formatLabel(origin)));
-    if(!author){app.append(el('p','hint',account||'Este perfil no tiene Sideboards públicos.'));return}
+    const container=el('div','public-player');
+    app.append(link('social','back','← Social'),container);
+    let player;
+    if(author)player={id,name:author.author,cover:author.raw.authorCover,avatar:author.raw.avatar,following:author.raw.following};
+    else{
+      container.append(el('p','hint','Cargando perfil…'));
+      try{player=await api('GET',null,'/api/players?id='+encodeURIComponent(id))}
+      catch(err){container.replaceChildren(el('p','hint',err.message));return}
+      container.replaceChildren();
+    }
+    if(!player){container.append(el('p','hint','Este perfil no está disponible.'));return}
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div');
-    image.alt='';image.src=author.raw.authorCover?details(author.raw.authorCover)[1]:author.art;
+    image.alt='';image.src=player.cover?details(player.cover)[1]:author?.art||'art/45.webp';
     image.onerror=()=>{image.onerror=null;image.src='art/45.webp'};
-    identity.append(el('span','badge','Perfil público'),el('h1','',author.author));
+    identity.append(el('span','badge','Perfil público'),identify(el('h1','',player.name),player.name,id,player.avatar));
+    if(username&&profileInfo.id!==id)identity.append(followPlayer(player));
     banner.append(image,identity);
-    app.append(banner,recentLists(lists,true));
+    container.append(banner,lists.length?recentLists(lists,true):el('p','hint','Este jugador aún no ha publicado sideboards.'));
   }
   function recentLists(lists,isPublic=false){
     const box=el('div','recent-lists'),head=el('div','row');
@@ -314,7 +485,7 @@
         const list=el('ul'),title=el('strong','',buttons[i].getAttribute('aria-label'));
         for(const row of visitors){
           const item=el('li');
-          item.append(el('span','',row.name??'usuario no registrado'),el('b','',label(row.visits)));
+          item.append(row.name?identify(el('span','',row.name),row.name,row.id,row.avatar):el('span','','usuario no registrado'),el('b','',label(row.visits)));
           list.append(item);
         }
         detail.replaceChildren(title,list);
@@ -352,7 +523,7 @@
         const guides=user.guides.filter(g=>byName||g.name.toLowerCase().includes(query));
         if(!byName&&!guides.length)continue;
         const row=el('details','admin-user'),title=el('summary');
-        title.append(el('strong','',user.name),el('span','',user.guides.length+' Sideboard'+(user.guides.length===1?'':'s')));
+        title.append(identify(el('strong','',user.name),user.name,user.id,user.avatar),el('span','',user.guides.length+' Sideboard'+(user.guides.length===1?'':'s')));
         row.append(title);
         row.open=!!query;
         for(const guide of guides){
@@ -414,6 +585,10 @@
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
     image.alt='';image.decoding='async';
+    const photo=button('',photoEditor,'profile-photo');
+    photo.setAttribute('aria-label','Cambiar foto de perfil');
+    photo.append(avatar(username,profileInfo.id,profileInfo.avatar),el('span','','Editar foto'));
+    title.prepend(photo);
     identity.append(el('span','badge',profileInfo.admin?'Administrador':'Mi perfil'),title);
     banner.append(image,identity);
     const lists=decks.filter(d=>d.mine).sort((a,b)=>last(b)-last(a));
@@ -549,7 +724,7 @@
     if(editing){
       app.append(logoutButton(msg));
     }else{
-      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/seguidos/'+next.split('/')[1]:next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
+      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/seguidos/'+next.split('/')[1]:next==='social'||next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
       native.href='/signin-with-chatgpt?returnTo=/';native.target='_top';
       app.append(alt);
@@ -715,7 +890,7 @@
     }catch{account='No se pudo consultar la sesión.'}
     loading=false;showUser();trackVisit(true);
     await loadGuides();
-    if(!location.hash||/^#(u-|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar)/.test(location.hash))route(true);
+    if(!location.hash||/^#(u-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar)/.test(location.hash))route(true);
   }
   function metagame(part,step){
     const view=['tournaments','winrates'].includes(step)?step:'meta';
@@ -1060,7 +1235,9 @@
         if(!deck)entry.href=m.source;
         else entry.title=deck.name;
         const label=el('div');
-        label.append(el('b','',m.name),el('small','',deck?(deck.template?'Ver plantilla':deck.personal?'Sideboard de '+deck.author:'Ver Sideboard'):'Ver mazo ↗'));
+        const metaLink=el('small','',deck?(deck.template?'Ver plantilla':deck.personal?'Sideboard de '+deck.author:'Ver Sideboard'):'Ver mazo ↗');
+        if(deck?.personal)identify(metaLink,deck.author,deck.raw.authorId,deck.raw.avatar);
+        label.append(el('b','',m.name),metaLink);
         entry.append(artwork(m),label);
         const stats=el('div','meta-stats');
         const values=[m.meta.toFixed(2).replace('.',',')+'%',m.tier,m.winrate==null?'—':m.winrate+'%',m.conv==null?'—':m.conv.toFixed(2).replace('.',',')+'×'];
@@ -1102,10 +1279,71 @@
     const g=original?structuredClone(original.raw):{name:'',format:formats.includes(selected)?selected:'Modern',deck:{main:[],sideboard:[]},plans:{}};
     g.plans??={};g.customRivals??=[];
     const selectedPositions=new Map();
-    const initial=original&&JSON.stringify(g);
+    // Keep only editable data here. Never restore an id, owner or rating from storage.
+    g.cover??='';
+    const fieldsOf=({name,format,cover,deck,plans,customRivals})=>({name,format,cover,deck,plans,customRivals});
+    const initial=JSON.stringify(fieldsOf(g));
+    const key='EasySideboard:draft:v1:'+profileInfo.id+':'+(original?.id||'new');
+    const notice=el('div','draft-notice'),status=el('span'),discard=button('Descartar borrador',()=>{
+      if(!confirm('¿Descartar los cambios locales y volver a empezar desde la última versión guardada?'))return;
+      try{
+        if(localStorage.getItem(key)!==last)throw Error();
+        localStorage.removeItem(key);
+        route();
+      }catch{status.textContent='No se pudo descartar. Recarga la página.'}
+    },'draft-discard');
+    status.setAttribute('role','status');
+    discard.hidden=true;
+    notice.append(status,discard);
+    let last=null,recovered=false,inPlans=startPlans;
+    const base=original?.raw.savedAt||0;
+    function warnDraft(){
+      status.textContent='Autoguardado no disponible en este navegador.';
+      notice.hidden=false;
+    }
+    function resume(){
+      if(!profileInfo.id){warnDraft();return}
+      try{
+        last=localStorage.getItem(key);
+        if(!last)return;
+        const draft=JSON.parse(last);
+        if(draft.base!==base){
+          if(!confirm('La versión publicada ha cambiado. ¿Recuperar tu borrador local? Si cancelas, se descartará el borrador.')){
+            localStorage.removeItem(key);last=null;return;
+          }
+        }
+        Object.assign(g,fieldsOf(draft.data));
+        if(!rivalId)for(const [id,pos] of draft.positions)selectedPositions.set(id,pos);
+        if(!original)startPlans=draft.inPlans;
+        if(!rivalId&&startPlans)rivalId=draft.rival;
+        recovered=true;
+      }catch{warnDraft()}
+    }
+    resume();
+    function autosave(){
+      if(!profileInfo.id)return;
+      try{
+        if(localStorage.getItem(key)!==last){
+          status.textContent='El borrador cambió en otra pestaña. Recarga antes de continuar.';
+          notice.hidden=false;return;
+        }
+        const data=fieldsOf(g);
+        if(JSON.stringify(data)===initial){
+          if(last)localStorage.removeItem(key);
+          last=null;notice.hidden=true;return;
+        }
+        const state=JSON.stringify({base,data,inPlans,rival:rivals(g)[current]?.id,positions:[...selectedPositions]});
+        if(state!==last)localStorage.setItem(key,state);
+        last=state;
+        status.textContent=recovered?'Borrador recuperado en este dispositivo':'Borrador guardado en este dispositivo';
+        recovered=false;
+        notice.hidden=discard.hidden=false;
+      }catch{warnDraft()}
+    }
     const back=()=>link(original?.id||'mis-guias','back',original?'← Volver al Sideboard':'← Mis Sideboards');
     const zones=[['main','Mainboard','out'],['sideboard','Sideboard','in']];
     let current=rivalId?rivals(g).findIndex(m=>m.id===rivalId):0;
+    if(current<0&&recovered)current=0;
     if(current<0){
       app.append(back(),el('p','hint','Este rival ya no está en el Sideboard.'));
       return;
@@ -1116,15 +1354,20 @@
         const error=planError(g);
         if(error){msg.textContent=error;return}
         save.disabled=true;
+        const submitted=last;
+        app.inert=true;
         try{
           const res=await api(original?'PUT':'POST',{id:g.id,name:g.name,format:g.format,cover:g.cover,customRivals:g.customRivals,plans:g.plans,deck:g.deck});
+          try{if(submitted&&localStorage.getItem(key)===submitted)localStorage.removeItem(key)}catch{}
           await loadGuides();location.hash=res.id;
         }catch(e){msg.textContent=e.message;save.disabled=false}
+        finally{app.inert=false}
       },'create');
       return save;
     }
     let stockName='';
     function listStep(){
+      inPlans=false;
       app.replaceChildren();
       const heading=el('div','editor-heading'),metadata=el('div','deck-metadata'),imports=el('div','deck-imports');
       metadata.id='deck-metadata';
@@ -1153,11 +1396,11 @@
         toggle.setAttribute('aria-expanded',String(!!revealed.size));
       }
       heading.append(el('h1','',original?'Editar lista':'Crear Sideboard'),toggle);
-      app.append(back(),heading);
+      app.append(back(),heading,notice);
       const fields=el('div','edit-fields');
       const name=el('input'),format=el('select');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
-      name.oninput=()=>g.name=name.value;
+      name.oninput=()=>{g.name=name.value;autosave()};
       for(const f of formats){
         const option=el('option','',formatLabel(f));option.value=f;format.append(option);
       }
@@ -1167,7 +1410,7 @@
         g.format=format.value;g.plans={};g.customRivals=[];current=0;
         templates.hidden=!stockDecks[g.format]?.length;
         if(templates.open)fillTemplates();
-        updateOptions(formatLabelRow);
+        updateOptions(formatLabelRow);autosave();
       };
       const nameLabel=el('label','','Nombre del mazo'),formatLabelRow=el('label','','Formato');
       nameLabel.append(name);formatLabelRow.append(format);fields.append(nameLabel,formatLabelRow);
@@ -1182,7 +1425,7 @@
       msg.setAttribute('role','status');
       cover.setAttribute('aria-label','Carta de portada');
       art.alt='';coverRow.append(art,cover);
-      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1];updateOptions(coverRow)};
+      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1];updateOptions(coverRow);autosave()};
       function paint(){
         tokens.update(g.deck);
         columns.replaceChildren();cover.replaceChildren();
@@ -1290,6 +1533,7 @@
       paint();
     }
     function planStep(){
+      inPlans=true;
       app.replaceChildren();
       const picker=el('div','rivals'),workspace=el('div','planner'),right=el('div','plan-right');
       const msg=el('p','feedback');
@@ -1300,7 +1544,7 @@
       if(original){
         const backToDeck=link(original.id,'list','← Volver al Sideboard');
         backToDeck.onclick=e=>{
-          if(JSON.stringify(g)!==initial&&!confirm('Hay cambios sin guardar. ¿Volver al Sideboard y descartarlos?'))e.preventDefault();
+          if(!last&&JSON.stringify(fieldsOf(g))!==initial&&!confirm("No se pudo guardar el borrador. ¿Salir y perder los cambios?"))e.preventDefault();
         };
         navigation.append(backToDeck);
       }
@@ -1316,7 +1560,7 @@
       }
       strip.append(slide(-1),picker,slide(1));
       workspace.append(strip,right);
-      app.append(head,el('h1','',g.name),msg,workspace);
+      app.append(head,el('h1','',g.name),notice,msg,workspace);
       function rivalDialog(existing){
         const dialog=el('dialog','rival-dialog'),form=el('form');
         const title=existing?'Editar rival':'Añadir rival';
@@ -1369,6 +1613,7 @@
         picker.append(add);
         const rivalsList=rivals(g);
         if(!rivalsList.length){
+          autosave();
           msg.textContent='';save.disabled=false;
           right.append(el('p','hint','Pulsa + para añadir el primer rival de este formato.'));
           return;
@@ -1432,6 +1677,7 @@
 
         msg.className='feedback plan-feedback';
         function sync(){
+          autosave();
           msg.textContent=planError(g);
           save.disabled=!!msg.textContent;
           labels[current]();
@@ -1505,6 +1751,9 @@
         picker.scrollLeft+=rect.left-box.left+(rect.width-picker.clientWidth)/2;
         picker.scrollTop+=rect.top-box.top+(rect.height-picker.clientHeight)/2;
       }
+    }
+    if(startPlans&&recovered){
+      try{checkDeck(g.deck);if(!g.name.trim()||!g.cover)startPlans=false}catch{startPlans=false}
     }
     if(startPlans)planStep();else listStep();
   }
@@ -1720,7 +1969,10 @@
     const path='comparar/'+d.id;
     const choices=comparisonChoices(d,decks);
     const other=choices.find(row=>row.deck.id===otherId)?.deck;
-    const author=x=>x.mine?'Tu lista':x.author||'EasySideboard';
+    function author(x){
+      const label=el('small','',(x.mine?'Tu lista':x.author||'EasySideboard')+' · '+formatLabel(x.format));
+      return x.personal?identify(label,x.author,x.raw.authorId,x.raw.avatar):label;
+    }
     app.append(link(d.id,'back','← '+d.name),el('h1','','Comparar Sideboards'));
     if(!other){
       if(account)app.append(el('p','hint',account));
@@ -1734,7 +1986,7 @@
         const a=link(path+'/'+x.id,'compare-choice');
         const img=el('img');img.src=x.art;img.alt='';img.loading='lazy';
         const text=el('div');
-        text.append(el('b','',x.name),el('small','',author(x)+' · '+formatLabel(x.format)),
+        text.append(el('b','',x.name),author(x),
           el('small','',Math.floor(score)+' % de coincidencia · '+x.data.matchups.filter(m=>!m.pending).length+' emparejamientos preparados'));
         a.append(img,text,el('span','','›'));list.append(a);
       }
@@ -1753,7 +2005,7 @@
     labels.append(el('span','','Carta'));
     for(const x of [d,other]){
       const label=el('div');
-      label.append(el('small','',author(x)+' · '+formatLabel(x.format)),el('strong','',x.name));
+      label.append(author(x),el('strong','',x.name));
       labels.append(label);
     }
     app.append(el('p','hint','El número resaltado indica cuántas copias usa esa lista. El + muestra cuántas lleva de más.'),tools,labels,results);
@@ -1947,6 +2199,9 @@
         const individual=select.value!=='';
         const peers=individual?[row.peers[Number(select.value)]]:row.peers;
         groups.replaceChildren();
+        const chosen=individual?peers[0].deck:null;
+        selectedAuthor.replaceChildren();
+        if(chosen?.personal)selectedAuthor.append(authorLink(chosen));
         for(const zone of ['in','out']){
           const group=el('div'),heading=el('div','peer-card peer-label');
           heading.append(el('b','stat-'+zone.toUpperCase(),zone.toUpperCase()),el('span','',d.mine?'Tu lista':'Esta lista'),el('span','',individual?'Otra lista':'Media'));
@@ -1963,8 +2218,9 @@
         }
         groups.className='peer-groups'+(individual?' individual':'');
       }
+      const selectedAuthor=el('div','selected-author');
       select.onchange=update;select.value='';update();
-      box.append(select,groups,link(d.id+'/'+row.id,'source','Ver emparejamiento →'));
+      box.append(select,selectedAuthor,groups,link(d.id+'/'+row.id,'source','Ver emparejamiento →'));
       return box;
     }
 
@@ -2303,13 +2559,16 @@
     document.querySelector('dialog')?.close();
     app.replaceChildren();
     let [id,part,step,rivalId]=location.hash.slice(1).split('/');
-    for(const tab of ['sideboards','metagame']){
-      document.getElementById(tab).setAttribute('aria-current',tab===(id==='metagame'?'metagame':'sideboards')?'page':'false');
+    for(const tab of ['sideboards','social','metagame']){
+      document.getElementById(tab).setAttribute('aria-current',tab===(['metagame','social'].includes(id)?id:'sideboards')?'page':'false');
     }
     if(id==='metagame'){
       metagame(part,step);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
-    if(loadingCommunity&&/^(u-|crear|editar|mis-guias|login|perfil|registro|comparar)/.test(id)){app.append(el('p','','Cargando…'));return}
+    if(loadingCommunity&&/^(u-|social|crear|editar|mis-guias|login|perfil|registro|comparar)/.test(id)){app.append(el('p','','Cargando…'));return}
+    if(id==='social'){
+      social();document.title='Social | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
+    }
     if(id==='perfil'&&part){
       publicProfile(part);
       document.title='Perfil público | EasySideboard';
@@ -2323,7 +2582,7 @@
       window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(id==='registro'||id==='perfil'||id==='login'||(['crear','editar','mis-guias'].includes(id)&&!username)){
-      register(step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
+      register(part==='social'?'social':step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
       document.title='Cuenta | EasySideboard';window.scrollTo(0,0);return;
     }
     if(id==='mis-guias')selected=mine;

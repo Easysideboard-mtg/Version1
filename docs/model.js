@@ -253,3 +253,19 @@ function decklistURL(d){
  const {main,sideboard}=d.data.deck;
  return 'https://decklist.org/?'+new URLSearchParams({deckname:d.name,deckmain:lines(main),deckside:lines(sideboard)});
 }
+
+// Weight each vote equally, even when a creator has several sideboards.
+function socialSummary(library){
+ const recent=library.filter(d=>d.personal).sort((a,b)=>(b.raw.publishedAt||Date.parse(b.raw.date)||0)-(a.raw.publishedAt||Date.parse(a.raw.date)||0));
+ const creators=new Map();
+ for(const d of recent){
+  const {authorId,rating,ratingCount}=d.raw;
+  if(!creators.has(authorId))creators.set(authorId,{deck:d,count:0,points:0,votes:0});
+  const row=creators.get(authorId);
+  row.count++;
+  if(ratingCount){row.points+=Math.round(rating*ratingCount);row.votes+=ratingCount}
+ }
+ const ranking=[...creators.values()].map(row=>({...row,average:row.votes?row.points/row.votes:null}))
+  .sort((a,b)=>(b.average??-1)-(a.average??-1)||b.count-a.count||b.votes-a.votes||a.deck.author.localeCompare(b.deck.author,'es'));
+ return {recent,ranking};
+}
