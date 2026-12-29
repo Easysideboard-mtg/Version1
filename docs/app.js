@@ -1797,15 +1797,16 @@
     title.id='pdf-picker-title';
     dialog.setAttribute('aria-labelledby',title.id);
     dialog.append(title);
+    const exportLink=external(el('a','pdf-option decklist-export','Importar lista a Decklist.org'));
+    exportLink.href=decklistURL(d);
+    exportLink.onclick=()=>dialog.close();
     if(list){
-      const exportLink=external(el('a','pdf-option decklist-export','Exportar a Decklist.org'));
-      exportLink.href=decklistURL(d);
       const txt=el('a','pdf-option txt-download','Descargar TXT');
       txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
       txt.download=(formatLabel(d.format)+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
-      exportLink.onclick=txt.onclick=()=>dialog.close();
+      txt.onclick=()=>dialog.close();
       dialog.append(exportLink,txt);
-    }else for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
+    }else if(!d.template&&d.data.matchups.length)for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
       const option=button(label,async()=>{
         let art;
         if(interactive){
@@ -1821,6 +1822,7 @@
       },'pdf-option');
       dialog.append(option);
     }
+    if(!list)dialog.append(exportLink);
     dialog.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'));
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
@@ -2045,7 +2047,7 @@
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
     app.append(banner,pair);
-    if(!d.template&&data.matchups.length){
+    if(data.deck.main.length){
       const download=button('Descargar',()=>chooseDownload(d),'pdf-download');
       download.setAttribute('aria-haspopup','dialog');
       app.append(download);
