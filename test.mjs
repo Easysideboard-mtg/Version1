@@ -13,6 +13,7 @@ db.exec(read('drizzle/0004_follows.sql','utf8'));
 db.exec(read('drizzle/0005_ratings.sql','utf8'));
 db.exec(read('drizzle/0006_catalog_views.sql','utf8'));
 db.exec(read('drizzle/0007_site_banner.sql','utf8'));
+db.exec(read('drizzle/0008_site_visits.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -860,6 +861,20 @@ assert.equal(stats.guides,db.prepare('SELECT count(*) AS n FROM guides').get().n
 const normal=await (await adminRequest('register',{name:'RegularAccount',password:crypto.randomUUID(),admin:true})).json();
 assert(!(await (await adminRequest('profile',undefined,normal.session)).json()).admin);
 console.log('Administrator activation and role isolation OK');
+const visits=async()=> (await adminRequest('admin/visits',undefined,activated.session)).json();
+assert.equal((await adminRequest('admin/visits')).status,403);
+assert.equal((await adminRequest('admin/visits',undefined,normal.session)).status,403);
+assert.equal((await adminRequest('visit',{visit:'invalid'})).status,400);
+const visitId=crypto.randomUUID();
+db.prepare('INSERT INTO site_visits VALUES(?,?,NULL)').run('2000-01-01',visitId);
+for(const token of ['',normal.session,normal.session,'']){
+ assert.equal((await adminRequest('visit',{visit:visitId,name:'Spoof'},token)).status,200);
+}
+assert.equal(db.prepare('SELECT count(*) AS n FROM site_visits').get().n,1);
+await adminRequest('visit',{visit:crypto.randomUUID(),owner:'fake'});
+await adminRequest('visit',{visit:crypto.randomUUID()},normal.session);
+const report=await visits();
+assert.deepEqual(report.rows,[{day:report.today,name:'RegularAccount',visits:2},{day:report.today,name:null,visits:1}]);
 const directory=async()=> (await adminRequest('admin/users',undefined,activated.session)).json();
 const removeAdmin=(path,data,token=activated.session)=>adminRequest('admin/'+path,data,token,'DELETE');
 assert.equal((await adminRequest('admin/users')).status,403);
@@ -888,6 +903,7 @@ await adminRequest('rating',{id:remaining,score:4},activated.session);
 await adminRequest('follow',{id:remaining,follow:true},activated.session);
 assert.equal((await removeAdmin('users',victim)).status,200);
 assert(!(await directory()).some(u=>u.id===userId));
+assert.deepEqual((await visits()).rows,[{day:report.today,name:null,visits:3}]);
 assert.equal((await adminRequest('guides',undefined,normal.session)).status,401);
 assert.equal(db.prepare('SELECT count(*) n FROM guides WHERE id=?').get(remaining).n,0);
 assert.equal(db.prepare('SELECT count(*) n FROM ratings WHERE guide=?').get(remaining).n,0);

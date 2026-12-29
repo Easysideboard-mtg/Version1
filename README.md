@@ -39,3 +39,9 @@ La web comprueba el JSON al abrir cada pestaña y cada 30 minutos mientras está
 El índice de fichas se genera desde Oracle Cards de Scryfall. Para regenerarlo, descargar el archivo JSONL comprimido que indica `jsonl_download_uri` en https://api.scryfall.com/bulk-data/oracle-cards y ejecutar `python3 build-tokens.py /ruta/oracle.jsonl.gz`. El script consulta las impresiones relacionadas que faltan mediante la API de colecciones. El desplegable muestra tipos de ficha, sin estimar cantidades de juego.
 
 La exportación a Decklist.org usa su enlace directo con los parámetros deckname, deckmain y deckside. Solo se abre al pulsar la opción de exportación.
+
+### Visitas a la web
+
+El panel de administración muestra sesiones por día en horario de Madrid para los últimos 7 o 30 días. Cada pestaña usa un identificador aleatorio en sessionStorage, que se renueva al cambiar de día, al cerrar sesión o tras 30 minutos de inactividad. Al iniciar sesión se asocia la visita actual con la cuenta. Las recargas y la navegación interna mantienen el recuento. El gráfico requiere JavaScript y no filtra bots.
+
+La migración 0008 añade site_visits. El registro guarda día, identificador de visita y referencia opcional al perfil, sin IP ni historial de páginas. Al borrar la cuenta se elimina su asociación. Cada nueva visita limpia los datos anteriores a la ventana de 30 días. Solo el administrador puede consultar el desglose. Las visitas anteriores a la implantación no están disponibles.

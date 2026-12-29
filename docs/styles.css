@@ -896,3 +896,36 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
  .position-column section h2{padding:9px;font-size:18px}
  .position-column .swap{padding-top:36px}
 }
+
+/* Admin traffic */
+.visit-chart{margin-bottom:20px;padding:clamp(12px,2vw,24px);background:#0d120b}
+.visit-heading,.visit-controls,.visit-detail li{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.visit-heading{flex-wrap:wrap}
+.visit-heading h2{padding:0;background:none}
+.visit-controls button{width:auto;min-height:40px;white-space:nowrap;justify-content:center;padding:8px 11px;font-size:14px;border:1px solid var(--line);border-radius:5px}
+.visit-controls button[aria-pressed=true]{background:var(--acid);color:var(--black);font-weight:700}
+.visit-controls button:hover{border-color:var(--acid)}
+.visit-totals{display:grid;grid-template-columns:1fr 1fr 1.3fr;margin:24px 0 16px}
+.visit-totals dt,.visit-date,.visit-body small{color:var(--muted);font-size:14px}
+.visit-totals dd{margin:2px 0;font:800 clamp(28px,4vw,42px)/1 var(--display)}
+.visit-totals>div:first-child dd,.visit-detail b,.visit-day[aria-pressed=true]{color:var(--acid)}
+.visit-scroll{overflow-x:auto;scrollbar-color:#58694b #11170e;scrollbar-width:thin}
+.visit-bars{display:flex;min-width:100%;width:max-content;background:repeating-linear-gradient(to top,transparent 0 34px,#ffffff12 34px 35px) 0 28px/100% 140px no-repeat}
+.visit-day{border:0;gap:0;flex:1;min-width:48px;display:grid;grid-template-rows:28px 140px 32px;align-items:center;justify-items:center;padding:0 3px;font-size:14px;outline-offset:-2px}
+.visit-day[aria-pressed=true]{background:#c0ff1609;border-radius:6px}
+.visit-fill{display:block;align-self:end;width:58%;max-width:48px;height:var(--level);min-height:2px;border-radius:5px 5px 0 0;background:linear-gradient(#a0d335,#557720)}
+.visit-day[aria-pressed=true] .visit-fill{background:linear-gradient(var(--acid),#85b420)}
+.visit-day[aria-pressed=true] .visit-date{color:var(--acid)}
+.visit-detail{margin:12px 0;padding:12px 14px;border-left:3px solid var(--acid);background:#171f11;border-radius:4px}
+.visit-detail strong{display:block}
+.visit-detail strong:first-letter{text-transform:uppercase}
+.visit-detail ul{margin:0;padding:0;max-height:200px;overflow:auto}
+.visit-detail li{padding-top:6px;font-size:14px;overflow-wrap:anywhere}
+.visit-detail b{white-space:nowrap}
+.visit-body small{display:block;font-size:13px}
+@media(max-width:600px){
+ .visit-day{min-width:37px;padding:0;font-size:13px}
+ .visit-date{font-size:12px}
+ .visit-totals dt,.visit-controls button{font-size:13px}
+ .visit-controls button{padding:9px}
+}

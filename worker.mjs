@@ -50,6 +50,7 @@ function cleanGuide(g){
   return {name:g.name.trim(),format:g.format,cover:g.cover,deck,plans,customRivals,date:new Date().toISOString().slice(0,10)};
  }catch{return}
 }
+const madridDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'});
 const pagesOrigin='https://easysideboard-mtg.github.io';
 async function handle(req,db,url,pages,env){
  const path=url.pathname.slice(5),method=req.method,now=Date.now();
@@ -78,6 +79,30 @@ async function handle(req,db,url,pages,env){
  const owner=session?.owner||native;
  const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
  const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
+ if(path==='visit'||path==='admin/visits'){
+  const today=madridDay.format(now);
+  const start=new Date(Date.parse(today)-29*86400000).toISOString().slice(0,10);
+  if(path==='visit'&&method==='POST'){
+   if(typeof body.visit!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(body.visit))return fail('Visita no válida.');
+   // A sign-in upgrades the current anonymous visit without adding a second visit.
+   await db.batch([
+    st(`INSERT INTO site_visits(day,visit_id,owner) VALUES(?,?,?)
+        ON CONFLICT(day,visit_id) DO UPDATE SET owner=excluded.owner
+        WHERE site_visits.owner IS NULL AND excluded.owner IS NOT NULL`,today,body.visit,profile?owner:null),
+    st('DELETE FROM site_visits WHERE day<?',start)
+   ]);
+   return json({ok:true});
+  }
+  if(path==='admin/visits'&&method==='GET'){
+   if(!isAdmin)return fail('Solo para administradores.',403);
+   const {results}=await st(`SELECT v.day,p.name,COUNT(*) AS visits
+     FROM site_visits v LEFT JOIN profiles p ON p.owner=v.owner
+     WHERE v.day BETWEEN ? AND ? GROUP BY v.day,p.owner,p.name
+     ORDER BY v.day,visits DESC,p.name`,start,today).all();
+   return json({today,rows:results});
+  }
+  return fail('Método no válido.',405);
+ }
  if(path==='admin/banner'){
   if(!isAdmin)return fail('Solo para administradores.',403);
   if(method==='DELETE'){
@@ -123,6 +148,7 @@ async function handle(req,db,url,pages,env){
    st('DELETE FROM follows WHERE follower=? OR followed=?',user,user),
    st('DELETE FROM guides WHERE owner=?',user),
    st('DELETE FROM accounts WHERE owner=?',user),
+   st('UPDATE site_visits SET owner=NULL WHERE owner=?',user),
    st('DELETE FROM profiles WHERE owner=?',user)
   ]);
   return json({ok:true});

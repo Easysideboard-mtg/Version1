@@ -241,6 +241,102 @@
     }
     return panel;
   }
+  // One random identifier per tab session, independent of the authentication token.
+  const visitKey='EasySideboard.visit';
+  let lastVisit,visitRequest;
+  function trackVisit(force=false){
+    if(loading||document.visibilityState!=='visible')return;
+    if(!lastVisit){
+      try{lastVisit=JSON.parse(sessionStorage.getItem(visitKey))}catch{}
+    }
+    const now=Date.now(),day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(now);
+    const fresh=!lastVisit?.id||lastVisit.day!==day||now-lastVisit.time>=1800000;
+    if(fresh)lastVisit={id:crypto.randomUUID(),day};
+    lastVisit.time=now;
+    try{sessionStorage.setItem(visitKey,JSON.stringify(lastVisit))}catch{}
+    if(fresh||force||!visitRequest){
+      visitRequest=api('POST',{visit:lastVisit.id},'/api/visit').catch(()=>{visitRequest=null});
+    }
+  }
+  document.addEventListener?.('visibilitychange',()=>trackVisit());
+  window.addEventListener?.('hashchange',()=>trackVisit());
+  function visitActivity(){
+    if(!lastVisit||Date.now()-lastVisit.time>=60000)trackVisit();
+  }
+  for(const event of ['pointerdown','keydown','scroll']){
+    window.addEventListener?.(event,visitActivity,{passive:true});
+  }
+  function visitChart(){
+    const panel=el('section','visit-chart'),header=el('div','visit-heading'),controls=el('div','visit-controls');
+    const body=el('div','visit-body'),update=button('Actualizar',load,'visit-refresh');
+    header.append(el('h2','','Visitas a la web'),controls);
+    const options=[7,30].map(n=>button(n+' días',()=>{period=n;render()},'visit-period'));
+    controls.append(...options,update);
+    panel.append(header,body);
+    let period=7,days=[];
+    const number=n=>n.toLocaleString('es-ES');
+    const label=n=>number(n)+(n===1?' visita':' visitas');
+    async function load(){
+      update.disabled=true;
+      body.replaceChildren(el('p','hint','Cargando visitas…'));
+      try{
+        await visitRequest;
+        const {today,rows}=await api('GET',null,'/api/admin/visits');
+        const byDay=new Map();
+        for(const row of rows){
+          if(!byDay.has(row.day))byDay.set(row.day,[]);
+          byDay.get(row.day).push(row);
+        }
+        days=Array.from({length:30},(_,i)=>{
+          const date=new Date(Date.parse(today)-(29-i)*86400000);
+          const visitors=byDay.get(date.toISOString().slice(0,10))||[];
+          return {date,visitors,count:visitors.reduce((n,r)=>n+r.visits,0)};
+        });
+        render();
+      }catch{body.replaceChildren(el('p','hint','No se han podido cargar las visitas. Pulsa Actualizar para reintentar.'))}
+      finally{update.disabled=false}
+    }
+    function render(){
+      if(!days.length)return;
+      options.forEach((b,i)=>b.setAttribute('aria-pressed',String(period===[7,30][i])));
+      const visible=days.slice(-period),max=Math.max(1,...visible.map(d=>d.count));
+      const totals=el('dl','visit-totals'),graph=el('div','visit-bars'),detail=el('div','visit-detail');
+      for(const [title,count] of [['Hoy',days.at(-1).count],['Ayer',days.at(-2).count],['Últimos '+period+' días',visible.reduce((n,d)=>n+d.count,0)]]){
+        const stat=el('div');
+        stat.append(el('dt','',title),el('dd','',number(count)));totals.append(stat);
+      }
+      graph.setAttribute('role','group');graph.setAttribute('aria-label','Visitas diarias');
+      detail.setAttribute('aria-live','polite');
+      const buttons=[];
+      function show(i){
+        const {visitors,count}=visible[i];
+        buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+        const list=el('ul'),title=el('strong','',buttons[i].getAttribute('aria-label'));
+        for(const row of visitors){
+          const item=el('li');
+          item.append(el('span','',row.name??'usuario no registrado'),el('b','',label(row.visits)));
+          list.append(item);
+        }
+        detail.replaceChildren(title,list);
+      }
+      visible.forEach(({date,count},i)=>{
+        const full=date.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+        const short=date.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',timeZone:'UTC'});
+        const b=button('',()=>show(i),'visit-day'),bar=el('span','visit-fill');
+        bar.style.setProperty('--level',count/max*100+'%');
+        b.setAttribute('aria-label',full+' · '+label(count));
+        b.onmouseenter=b.onfocus=()=>show(i);
+        b.append(el('b','',number(count)),bar,el('span','visit-date',short));
+        buttons.push(b);graph.append(b);
+      });
+      const scroll=el('div','visit-scroll');scroll.append(graph);
+      body.replaceChildren(totals,scroll,detail,el('small','','Hora de Madrid · Una visita por sesión y día. La sesión se reinicia tras 30 minutos de inactividad.'));
+      show(visible.length-1);
+      scroll.scrollLeft=scroll.scrollWidth;
+    }
+    load();
+    return panel;
+  }
   function adminDirectory(){
     const panel=el('section','admin-directory'),search=el('input'),list=el('div'),status=el('p','hint','Cargando usuarios…');
     search.type='search';search.placeholder='Buscar usuario o Sideboard';
@@ -351,7 +447,7 @@
         stat.append(el('dt','',label),el('dd','',String(count)));summary.append(stat);
       }
       app.append(el('h2','','Administración'),summary);
-      app.append(bannerEditor());
+      app.append(visitChart(),bannerEditor());
       adminDirectory();
     }
     if(account)app.append(el('p','hint',account));
@@ -416,6 +512,8 @@
     return button('Cerrar sesión',async()=>{
         try{
           const r=await api('POST',{},'/api/logout');
+          lastVisit=null;
+          try{sessionStorage.removeItem(visitKey)}catch{}
           if(r.platform)window.open('/signout-with-chatgpt?returnTo=/','_top');
           else location.replace(location.pathname+'?logout='+Date.now());
         }catch(e){msg.textContent=e.message}
@@ -484,7 +582,7 @@
         if(nextPassword)next='perfil';
         const verified=await api('GET',null,'/api/profile');
         if(!verified.name)throw Error('No se pudo mantener la sesión. Abre el sitio en una pestaña independiente y permite las cookies.');
-        profileInfo=verified;username=result.name;platform=verified.platform;showUser();
+        profileInfo=verified;username=result.name;platform=verified.platform;showUser();trackVisit(true);
         await loadGuides();
         if(location.hash==='#'+next)route();else location.hash=next;
       }catch(err){msg.textContent=err.message;save.disabled=false}
@@ -615,7 +713,7 @@
       const user=await api('GET',null,'/api/profile');
       profileInfo=user;username=user.name||'';platform=user.platform;
     }catch{account='No se pudo consultar la sesión.'}
-    loading=false;showUser();
+    loading=false;showUser();trackVisit(true);
     await loadGuides();
     if(!location.hash||/^#(u-|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar)/.test(location.hash))route(true);
   }
