@@ -796,3 +796,8 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
  .rival-chart li{flex-basis:44px}
  .rival-chart .stat-name{font-size:13px}
 }
+.create.next-matchups{margin-top:0;text-transform:none;font-size:14px;letter-spacing:0}
+@media(max-width:480px){
+ .create.next-matchups{width:100%;justify-content:center;gap:8px;padding:10px 6px;font-size:clamp(12px,3.55vw,14px)}
+ .next-matchups svg{width:25px;height:23px}
+}
