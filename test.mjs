@@ -240,7 +240,12 @@ formatSelect.value='Modern';formatSelect.onchange();
 templatePicker.c[1].c[0].onclick();
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
-for(const board of by("div").filter(n=>n.className==="board"&&n.c.some(r=>r.className==="edit-row"))){
+assert(!by('a').some(a=>a.href===stockDecks.Modern[0].url));
+assert(by('details').every(d=>d.className.includes('stock-picker')));
+const editorPanels=by('div').find(n=>n.className==='plans deck-list').c;
+assert.deepEqual(editorPanels.map(panel=>panel.className),['board main','board side']);
+for(const panel of editorPanels){
+ const board=panel.c.find(n=>n.className==='card-rows');
  const card=board.c.find(r=>r.className==="edit-row").c[0];
  card.isConnected=true;
  card.onpointerenter({pointerType:"mouse",clientX:120,clientY:100});

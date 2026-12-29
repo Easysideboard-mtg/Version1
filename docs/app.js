@@ -1047,10 +1047,11 @@
         for(const n of all)cover.append(el('option','',n));
         cover.value=g.cover;cover.onchange();
         for(const [zone,title] of zones){
-          const panel=el('div','board'),rows=g.deck[zone];
+          const panel=el('div',zone==='main'?'board main':'board side'),rows=g.deck[zone];
+          const cards=el('div','card-rows');
           panel.append(el('h2','',title+' · '+total(rows)));
           if(!rows.length)panel.append(el('p','hint','Añade cartas desde el buscador.'));
-          for(const c of groupedRows(panel,rows)){
+          for(const c of groupedRows(cards,rows)){
             const row=el('div','edit-row');
             const card=el('div','edit-card'),img=thumbnail(c.name);
             img.title='';
@@ -1063,8 +1064,9 @@
               if(step>0)row.append(el('b','',c.quantity));
               row.append(btn);
             }
-            panel.append(row);
+            cards.append(row);
           }
+          panel.append(cards);
           columns.append(panel);
         }
       }
@@ -1074,8 +1076,7 @@
         msg.textContent='';paint();
       }
       const templates=el('details','stock-picker'),summary=el('summary','','Nueva plantilla');
-      const choices=el('div','stock-choices'),credit=el('div','stock-credit');
-      credit.setAttribute('role','status');
+      const choices=el('div','stock-choices');
       templates.append(summary,choices);
       templates.hidden=!stockDecks[g.format]?.length;
       function fillTemplates(){
@@ -1094,9 +1095,6 @@
             g.plans={};current=0;
             reset();
             paint();templates.open=false;paste.open=false;msg.textContent='';
-            const source=external(el('a','',t.name+' · '+t.place+' · '+t.event+' · '+date+' ↗'));
-            source.href=t.url;
-            credit.replaceChildren(source);
             summary.focus({preventScroll:true});
           },'stock-choice');
           const img=el('img'),label=el('span'),date=t.date.split('-').reverse().join('/');
@@ -1107,7 +1105,7 @@
         }
       }
       templates.ontoggle=()=>{if(templates.open)fillTemplates()};
-      const paste=el('details','paste'),inputs=zones.map(([,title])=>{
+      const paste=el('details','stock-picker paste'),inputs=zones.map(([,title])=>{
         const area=el('textarea');area.placeholder=title+' · 4 Lightning Bolt';area.setAttribute('aria-label',title);return area;
       });
       paste.append(el('summary','','Importar una lista de texto'),...inputs,button('Importar lista',async()=>{
@@ -1116,7 +1114,7 @@
           if(!draft.main.length)throw Error('Pega primero la lista principal.');
           await resolveCards(draft,t=>msg.textContent=t);
           if(g.deck.main.length&&!confirm('¿Sustituir la lista actual por la importada?'))return;
-          g.deck=draft;stockName='';credit.replaceChildren();paint();paste.open=false;msg.textContent='';
+          g.deck=draft;stockName='';paint();templates.open=false;paste.open=false;msg.textContent='';
         }catch(e){msg.textContent=e.message}
       }));
       function validateList(){
@@ -1135,7 +1133,7 @@
       actions.append(next);
       if(original)actions.append(saveButton(msg,validateList));
       app.append(fields,coverRow,tools);
-      if(!original)app.append(templates,credit);
+      if(!original)app.append(templates);
       app.append(paste,msg,actions,columns);
       paint();
     }
