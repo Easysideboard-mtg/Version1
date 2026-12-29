@@ -531,7 +531,7 @@
     const box=el('aside','announcements'),head=el('div'),news=el('p');
     box.setAttribute('aria-label','Novedades');
     head.append(el('strong','','EasySideboard está en fase beta'),button('Feedback y errores',feedbackDialog,'feedback-open'));
-    news.append('Ya puedes entrar en ',link('social','','Social'),' para ver los últimos sides de la comunidad, buscar usuarios y seguirlos.');
+    news.append(el('b','news-heading','Últimas actualizaciones'),'Ya puedes entrar en ',link('social','','Social'),' para ver los últimos sides de la comunidad, buscar usuarios y seguirlos.');
     box.append(head,news);
     return box;
   }

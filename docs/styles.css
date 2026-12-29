@@ -1034,12 +1034,13 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .draft-notice .draft-discard{background:none;color:inherit;padding:5px 0;border:0;text-decoration:underline;text-underline-offset:3px;font-size:inherit;min-height:0}
 
 /* Home announcements and private feedback */
-main.shell:has(>.poster)>.announcements{width:100%;padding:12px calc((100% - var(--content))/2);border-top:3px solid var(--acid);background:linear-gradient(100deg,#c0ff1617,#c0ff1604)}
+main.shell:has(>.poster)>.announcements{width:100%;padding:12px calc((100% - var(--content))/2);border-block:3px solid var(--acid);background:linear-gradient(100deg,#c0ff1617,#c0ff1604)}
 .announcements>div,.feedback-list article>div{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
 .announcements strong{font:800 21px/1.1 var(--display);color:var(--acid)}
 .feedback-open{padding:7px 12px;border-radius:6px;color:var(--black);background:var(--acid);font-size:13px;font-weight:750}
 .feedback-open:hover{background:#ddff86}
 .announcements p{font-size:14px;color:#d4dbcf;margin-top:5px}
+.news-heading{display:block;color:var(--acid);font:800 17px/1.25 var(--display);margin:8px 0 2px}
 .announcements a{color:var(--acid);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .announcements+.filters{margin-top:12px}
 .feedback-dialog .hint,.feedback-inbox .hint{font-size:14px;margin:12px 0}
