@@ -1791,13 +1791,21 @@
     }
     return {box,update};
   }
-  function chooseDownload(d){
+  function chooseDownload(d,list=false){
     const dialog=el('dialog','pdf-picker');
     const title=el('h2','','¿Cómo quieres descargarlo?');
     title.id='pdf-picker-title';
     dialog.setAttribute('aria-labelledby',title.id);
     dialog.append(title);
-    if(!d.template&&d.data.matchups.length)for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
+    if(list){
+      const exportLink=external(el('a','pdf-option decklist-export','Exportar a Decklist.org'));
+      exportLink.href=decklistURL(d);
+      const txt=el('a','pdf-option txt-download','Descargar TXT');
+      txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
+      txt.download=(formatLabel(d.format)+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
+      exportLink.onclick=txt.onclick=()=>dialog.close();
+      dialog.append(exportLink,txt);
+    }else for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
       const option=button(label,async()=>{
         let art;
         if(interactive){
@@ -1813,10 +1821,7 @@
       },'pdf-option');
       dialog.append(option);
     }
-    const exportLink=external(el('a','pdf-option decklist-export','Exportar a Decklist.org'));
-    exportLink.href=decklistURL(d);
-    exportLink.onclick=()=>dialog.close();
-    dialog.append(exportLink,button('Cancelar',()=>dialog.close(),'pdf-cancel'));
+    dialog.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'));
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
@@ -2040,7 +2045,7 @@
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
     app.append(banner,pair);
-    if(data.deck.main.length){
+    if(!d.template&&data.matchups.length){
       const download=button('Descargar',()=>chooseDownload(d),'pdf-download');
       download.setAttribute('aria-haspopup','dialog');
       app.append(download);
@@ -2257,14 +2262,12 @@
         if(list){
           const title=el('h1','list-title');
           title.append(el('span','',d.name),el('span','','Lista del mazo'));
-          const header=el('div','list-heading'),txt=el('a','create txt-download','↓ Descargar TXT');
-          txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
-          txt.download=(formatLabel(d.format)+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
           const actions=el('div','list-actions');
-          actions.append(txt);
+          const download=button('Descargar',()=>chooseDownload(d,true),'pdf-download');
+          download.setAttribute('aria-haspopup','dialog');
+          actions.append(download);
           if(d.mine)actions.append(link('editar/'+d.id,'create','Editar lista'));
-          header.append(title,actions);
-          app.append(header);
+          app.append(title,actions);
         }else{
           const banner=el('div','hero deck-banner rival-banner'),title=el('h1');
           const deckArt=el('img','cover-art'),rivalArt=thumbnail(m.cover||signature[m.id]);

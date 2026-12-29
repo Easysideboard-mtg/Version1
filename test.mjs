@@ -39,13 +39,24 @@ assert(deckTokens({main:[],sideboard:[{name:'Ajani, Nacatl Pariah'}]}).some(t=>t
 assert.deepEqual(deckTokens({main:[{name:'Lightning Bolt'}],sideboard:[]}),[]);
 const by=t=>nodes.filter(n=>n.tag===t);
 function checkTxt(deck,ownerId){
- const actions=by('div').find(n=>n.className==='list-actions').c;
+ const bar=by('div').find(n=>n.className==='list-actions'),actions=bar.c;
  assert.equal(actions.length,ownerId?2:1);
  if(ownerId){
   assert.equal(actions[1].textContent,'Editar lista');
   assert.equal(actions[1].href,'#editar/'+ownerId);
  }
- const link=by('a').find(n=>n.download?.endsWith('.txt'));
+ assert.equal(actions[0].textContent,'Descargar');
+ assert.equal(root.c[root.c.indexOf(bar)+1].className,'plans deck-list');
+ actions[0].onclick();
+ const options=by('dialog').at(-1).c.slice(1,-1);
+ assert.deepEqual(options.map(n=>n.textContent),['Exportar a Decklist.org','Descargar TXT']);
+ const [exportLink,link]=options;
+ assert.equal(exportLink.target,'_blank');
+ const url=new URL(exportLink.href);
+ assert.equal(url.origin,'https://decklist.org');
+ assert.deepEqual(parseDeckText(url.searchParams.get('deckmain'),url.searchParams.get('deckside')),deck);
+ assert(link.download.endsWith('.txt'));
+ link.onclick();
  assert(link&&link.textContent.includes('Descargar TXT'));
  const raw=decodeURIComponent(link.href.split(',')[1]);
  assert.deepEqual(parseDeckText(raw),deck);
@@ -426,9 +437,7 @@ assert(by('a').some(a=>a.href==='#editar/'+id));
 const download=btn('Descargar');
 assert.equal(by('button').filter(b=>b.className==='pdf-download').length,1);
 download.onclick();
-const decklistLink=by('a').find(n=>n.className?.includes('decklist-export'));
-assert.equal(decklistLink.target,'_blank');
-assert.equal(new URL(decklistLink.href).origin,'https://decklist.org');
+assert(!by('a').some(n=>n.className?.includes('decklist-export')));
 assert.deepEqual(by('button').filter(b=>b.className==='pdf-option').map(b=>b.textContent),['A4 para imprimir','PDF interactivo para el móvil']);
 btn('Cancelar').onclick();
 assert.deepEqual(root.c[root.c.indexOf(download)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil']);
