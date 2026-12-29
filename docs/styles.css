@@ -197,7 +197,7 @@ button:disabled{opacity:.42;cursor:default}
 /* Editor */
 .edit-fields{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .edit-fields{grid-template-columns:minmax(0,2fr) minmax(160px,1fr);margin:24px 0 14px}
-.edit-fields label,.cover-picker label{font-size:14px;font-weight:650;color:#ccd5c4;min-width:0}
+.edit-fields label{font-size:14px;font-weight:650;color:#ccd5c4;min-width:0}
 .edit-fields input,.edit-fields select,.cover-picker select{font-size:16px;color:white}
 .card-targets{margin-bottom:9px}
 .card-targets [aria-pressed=true]{background:var(--acid);border-color:var(--acid);color:var(--black)}
@@ -216,7 +216,8 @@ button:disabled{opacity:.42;cursor:default}
 .paste[open]>button{margin-left:12px}
 .paste+.feedback:empty{display:none}
 .paste+.feedback+.actions{margin-top:16px}
-.cover-picker label{flex:1}
+.cover-picker select{flex:1;min-width:0;margin:0}
+@media(max-width:420px){.cover-picker img[hidden]+select{font-size:clamp(12px,3.8vw,16px);padding-inline:7px}}
 .cover-picker img{width:120px;height:78px;border-radius:4px;object-fit:cover}
 .feedback{color:#ffac98;font-size:15px;min-height:20px;margin:10px 0}
 .board{padding:10px;background:#11160f;border-radius:6px;border:1px solid var(--line)}

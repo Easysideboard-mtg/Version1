@@ -1036,14 +1036,14 @@
       const {tools,reset}=deckSearch(zones,change);
       const msg=el('p','feedback'),columns=el('div','plans deck-list'),cover=el('select'),art=el('img'),coverRow=el('div','cover-picker');
       msg.setAttribute('role','status');
-      const label=el('label','','Carta de portada');
-      label.append(cover);art.alt='';coverRow.append(art,label);
+      cover.setAttribute('aria-label','Carta de portada');
+      art.alt='';coverRow.append(art,cover);
       cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1]};
       function paint(){
         columns.replaceChildren();cover.replaceChildren();
         const all=[...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
         if(!all.includes(g.cover))g.cover='';
-        const placeholder=el('option','','Elige una carta de tu lista');placeholder.value='';cover.append(placeholder);
+        const placeholder=el('option','','Elige una carta de tu lista para la portada');placeholder.value='';cover.append(placeholder);
         for(const n of all)cover.append(el('option','',n));
         cover.value=g.cover;cover.onchange();
         for(const [zone,title] of zones){

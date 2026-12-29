@@ -210,6 +210,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
  }
 }
 visit('crear');
+assert.equal(by('select')[1].c[0].textContent,'Elige una carta de tu lista para la portada');
 const templatePicker=by('details')[0];
 assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
 assert.equal(by('details')[1].c[0].textContent,'Importar una lista de texto');
