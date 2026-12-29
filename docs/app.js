@@ -586,7 +586,7 @@
       else if(formats.includes(selected)&&list.length)results.append(el('small','hint','Metajuego del 24/12/2026 · Revisa cada plan antes de jugar.'));
     }
   }
-  let refreshMetagame,hideOpponent,metaTimer;
+  let refreshMetagame,refreshComparison,hideOpponent,metaTimer;
   document.addEventListener?.('pointerdown',e=>{
     if(!e.target.closest('.pair-slot'))hideOpponent?.();
   });
@@ -607,6 +607,7 @@
     }catch{account='No se han podido cargar los Sideboards de usuarios.'}
     loadingCommunity=false;
     refreshMetagame?.();
+    refreshComparison?.();
   }
   async function restore(){
     try{
@@ -1691,6 +1692,55 @@
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
+  function showCommunityStats(d,opponents){
+    const section=el('section','swap-stats peer-stats');
+    section.setAttribute('aria-live','polite');
+    app.append(section);
+    const number=new Intl.NumberFormat('es-ES',{maximumFractionDigits:2});
+    const percent=new Intl.NumberFormat('es-ES',{style:'percent',maximumFractionDigits:1});
+    const countLabel=n=>n+(n===1?' lista':' listas');
+    function draw(){
+      const title=el('h2','','IN · Comparativa');
+      section.replaceChildren(title);
+      if(loadingCommunity||account){
+        section.append(el('p','hint',loadingCommunity?'Cargando listas…':account));
+        return;
+      }
+      const result=communityStats(d,opponents,decks);
+      if(!result.rows.length){
+        section.append(el('p','hint','Todavía no hay otras listas de nombre similar en '+formatLabel(d.format)+' con rivales en común.'));
+        return;
+      }
+      title.append(el('small','',countLabel(result.lists)));
+      const table=el('table'),head=el('thead'),headers=el('tr'),body=el('tbody');
+      for(const text of ['Rival',d.mine?'Tu lista':'Esta lista','Media','Similitud'])headers.append(el('th','',text));
+      head.append(headers);
+      for(const row of [result,...result.rows]){
+        const summary=row===result;
+        const tr=el('tr'),label=el('th');
+        label.scope='row';
+        if(summary)label.textContent='Media por rival';
+        else{
+          const entry=link(d.id+'/'+row.id,'peer-rival'),text=el('span','',row.name);
+          const art=el('span','stat-art');
+          art.append(thumbnail(row.cover||signature[row.id]));
+          text.append(el('small','',countLabel(row.lists)));
+          entry.append(art,text);label.append(entry);
+        }
+        const score=el('td','peer-score',percent.format(row.similarity));
+        score.style.setProperty('--score',row.similarity*100+'%');
+        score.style.setProperty('--tone','hsl('+Math.round(112*row.similarity)+' 90% 64%)');
+        tr.append(label,el('td','',number.format(row.count)),el('td','',number.format(row.average)),score);
+        body.append(tr);
+      }
+      table.append(head,body);section.append(table);
+      const info=el('details','peer-info');
+      info.append(el('summary','','Cómo se calcula'),el('p','','Se comparan las copias que entran contra cada rival en otras listas del mismo formato con al menos un 80 % de coincidencia en el nombre. «Sin cambios» cuenta como cero. Los planes pendientes quedan fuera. La similitud divide la cifra menor entre la mayor. La primera fila promedia los rivales comparados, con el mismo peso para cada uno.'));
+      section.append(info);
+    }
+    refreshComparison=draw;
+    draw();
+  }
   function showStats(d){
     const stats=sideboardStats(d.data);
     const n=stats.opponents.length;
@@ -1740,6 +1790,7 @@
     const columns=el('div','stat-columns');
     columns.append(ranking(stats.incoming,'Cartas que entran','IN'),ranking(stats.outgoing,'Cartas que salen','OUT'));
     app.append(columns,ranking(stats.opponents,'Cartas que entran por rival','IN',false));
+    showCommunityStats(d,stats.opponents);
   }
   function opponents(d,statsOpen){
     const banner=el('div','hero deck-banner');
@@ -1956,6 +2007,7 @@
     hideOpponent?.();
     clearInterval(metaTimer);
     refreshMetagame=undefined;
+    refreshComparison=undefined;
     hideCard();
     document.querySelector('dialog')?.close();
     app.replaceChildren();

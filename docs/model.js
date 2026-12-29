@@ -126,3 +126,57 @@ function sideboardStats({deck,matchups}){
  const descending=(a,b)=>b.count-a.count||a.name.localeCompare(b.name,'es');
  return {incoming:[...incoming.values()].sort(descending),outgoing:[...outgoing.values()].sort(descending),opponents:opponents.sort(descending)};
 }
+
+// Compare archetype names after removing common labels added when copying a list.
+function archetypeKey(name,format){
+ const words=name.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase()
+  .replace(/^(?:copia de\s+)+/,'').replace(/\bv\d+(?:\.\d+)*\s*$/,'')
+  .replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/);
+ const tokens=words.filter(w=>w!==format.toLowerCase());
+ return (tokens.length?tokens:words).sort().join(' ');
+}
+function similarArchetypes(a,b){
+ if(!a||!b)return false;
+ if(a===b)return true;
+ const limit=Math.floor(Math.max(a.length,b.length)*0.2);
+ if(!limit||Math.abs(a.length-b.length)>limit)return false;
+ // Levenshtein distance, one row at a time.
+ const distances=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){
+  let diagonal=distances[0];
+  distances[0]=i;
+  for(let j=1;j<=b.length;j++){
+   const prev=distances[j];
+   distances[j]=Math.min(prev+1,distances[j-1]+1,diagonal+(a[i-1]===b[j-1]?0:1));
+   diagonal=prev;
+  }
+ }
+ return distances[b.length]<=limit;
+}
+function communityStats(deck,opponents,library){
+ const key=archetypeKey(deck.name,deck.format);
+ const rivalKey=name=>name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ const samples=new Map(opponents.filter(m=>m.count>0).map(m=>[rivalKey(m.name),{...m,sum:0,lists:0}]));
+ let lists=0;
+ for(const other of library){
+  if(other.id===deck.id||other.template||other.format!==deck.format||
+     !similarArchetypes(key,archetypeKey(other.name,other.format)))continue;
+  const seen=new Set();
+  for(const plan of other.data.matchups){
+   if(plan.pending)continue;
+   const rival=rivalKey(plan.name),row=samples.get(rival);
+   if(!row||!rival||seen.has(rival))continue;
+   seen.add(rival);
+   row.sum+=totalCards(plan.in);
+   row.lists++;
+  }
+  if(seen.size)lists++;
+ }
+ const rows=[...samples.values()].filter(r=>r.lists);
+ for(const row of rows){
+  row.average=row.sum/row.lists;
+  row.similarity=Math.min(row.count,row.average)/Math.max(row.count,row.average);
+ }
+ const mean=key=>rows.length?rows.reduce((sum,row)=>sum+row[key],0)/rows.length:null;
+ return {rows,lists,count:mean('count'),average:mean('average'),similarity:mean('similarity')};
+}

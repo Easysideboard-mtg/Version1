@@ -114,6 +114,20 @@ assert.equal((await request('')).status,401);
 assert.equal((await request('a','POST',{},'https://other.site')).status,403);
 assert.equal((await request('b','POST',{})).status,400);
 for(let i=0;i<62;i++)assert.equal((await worker.fetch(new Request('https://test.site/art/'+i+'.webp'),env)).status,200);
+const peerDeck={id:'mine',name:'Rakdos Midrange',format:'Modern'};
+const peerList=(id,name,format='Modern')=>({id,name,format,data:{matchups:[
+ {name:'Boros Energy',in:[{quantity:3}]},{name:'Affinity',in:[{quantity:3}]},
+ {name:'Test',in:id==='a'?[]:[{quantity:5}]},{name:'Pending',pending:true,in:[]}
+]}});
+const peerResult=communityStats(peerDeck,[{name:'Boros Energy',count:3},{name:'Affinity',count:10},{name:'Test',count:1},{name:'Pending',count:7}],[
+ peerList('mine','Rakdos Midrange'),peerList('a','Copia de Rakdos Midrange v2'),
+ peerList('b','Rakdos Midrang'),peerList('c','Rakdos Midrange','Legacy'),peerList('d','Rakdos Burn')
+]);
+assert.equal(peerResult.lists,2);
+assert.deepEqual(peerResult.rows.map(r=>r.average),[3,3,2.5]);
+assert.deepEqual(peerResult.rows.map(r=>r.similarity),[1,0.3,0.4]);
+assert.equal(peerResult.count,14/3);
+assert.equal(communityStats(peerDeck,[],[]).similarity,null);
 const sampleStats=sideboardStats({deck:{main:[{name:"A"},{name:"B"}],sideboard:[{name:"A"},{name:"C"}]},matchups:[{name:"Pending",pending:true},{name:"Zero",in:[],out:[]},{name:"One",in:[{name:"A",quantity:2}],out:[{name:"B",quantity:2}]}]});
 assert.deepEqual(sampleStats.outgoing.map(c=>[c.name,c.count,c.plans]),[["B",2,1],["A",0,0]]);
 assert.deepEqual(sampleStats.incoming.map(c=>[c.name,c.count,c.plans]),[["A",2,1],["C",0,0]]);

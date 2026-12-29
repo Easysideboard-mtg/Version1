@@ -801,3 +801,27 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
  .create.next-matchups{width:100%;justify-content:center;gap:8px;padding:10px 6px;font-size:clamp(12px,3.55vw,14px)}
  .next-matchups svg{width:25px;height:23px}
 }
+
+.peer-stats{margin-top:30px}
+.peer-stats h2{color:#74f49a;margin-bottom:0}
+.peer-stats table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px;font-variant-numeric:tabular-nums}
+.peer-stats th,.peer-stats td{padding:10px 6px;text-align:center;border-bottom:1px solid #ffffff14}
+.peer-stats th:first-child{text-align:left;width:46%;overflow-wrap:anywhere}
+.peer-stats thead th{color:var(--muted);font-size:13px;font-weight:600}
+.peer-stats tbody tr:first-child{background:#c0ff1609;font-weight:700}
+.peer-rival{display:flex;align-items:center;gap:10px;font-weight:600;line-height:1.25}
+.peer-rival:hover{color:var(--acid)}
+.peer-rival .stat-art{width:34px;flex:none}
+.peer-rival small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:3px}
+.peer-score{color:var(--tone);font-weight:700}
+.peer-score:after{content:'';display:block;height:4px;width:min(90%,125px);margin:5px auto 0;border-radius:4px;background:linear-gradient(to right,var(--tone) var(--score),#ffffff16 var(--score))}
+.peer-info{margin-top:15px;font-size:13px;color:var(--muted)}
+.peer-info summary{cursor:pointer;color:var(--acid);padding:8px 0}
+@media(max-width:600px){
+ .peer-stats table{font-size:13px}
+ .peer-stats th,.peer-stats td{padding:10px 2px}
+ .peer-stats th:first-child{width:40%}
+ .peer-stats thead th,.peer-rival small{font-size:11px}
+ .peer-rival{gap:5px}
+ .peer-rival .stat-art{width:25px}
+}
