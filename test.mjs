@@ -497,6 +497,34 @@ assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'âœ
 assert.equal((await request('b','PUT',saved[0])).status,403);
 const broken=structuredClone(saved[0]);broken.plans['mod-p01'].in=[];
 await assert.rejects(api('PUT',broken));
+{
+ const split=structuredClone(saved[0]);
+ const shared=split.plans['mod-p01'];
+ const plan=split.plans['mod-p01']={play:shared,draw:null};
+ assert.match(planError(split),/On the draw/);
+ await assert.rejects(api('PUT',split));
+ plan.draw={in:shared.in,out:[]};
+ assert.match(planError(split),/On the draw/);
+ await assert.rejects(api('PUT',split));
+ plan.draw={in:[],out:[]};
+ assert.equal(planError(split),'');
+ await api('PUT',split);
+ const roundTrip=(await api()).find(g=>g.id===id);
+ assert.deepEqual(roundTrip.plans,split.plans);
+ const d=guide(roundTrip);
+ const compared=comparePlans(d.data.matchups,guide(saved[0]).data.matchups);
+ assert.equal(compared.find(r=>r.name.endsWith('On the play')).different,false);
+ assert.equal(compared.find(r=>r.name.endsWith('On the draw')).different,true);
+ for(const key of ['play','draw']){
+  const stats=sideboardStats(d.data,key);
+  assert.equal(stats.opponents.find(m=>m.id==='mod-p01').count,totalCards(plan[key].in));
+ }
+ for(const interactive of [false,true]){
+  const pdf=Buffer.from(guidePDF(d,interactive)).toString('latin1');
+  for(const label of ['On the play','On the draw','Sin cambios'])assert(pdf.includes(label));
+  assert(!pdf.includes('[native code]'));
+ }
+}
 await api('PUT',saved[0]);
 const rate=(user,score,guideId=id)=>request(user,'POST',{id:guideId,score},undefined,'/api/rating');
 assert.equal((await rate('',3)).status,401);

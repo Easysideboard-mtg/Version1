@@ -42,17 +42,36 @@ function guidePDF(deck,interactive=false,art=new Map()){
   }
   return lines;
  }
- const ms=deck.data.matchups;
+ const ms=deck.data.matchups,hasSplit=ms.some(isSplit);
  function layout(size){
   return ms.map(m=>{
+   if(isSplit(m)){
+    const lead=size*1.14;
+    const columns=positions.map(key=>{
+     const side=m[key];
+     const lines=[{text:positionNames[key],color:ink,bold:1}];
+     if(!side.in.length)lines.push({text:'Sin cambios',color:muted});
+     else for(const [zone,color] of [['in',green],['out',red]]){
+      const text=zone.toUpperCase()+'   '+side[zone].map(c=>c.quantity+'× '+c.name).join('  ·  ');
+      for(const line of wrap(text,204,size))lines.push({text:line,color});
+     }
+     return lines;
+    });
+    const cols=[wrap(m.name,106,size,1),...columns];
+    return {cols,lead,h:Math.max(...cols.map(c=>c.length))*lead+8};
+   }
    const cols=[wrap(m.name+(m.pending?" (pendiente)":""),106,size,1),cards(m.in,size),cards(m.out,size)];
+   if(hasSplit){
+    cols[1].unshift({text:'IN',color:green,bold:1});
+    cols[2].unshift({text:'OUT',color:red,bold:1});
+   }
    const lead=size*1.14;
    return {cols,lead,h:Math.max(...cols.map(c=>c.length))*lead+8};
   });
  }
  let size=ms.length<=5?12:11,rows=layout(size);
  const height=rs=>rs.reduce((s,r)=>s+r.h,0);
- while(height(rows)>722&&size>(ms.length>20?7:1)){size-=.125;rows=layout(size)}
+ while(height(rows)>722&&size>(ms.length>20||hasSplit?7:1)){size-=.125;rows=layout(size)}
 
  const groups=[[]];
  for(const row of rows){
@@ -104,7 +123,11 @@ function guidePDF(deck,interactive=false,art=new Map()){
     const lines=wrap(m.name,258-left,size,1);
     if(lines.length>2)lines.splice(1,lines.length-1,lines.slice(1).join(' '));
     lines.forEach((line,k)=>draw(line,x+left,y+(lines.length===1?26:17+k*17),fit(line,258-left,size),white,1));
-    if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',x+left,y+h-8,13,lime,1);
+    if(isSplit(m)){
+     draw('PLAY  '+total(m.play.in),x+left,y+h-8,13,lime,1);
+     draw('DRAW  '+total(m.draw.in),x+left+78,y+h-8,13,lime,1);
+    }
+    else if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',x+left,y+h-8,13,lime,1);
     else{
      draw('IN  '+total(m.in),x+left,y+h-8,14,positive,1);
      draw('OUT  '+total(m.out),x+left+60,y+h-8,14,negative,1);
@@ -119,26 +142,43 @@ function guidePDF(deck,interactive=false,art=new Map()){
    const edge=picture(m,466,97,105,64)?451:555;
    draw('VS',36,137,19,lime,1);
    draw(m.name,80,138,fit(m.name,edge-80,27),white,1);
-   if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',30,210,25,white,1);
-   else{
-    const pitch=Math.min(72,Math.floor(485/(m.in.length+m.out.length)));
+   const split=isSplit(m);
+   const maxRows=Math.max(...planSides(m).map(side=>side.in.length+side.out.length));
+   const pitch=Math.min(72,Math.floor((split?450:485)/Math.max(1,maxRows)));
+   planSides(m).forEach((side,j)=>{
+    const x=24+j*278,col=split?269:547;
     let y=172;
+    if(split){
+     const label=positionNames[positions[j]];
+     rect(x,y,col,32,lime);
+     draw(label,x+(col-width(label,19,1))/2,y+23,19,base,1);
+     y+=35;
+    }
+    if(m.pending||!side.in.length){
+     draw(m.pending?'Pendiente':'Sin cambios',x+6,y+38,split?18:25,white,1);
+     return;
+    }
     for(const [k,color] of [['in',positive],['out',negative]]){
-     draw(k.toUpperCase()+'   /   '+total(m[k]),26,y+24,22,color,1);
+     draw(k.toUpperCase()+'   /   '+total(side[k]),x+2,y+24,split?18:22,color,1);
      y+=34;
-     for(const card of m[k]){
-      const h=pitch-3,w=Math.round(h*1.6),size=Math.min(24,h*.78);
-      rect(24,y,547,h,tile);
-      rect(24,y,4,h,color);
-      const left=picture(card.name,28,y,w,h)?40+w:40;
-      const baseline=y+h/2+size*.33;
-      draw(card.quantity+'×',left,baseline,size,color,1);
-      draw(card.name,left+47,baseline,fit(card.name,511-left,size),white,1);
+     for(const card of side[k]){
+      const h=pitch-3,w=Math.min(split?68:112,Math.round(h*1.6)),size=Math.min(split?16:24,h*.78);
+      rect(x,y,col,h,tile);
+      rect(x,y,4,h,color);
+      const left=x+(split?10:16)+(picture(card.name,x+4,y,w,h)?w:0);
+      draw(card.quantity+'×',left,y+h/2+size*.33,size,color,1);
+      const offset=left+(split?32:47),available=x+col-offset-6;
+      const lines=split&&h>=38?wrap(card.name,available,size,1):[card.name];
+      if(lines.length>2)lines.splice(1,lines.length-1,lines.slice(1).join(' '));
+      lines.forEach((line,i)=>{
+       const font=fit(line,available,size);
+       draw(line,offset,y+h/2+font*.33+(i-(lines.length-1)/2)*size*1.08,font,white,1);
+      });
       y+=pitch;
      }
      y+=8;
     }
-   }
+   });
    for(const [x,label,target] of [[24,'< Anterior',indexCount+(i+ms.length-1)%ms.length],[210,'Índice',Math.floor(i/perIndex)],[396,'Siguiente >',indexCount+(i+1)%ms.length]]){
     rect(x,763,175,54,target>=indexCount?tile:lime);
     draw(label,x+(175-width(label,20,1))/2,797,20,target>=indexCount?white:base,1);
@@ -158,14 +198,19 @@ function guidePDF(deck,interactive=false,art=new Map()){
   draw(deck.name,26,54,Math.min(18,540/width(deck.name,1,1)),ink,1);
   rect(25,65,545,18,'.91 .93 .95');
   const xs=[30,145,360];
-  ['RIVAL','IN  /  ENTRAN','OUT  /  SALEN'].forEach((v,i)=>draw(v,xs[i],77,9,[ink,green,red][i],1));
+  const headers=hasSplit?['RIVAL','CAMBIOS DE BANQUILLO','']:['RIVAL','IN  /  ENTRAN','OUT  /  SALEN'];
+  headers.forEach((v,i)=>draw(v,xs[i],77,9,hasSplit?ink:[ink,green,red][i],1));
   let y=83;
   const extra=Math.min(25,(722-height(group))/group.length);
   group.forEach((row,i)=>{
    const h=row.h+extra;
    if(i%2)rect(25,y,545,h,'.968 .974 .98');
    const start=y+size+2+extra/2;
-   row.cols.forEach((col,k)=>col.forEach((line,j)=>draw(line,xs[k],start+j*row.lead,size,[ink,green,red][k],k===0?1:0)));
+   row.cols.forEach((col,k)=>col.forEach((line,j)=>{
+    const yLine=start+j*row.lead;
+    if(typeof line==='string')draw(line,xs[k],yLine,size,[ink,green,red][k],k===0?1:0);
+    else draw(line.text,xs[k],yLine,size,line.color,line.bold||0);
+   }));
    y+=h;rect(25,y,545,.35,'.76 .80 .84');
   });
   draw(ms.length+' emparejamientos   ·   '+deck.data.date.split('-').reverse().join('/')+'   ·   '+(deck.personal?'Sideboard personal':deck.id==='rakdos'?'Rakdos Midrange':'Borrador para revisar'),26,820,8,muted);
@@ -198,7 +243,7 @@ function guidePDF(deck,interactive=false,art=new Map()){
 }
 async function guideArtwork(deck,resolve,signal){
  const urls=new Map(),art=new Map();
- for(const key of new Set([deck,...deck.data.matchups.flatMap(m=>[m,...m.in.map(c=>c.name),...m.out.map(c=>c.name)])])){
+ for(const key of new Set([deck,...deck.data.matchups.flatMap(m=>[m,...planSides(m).flatMap(side=>[...side.in,...side.out].map(c=>c.name))])])){
   const url=resolve(key);
   if(!url)continue;
   if(!urls.has(url))urls.set(url,[]);

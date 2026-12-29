@@ -878,3 +878,22 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .token-item b{font-size:15px;color:var(--acid)}
 .token-item small{font-size:12px;color:var(--muted)}
 .token-item:hover b{text-decoration:underline}
+
+/* Separate plans when starting or drawing. */
+.position-select{display:block;width:min(100%,260px);margin:12px 0;padding:10px 14px;background:#10160e;color:var(--acid);border:1px solid #c0ff1666;border-radius:5px;font:700 17px var(--display);cursor:pointer}
+.position-select[hidden]{display:none}
+.mini-position{color:var(--acid);margin-left:var(--card-offset);font:700 15px var(--display)}
+.plans.split-swaps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:clamp(8px,2vw,22px)}
+.position-column{min-width:0;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.position-column>h2{margin:0;color:var(--acid);text-align:center;font-size:clamp(19px,4.6vw,32px)}
+.position-column .swap span{overflow-wrap:anywhere}
+.position-column .hint{text-align:center}
+@media(min-width:760px){
+ .position-column section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .position-column section h2,.position-column .swap:only-of-type{grid-column:1/-1}
+}
+@media(max-width:600px){
+ .position-select{width:100%}
+ .position-column section h2{padding:9px;font-size:18px}
+ .position-column .swap{padding-top:36px}
+}

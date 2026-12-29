@@ -27,13 +27,19 @@ function rivals(g){
  const defaults=g.format==='Pioneer'?pioneerRivals:imported.find(d=>d.format===g.format)?.data.matchups||[];
  return [...(g.customRivals||[]),...defaults];
 }
+// Shared plans retain their original {in,out} shape. Split plans store two independent sets.
+const positions=['play','draw'];
+const positionNames={same:'Same',play:'On the play',draw:'On the draw'};
+const isSplit=m=>!!m&&Object.hasOwn(m,'play');
+const atPosition=(m,key)=>isSplit(m)?{...m,...m[key]}:m;
+const planSides=m=>isSplit(m)?positions.map(key=>m[key]):[m];
 function guide(g){
  const data=imported.find(d=>d.format===g.format)?.data;
  const cover=g.cover||g.deck.main[0].name;
  // The editor uses all rivals. An explicit empty plan means “Sin cambios”.
  const matchups=rivals(g).filter(r=>g.plans?.[r.id]).map(({name,id,meta,cover,source})=>{
   const p=g.plans?.[id];
-  return {name,id,meta,cover,source,in:p.in,out:p.out,note:''};
+  return {name,id,meta,cover,source,...p,note:''};
  });
  return {id:g.id,name:g.name,format:g.format,personal:true,mine:!!g.mine,author:g.author,raw:g,
   art:details(cover)[1],data:{deck:g.deck,date:g.date||new Date().toISOString().slice(0,10),source:g.format==='Pioneer'?metaSnapshot.Pioneer.source:data?.source,matchups}};
@@ -47,12 +53,18 @@ function adjust(items,name,step){
  }
 }
 function planError(g){
- for(const [id,p] of Object.entries(g.plans)){
-  const enemy=rivals(g).find(m=>m.id===id)?.name;
-  if(!enemy||totalCards(p.in)!==totalCards(p.out))return 'Iguala In y Out contra '+enemy+'.';
-  for(const [k,z] of [['in','sideboard'],['out','main']]){
-   const missing=p[k].find(c=>!g.deck[z].some(a=>a.name===c.name&&a.quantity>=c.quantity));
-   if(missing)return 'Revisa '+enemy+'. Faltan copias de '+missing.name+'.';
+ for(const [id,entry] of Object.entries(g.plans)){
+  const name=rivals(g).find(m=>m.id===id)?.name;
+  if(!name)return 'Rival desconocido.';
+  for(const key of isSplit(entry)?positions:['same']){
+   const p=key==='same'?entry:entry[key];
+   const enemy=name+(key==='same'?'':' · '+positionNames[key]);
+   if(!p)return enemy+' · Elige cartas o marca «Sin cambios».';
+   if(totalCards(p.in)!==totalCards(p.out))return 'Iguala In y Out contra '+enemy+'.';
+   for(const [k,z] of [['in','sideboard'],['out','main']]){
+    const missing=p[k].find(c=>!g.deck[z].some(a=>a.name===c.name&&a.quantity>=c.quantity));
+    if(missing)return 'Revisa '+enemy+'. Faltan copias de '+missing.name+'.';
+   }
   }
  }
  return '';
@@ -88,7 +100,9 @@ function comparePlans(left,right){
    rivals.get(id).plans[side]=plan;
   }
  }
- return [...rivals.values()].map(({name,plans})=>{
+ return [...rivals.values()].flatMap(({name,plans})=>plans.some(isSplit)?
+  positions.map(key=>({name:name+' · '+positionNames[key],plans:plans.map(m=>atPosition(m,key))})):
+  [{name,plans}]).map(({name,plans})=>{
   const ready=plans.every(p=>p&&!p.pending);
   const rows=[];
   for(const zone of ['in','out']){
@@ -111,11 +125,12 @@ function comparePlans(left,right){
 }
 
 // Sum copies across prepared plans, including explicit zero-change plans.
-function sideboardStats({deck,matchups}){
+function sideboardStats({deck,matchups},position="play"){
  const index=rows=>new Map(rows.map(({name})=>[name,{name,count:0,plans:0}]));
  const incoming=index(deck.sideboard),outgoing=index(deck.main);
  const opponents=[];
- for(const m of matchups){
+ for(const entry of matchups){
+  const m=atPosition(entry,position);
   if(m.pending)continue;
   for(const [cards,changes] of [[incoming,m.in],[outgoing,m.out]])for(const {name,quantity} of changes){
    const card=cards.get(name);
@@ -153,7 +168,7 @@ function similarArchetypes(a,b){
  }
  return distances[b.length]<=limit;
 }
-function communityStats(deck,opponents,library){
+function communityStats(deck,opponents,library,position="play"){
  const key=archetypeKey(deck.name,deck.format);
  const rivalKey=name=>name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
  const samples=new Map(opponents.filter(m=>m.count>0).map(m=>[rivalKey(m.name),{...m,sum:0,lists:0,peers:[]}]));
@@ -162,7 +177,8 @@ function communityStats(deck,opponents,library){
   if(other.id===deck.id||other.template||other.format!==deck.format||
      !similarArchetypes(key,archetypeKey(other.name,other.format)))continue;
   const seen=new Set();
-  for(const plan of other.data.matchups){
+  for(const entry of other.data.matchups){
+   const plan=atPosition(entry,position);
    if(plan.pending)continue;
    const rival=rivalKey(plan.name),row=samples.get(rival);
    if(!row||!rival||seen.has(rival))continue;

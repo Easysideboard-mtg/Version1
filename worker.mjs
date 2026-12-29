@@ -34,11 +34,18 @@ function cleanGuide(g){
    ids.add(id);
    return {id,name:name.trim(),cover:cover.trim()};
   });
+  function changes(p){
+   if('play' in p||'draw' in p)throw Error();
+   const incoming=cards(p.in,deck.sideboard),out=cards(p.out,deck.main);
+   if(sum(incoming)!==sum(out))throw Error();
+   return {in:incoming,out};
+  }
   for(const [id,p] of Object.entries(g.plans||{})){
    if(!ids.has(id)&&(!new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$').test(id)||['Premodern','Modern15'].includes(g.format)))return;
-   const incoming=cards(p.in,deck.sideboard),out=cards(p.out,deck.main);
-   if(sum(incoming)!==sum(out))return;
-   plans[id]={in:incoming,out};
+   if('play' in p||'draw' in p){
+    if('in' in p||'out' in p)return;
+    plans[id]={play:changes(p.play),draw:changes(p.draw)};
+   }else plans[id]=changes(p);
   }
   return {name:g.name.trim(),format:g.format,cover:g.cover,deck,plans,customRivals,date:new Date().toISOString().slice(0,10)};
  }catch{return}
@@ -60,7 +67,7 @@ async function handle(req,db,url,pages,env){
   if((!pages&&req.headers.get('Origin')!==url.origin)||req.headers.get('Content-Type')!=='application/json')return fail('Origen no válido.',403);
   if(path==='admin/banner'&&Number(req.headers.get('Content-Length'))>1250000)return fail('Imagen demasiado grande.',413);
   const raw=await req.text();
-  if(raw.length>(path==='admin/banner'?1250000:90000))return fail('Lista demasiado grande.',413);
+  if(raw.length>(path==='admin/banner'?1250000:path==='guides'?225000:90000))return fail('Lista demasiado grande.',413);
   try{body=JSON.parse(raw)||{}}catch{return fail('Solicitud no válida.')}
  }
  // The Pages origin cannot use the site's cookies or platform identity.

@@ -990,9 +990,20 @@
       yield* cards;
     }
   }
+  function positionSelect(value,includeSame){
+    const select=el('select','position-select');
+    select.setAttribute('aria-label','Posición de juego');
+    for(const key of includeSame?['same',...positions]:positions){
+      const option=el('option','',positionNames[key]);
+      option.value=key;select.append(option);
+    }
+    select.value=value;
+    return select;
+  }
   function editor(original,startPlans=false,rivalId){
     const g=original?structuredClone(original.raw):{name:'',format:formats.includes(selected)?selected:'Modern',deck:{main:[],sideboard:[]},plans:{}};
     g.plans??={};g.customRivals??=[];
+    const selectedPositions=new Map();
     const initial=original&&JSON.stringify(g);
     const back=()=>link(original?.id||'mis-guias','back',original?'← Volver al Sideboard':'← Mis Sideboards');
     const zones=[['main','Mainboard','out'],['sideboard','Sideboard','in']];
@@ -1265,14 +1276,40 @@
           return;
         }
         const enemy=rivalsList[current],id=enemy.id;
+        const entry=g.plans[id],split=isSplit(entry);
+        const key=split?selectedPositions.get(id)||'play':'same';
+        const plan=(split?entry[key]:entry)||{in:[],out:[]};
+        const selector=positionSelect(key,true);
+        selector.onchange=()=>{
+          const next=selector.value;
+          if(next==='same'){
+            if(JSON.stringify(entry.play)!==JSON.stringify(entry.draw)&&
+              !confirm('¿Usar '+positionNames[key]+' como plan común? Se sustituirá la otra posición.')){
+              selector.value=key;return;
+            }
+            if(entry[key])g.plans[id]=entry[key];
+            else delete g.plans[id];
+          }else if(!split){
+            g.plans[id]={play:entry||null,draw:entry?structuredClone(entry):null};
+          }
+          selectedPositions.set(id,next);
+          redraw();
+        };
+        function storePlan(value){
+          if(split)entry[key]=value;
+          else if(value)g.plans[id]=value;
+          else delete g.plans[id];
+          sync();
+        }
         const reset=button('Restablecer este rival',()=>{
-          delete g.plans[id];plan.in=[];plan.out=[];sync();
+          if(split&&!confirm('¿Borrar ambas posiciones de este rival?'))return;
+          delete g.plans[id];redraw();
         });
-        const unchanged=button('Marcar sin cambios',()=>{g.plans[id]=plan;sync()});
+        const unchanged=button('Marcar sin cambios',()=>storePlan(plan));
         const toolbar=el('div','match-toolbar'),buttons=el('div','actions');
         buttons.append(reset,unchanged);
         toolbar.append(el('h2','',enemy.name),buttons);
-        right.append(toolbar);
+        right.append(toolbar,selector);
         if(g.customRivals.includes(enemy)){
           const actions=el('div','actions');
           actions.append(button('Editar rival',()=>rivalDialog(enemy)),button('Eliminar rival',()=>{
@@ -1294,7 +1331,7 @@
           b.append(thumbnail(m.cover),label);picker.append(b);
         }
         picker.scrollLeft=x;picker.scrollTop=y;
-        const plan=g.plans[id]||{in:[],out:[]};
+
         msg.className='feedback plan-feedback';
         function sync(){
           msg.textContent=planError(g);
@@ -1310,9 +1347,7 @@
           const c=rows.find(c=>c.name===n);
           if(step>0&&(!c||c.quantity<=(plan[k].find(c=>c.name===n)?.quantity||0)))return;
           adjust(plan[k],n,step);
-          if(plan.in.length||plan.out.length)g.plans[id]=plan;
-          else delete g.plans[id];
-          sync();
+          storePlan(plan.in.length||plan.out.length?plan:null);
         };
         for(const [z,t,k] of zones){
           const label=k==='out'?'Out':'In';
@@ -1515,7 +1550,7 @@
       if(m.pending)continue;
       const id=byName.get(m.name);
       if(!id)throw Error('No se pudo identificar al rival '+m.name+'.');
-      copy.plans[id]={in:m.in,out:m.out};
+      copy.plans[id]=isSplit(m)?{play:m.play,draw:m.draw}:{in:m.in,out:m.out};
     }
     return copy;
   }
@@ -1554,6 +1589,13 @@
   }
   function previewSwaps(a,m){
     if(m.pending)return;
+    if(isSplit(m)){
+      for(const key of positions){
+        a.append(el('span','mini-position',positionNames[key]));
+        previewSwaps(a,m[key]);
+      }
+      return;
+    }
     if(!m.in.length&&!m.out.length){
       a.append(el('span','mini-empty','Sin cambios'));
       return;
@@ -1778,15 +1820,15 @@
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
-  function showCommunityStats(d,opponents){
+  function showCommunityStats(d,opponents,position,container){
     const section=el('section','swap-stats peer-stats');
     section.setAttribute('aria-live','polite');
-    app.append(section);
+    container.append(section);
     const number=new Intl.NumberFormat('es-ES',{maximumFractionDigits:2});
     const percent=new Intl.NumberFormat('es-ES',{style:'percent',maximumFractionDigits:1});
     const countLabel=n=>n+(n===1?' lista':' listas');
     function breakdown(row){
-      const current=d.data.matchups.find(m=>m.id===row.id);
+      const current=atPosition(d.data.matchups.find(m=>m.id===row.id),position);
       const box=el('div','peer-detail'),select=el('select'),groups=el('div','peer-groups');
       select.setAttribute('aria-label','Comparar contra '+row.name);
       const all=el('option','','Todas las listas similares ('+row.lists+')');
@@ -1827,7 +1869,7 @@
         section.append(el('p','hint',loadingCommunity?'Cargando listas…':account));
         return;
       }
-      const result=communityStats(d,opponents,decks);
+      const result=communityStats(d,opponents,decks,position);
       if(!result.rows.length){
         section.append(el('p','hint','Todavía no hay otras listas de nombre similar en '+formatLabel(d.format)+' con rivales en común.'));
         return;
@@ -1873,14 +1915,25 @@
       info.append(el('summary','','Cómo se calcula'),el('p','','Se comparan las copias que entran contra cada rival en otras listas del mismo formato con al menos un 80 % de coincidencia en el nombre. «Sin cambios» cuenta como cero. Los planes pendientes quedan fuera. La similitud divide la cifra menor entre la mayor. La primera fila promedia los rivales comparados, con el mismo peso para cada uno. Al abrir un rival, la media por carta incluye las listas que no la usan. La columna «Listas» indica cuántas la usan.'));
       section.append(info);
     }
-    refreshComparison=draw;
     draw();
   }
   function showStats(d){
-    const stats=sideboardStats(d.data);
+    const select=positionSelect('play',false),container=el('div','position-stats');
+    app.append(select,container);
+    function paint(){
+      select.hidden=!d.data.matchups.some(isSplit)&&!decks.some(x=>x.format===d.format&&x.data.matchups.some(isSplit)&&
+        similarArchetypes(archetypeKey(x.name,x.format),archetypeKey(d.name,d.format)));
+      container.replaceChildren();
+      renderStats(d,select.value,container);
+    }
+    select.onchange=refreshComparison=paint;
+    paint();
+  }
+  function renderStats(d,position,container){
+    const stats=sideboardStats(d.data,position);
     const n=stats.opponents.length;
     if(!n){
-      app.append(el('p','hint','Las estadísticas aparecerán cuando haya emparejamientos preparados.'));
+      container.append(el('p','hint','Las estadísticas aparecerán cuando haya emparejamientos preparados.'));
       return;
     }
     function ranking(rows,title,direction,cards=true){
@@ -1919,13 +1972,13 @@
       section.append(list);return section;
     }
     if(!stats.opponents.some(m=>m.count)){
-      app.append(el('p','hint','No hay cambios de cartas en los emparejamientos preparados.'));
+      container.append(el('p','hint','No hay cambios de cartas en los emparejamientos preparados.'));
       return;
     }
     const columns=el('div','stat-columns');
     columns.append(ranking(stats.incoming,'Cartas que entran','IN'),ranking(stats.outgoing,'Cartas que salen','OUT'));
-    app.append(columns,ranking(stats.opponents,'Cartas que entran por rival','IN',false));
-    showCommunityStats(d,stats.opponents);
+    container.append(columns,ranking(stats.opponents,'Cartas que entran por rival','IN',false));
+    showCommunityStats(d,stats.opponents,position,container);
   }
   function opponents(d,statsOpen){
     const banner=el('div','hero deck-banner');
@@ -2223,14 +2276,24 @@
         if(d.mine&&m)app.append(editMatchups(d,m));
         const plans=el('div',list?'plans deck-list':'plans swaps');
         if(list) plans.append(panel(data.deck.main,'Mainboard','main'),panel(data.deck.sideboard,'Sideboard','side'));
+        else if(isSplit(m)){
+          plans.className='plans split-swaps';
+          for(const key of positions){
+            const side=m[key],column=el('div','position-column');
+            column.append(el('h2','',positionNames[key]));
+            if(!side.in.length)column.append(el('p','hint','Sin cambios'));
+            else column.append(panel(side.in,'In','in'),panel(side.out,'Out','out'));
+            plans.append(column);
+          }
+        }
         else plans.append(panel(m.in,'In','in'),document.querySelector('.brand svg').cloneNode(true),panel(m.out,'Out','out'));
         app.append(plans);
         if(list){
           const tokens=tokenPicker();
           tokens.update(data.deck);
-          app.append(tokens.box,el('small','hint','Pasa el ratón o toca una carta para verla completa. Abre su ficha en Scryfall con el enlace.'));
+          app.append(tokens.box);
         }
-        else if(!m.in.length)app.append(el('small','hint',m.pending?'Pendiente':'Sin cambios.'));
+        else if(!isSplit(m)&&!m.in.length)app.append(el('small','hint',m.pending?'Pendiente':'Sin cambios.'));
         if(list&&data.listSource){
           const ref=el('a','source',d.template?'Lista original en MTGDecks ↗':'Lista original en MTGGoldfish ↗');
           external(ref).href=data.listSource;app.append(ref);
