@@ -916,8 +916,9 @@
     if(profileInfo.bannerVersion)row.style.setProperty('--site-banner',bannerImage());
     const heading=el('h1','','Crea tu guía de side ');
     heading.append(el('span','','personalizada'));
-    const action=username?link('crear','create','Crear Sideboard'):link('registro/crear','create','Regístrate');
-    if(username)row.append(heading,action);else row.append(action,heading);
+    row.append(el('span','beta-pill','Fase beta'),heading);
+    const action=username?link('crear','create','Crear Sideboard'):null;
+    if(action)row.append(action);
     row.append(el('p','','Descárgala directamente en PDF interactivo para tu móvil o para imprimir.'));
     app.append(row,announcements(),filters);
     if(account)app.append(el('small','hint',account));
@@ -928,7 +929,7 @@
     }
     function showDecks(){
       for(const [f,b] of tabs)b.setAttribute('aria-pressed',String(selected===f));
-      action.hidden=selected===mine;
+      if(action)action.hidden=selected===mine;
       results.replaceChildren();
       const grid=el('div','library');
       const followed=selected!==mine&&sortBy==='following';

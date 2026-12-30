@@ -1060,3 +1060,5 @@ main.shell:has(>.poster)>.announcements{width:100%;padding:12px calc((100% - var
  .feedback-open{padding:8px;font-size:12px}
 }
 .feedback-auth{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.poster .beta-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #ffffff50;border-radius:999px;background:#050805ce;color:white;font:700 clamp(10px,1vw,14px)/1 system-ui;letter-spacing:.04em;text-transform:uppercase;margin-bottom:clamp(10px,1.3vw,18px)}
+.poster .beta-pill::before{content:'';width:.7em;height:.7em;border-radius:50%;background:var(--acid);box-shadow:0 0 10px #c0ff1666}
