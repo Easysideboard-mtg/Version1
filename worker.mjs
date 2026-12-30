@@ -351,19 +351,25 @@ async function handle(req,db,url,pages,env){
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);
  if(path==='notifications'&&method==='GET'){
-  if(url.searchParams.has('count'))return json(await one('SELECT count(*) AS unread FROM notifications WHERE recipient=? AND unread=1',owner));
-  const {results}=await st(`SELECT n.id,n.created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
+  if(url.searchParams.has('count'))return json(await one(`SELECT (SELECT count(*) FROM notifications WHERE recipient=? AND unread=1)
+    + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1) AS unread`,owner,owner));
+  const {results}=await st(`SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
     CASE WHEN n.guide IS NULL THEN p.public_id END AS playerId,
     CASE WHEN n.guide IS NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
-    CASE WHEN n.guide IS NULL THEN a.version END AS avatar
+    CASE WHEN n.guide IS NULL THEN a.version END AS avatar,0 AS portrait
     FROM notifications n JOIN profiles p ON p.owner=n.actor
     LEFT JOIN avatars a ON a.owner=n.actor LEFT JOIN guides g ON n.guide=g.id
-    WHERE n.recipient=? ORDER BY n.id DESC LIMIT 50`,owner).all();
+    WHERE n.recipient=?
+    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1
+    FROM portrait_notices WHERE owner=?
+    ORDER BY created DESC,id DESC`,owner,owner).all();
   return json(results);
  }
  if(path==='notifications'&&method==='POST'){
-  if(!Number.isSafeInteger(body.through)||body.through<1)return fail('Aviso no válido.');
-  await st('UPDATE notifications SET unread=0 WHERE recipient=? AND id<=? AND unread=1',owner,body.through).run();
+  if(!Number.isSafeInteger(body.through)||body.through<0)return fail('Aviso no válido.');
+  const updates=[st('UPDATE notifications SET unread=0 WHERE recipient=? AND id<=? AND unread=1',owner,body.through)];
+  if(body.portrait===true)updates.push(st('UPDATE portrait_notices SET unread=0 WHERE owner=?',owner));
+  await db.batch(updates);
   return json({ok:true});
  }
  if(path==='favorite'&&method==='POST'){

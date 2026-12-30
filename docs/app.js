@@ -69,11 +69,14 @@
         body.replaceChildren();
         if(!items.length)body.textContent='Todavía no tienes notificaciones.';
         for(const item of items){
-          const row=link(item.guide||'perfil/'+item.playerId,'inbox-item');
+          const row=link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
           const detail=el('span','notice-detail');
-          detail.append(el('span','notice-title',item.guide?'Nueva valoración':'Nuevo Seguidor'));
-          if(item.guide){
+          detail.append(el('span','notice-title',item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
+          if(item.portrait){
+            row.append(avatar(username,profileInfo.id,profileInfo.avatar));
+            detail.append(el('span','','Ya puedes seleccionar una foto de perfil en tu perfil de usuario. Sube la foto que quieras o selecciona una entre los planeswalker de la web.'));
+          }else if(item.guide){
             const deck=decks.find(d=>d.id===item.guide);
             if(deck){
               const cover=el('img','notice-cover');cover.src=deck.art;cover.alt='';row.append(cover);
@@ -93,7 +96,7 @@
           body.append(row);
         }
         if(items.some(n=>n.unread)){
-          try{await api('POST',{through:items[0].id},'/api/notifications')}
+          try{await api('POST',{through:Math.max(...items.map(n=>n.id)),portrait:items.some(n=>n.portrait)},'/api/notifications')}
           catch{if(request===version)body.append(el('small','','No se pudieron marcar los avisos como leídos.'));return}
         }
         refresh();
@@ -1784,7 +1787,7 @@
       hint.id='setup-help';name.setAttribute('aria-describedby',hint.id);
       const cards=el('div','format-cards'),choices=[];
       cards.setAttribute('role','group');cards.setAttribute('aria-label','Elige el formato');
-      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Liliana of the Veil',Legacy:'Force of Will',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Momo, Friendly Flier'};
+      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Liliana of the Veil',Legacy:'Lotus Petal',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Momo, Friendly Flier'};
       const next=button('Siguiente',()=>{
         if(next.disabled)return;
         g.name=name.value.trim();

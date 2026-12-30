@@ -16,6 +16,7 @@ db.exec(readFileSync('drizzle/0009_avatars.sql','utf8'));
 db.exec(readFileSync('drizzle/0010_feedback.sql','utf8'));
 db.exec(readFileSync('drizzle/0011_notifications.sql','utf8'));
 db.exec(readFileSync('drizzle/0012_favorites.sql','utf8'));
+db.exec(readFileSync('drizzle/0013_portrait_notices.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}

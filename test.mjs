@@ -18,6 +18,7 @@ db.exec(read('drizzle/0009_avatars.sql','utf8'));
 db.exec(read('drizzle/0010_feedback.sql','utf8'));
 db.exec(read('drizzle/0011_notifications.sql','utf8'));
 db.exec(read('drizzle/0012_favorites.sql','utf8'));
+db.exec(read('drizzle/0013_portrait_notices.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -67,6 +68,14 @@ function visit(hash){nodes=[];location.hash='#'+hash;onhashchange()}
 const profile=(u,name)=>request(u,name?'POST':'GET',name?{name}:undefined,undefined,'/api/profile');
 assert.equal((await profile('')).status,200);
 assert.equal((await (await profile('pre-migration')).json()).created,null);
+{
+ const notices=(method='GET',body)=>request('pre-migration',method,body,undefined,'/api/notifications');
+ const [item]=await (await notices()).json();
+ assert(item.portrait && item.unread);
+ assert(db.prepare("SELECT jpeg FROM avatars WHERE owner='pre-migration'").get().jpeg.startsWith('/9j/'));
+ assert.equal((await notices('POST',{through:item.id,portrait:true})).status,200);
+ assert.equal((await (await notices()).json())[0].unread,0);
+}
 assert.equal((await profile('pre-migration','Después')).status,403);
 assert.equal((await (await profile('pre-migration')).json()).name,'Antes');
 assert.equal((await (await profile('pre-migration')).json()).created,null);
