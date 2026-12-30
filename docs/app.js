@@ -412,7 +412,7 @@
       row.append(el('span','creator-rank',String(i).padStart(2,'0')),body,score);return row;
     });
     if(!username){
-      friends.append(el('p','hint','Inicia sesión para buscar jugadores y ver a quién sigues.'),link('login/social','create','Iniciar sesión'));return;
+      friends.append(el('p','hint','Inicia sesión para buscar jugadores y ver a quién sigues.'),link('login/social','list friends-login','Iniciar sesión'));return;
     }
     const search=el('input'),results=el('div'),following=el('div');
     search.type='search';search.placeholder='Buscar usuario';search.maxLength=32;
