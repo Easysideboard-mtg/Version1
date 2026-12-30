@@ -1209,6 +1209,7 @@ header .signup{padding-block:8px}
 .side-setup h1{color:var(--acid);font:400 clamp(27px,4.4vw,52px)/1.14 Anton,sans-serif}
 .side-setup>input{display:block;width:min(100%,480px);margin:22px auto 8px;padding:14px 18px;font-size:17px;background:#0e140e;color:white;border:1px solid #53634a;border-radius:14px}
 .side-setup p{font-size:14px;color:var(--muted)}
+#setup-help{max-width:70ch;margin-inline:auto;line-height:1.45;text-wrap:pretty}
 .side-setup h2{margin:clamp(24px,5vh,52px) 0 22px;font-size:19px}
 .format-cards{display:flex;justify-content:center;flex-wrap:wrap;gap:18px 1.5%}
 .format-card{width:13%;position:relative;padding:0;display:grid;gap:14px;justify-items:center;align-content:start;font:400 clamp(15px,1.65vw,20px)/1.2 Anton,sans-serif;text-transform:uppercase;letter-spacing:.02em}

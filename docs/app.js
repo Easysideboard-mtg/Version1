@@ -1695,6 +1695,7 @@
       const name=el('input'),hint=el('p','','Más adelante podrás modificarlo sin problema.');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
       name.setAttribute('aria-label',name.placeholder);
+      hint.append(el('br'),'Es importante que elijas un nombre genérico para poder compararlo con otros decks similares, por ejemplo, es mejor nombrarlo como «Dimir Midrange» o «Dimir Murktide» que como «Frogtide».');
       hint.id='setup-help';name.setAttribute('aria-describedby',hint.id);
       const cards=el('div','format-cards'),choices=[];
       cards.setAttribute('role','group');cards.setAttribute('aria-label','Elige el formato');
