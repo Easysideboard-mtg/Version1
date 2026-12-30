@@ -343,6 +343,8 @@
     const [feed,top,friends]=columns;
     grid.replaceChildren(top,feed,friends);
     feed.classList.add('social-feed');
+    top.classList.add('social-creators');
+    friends.classList.add('social-friends');
     const timeline=el('div','timeline');
     let followedOnly=false;
     if(username){
