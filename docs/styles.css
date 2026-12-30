@@ -7,7 +7,7 @@ header{position:sticky;top:0;z-index:15;background:#080b07f7;box-shadow:0 1px #f
 @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
 body{margin:0;min-height:100vh;color:#f6f7ee;background:radial-gradient(ellipse at 74% 0,#22370d77,transparent 58%) fixed,var(--black);font:16px/1.5 system-ui,sans-serif}
 .shell{--content:min(92%,1130px);width:var(--content);margin:auto}
-main.shell:has(>.poster){width:100%}
+main.shell:has(>.poster){width:100%;padding-top:0}
 main.shell:has(>.poster)>:not(.poster){width:var(--content);margin-inline:auto}
 main>.poster~small{display:block}
 main>.poster{padding-inline:calc((100% - var(--content)) / 2)}
