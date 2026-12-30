@@ -25,7 +25,16 @@ function details(name){
 }
 function rivals(g){
  const defaults=g.format==='Pioneer'?pioneerRivals:imported.find(d=>d.format===g.format)?.data.matchups||[];
- return [...(g.customRivals||[]),...defaults];
+ const all=[...(g.customRivals||[]),...defaults];
+ if(!Array.isArray(g.rivalOrder))return all;
+ const rank=new Map(g.rivalOrder.map((id,i)=>[id,i]));
+ return all.sort((a,b)=>(rank.get(a.id)??rank.size)-(rank.get(b.id)??rank.size));
+}
+function recentChallenge(rows,name,format,now=Date.now()){
+ const key=normalize(name);
+ return rows.filter(r=>key&&normalize(r.name)===key&&/^\d+$/.test(r.id)&&
+  r.event.startsWith(format+' Challenge')&&Date.parse(r.date)<=now&&now-Date.parse(r.date)<14*86400000)
+  .sort((a,b)=>b.date.localeCompare(a.date)||a.place-b.place)[0];
 }
 // Shared plans retain their original {in,out} shape. Split plans store two independent sets.
 const positions=['play','draw'];

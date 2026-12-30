@@ -24,9 +24,76 @@
   function external(a){
     a.target='_blank';a.rel='noopener noreferrer';return a;
   }
+  function notificationBell(){
+    const badge=el('span','notice-count'),bell=button('',openInbox,'notification-bell');
+    badge.hidden=true;bell.append(badge);
+    bell.title='Notificaciones';
+    bell.setAttribute('aria-label',bell.title);
+    bell.setAttribute('aria-haspopup','dialog');
+    let revision=0;
+    function count(n){
+      badge.textContent=String(n);badge.hidden=!n;
+      bell.setAttribute('aria-label',n?'Notificaciones, '+n+' sin leer':bell.title);
+    }
+    async function refresh(){
+      if(document.hidden||!bell.isConnected)return;
+      const request=++revision;
+      try{
+        const {unread}=await api('GET',null,'/api/notifications?count=1');
+        if(request===revision)count(unread);
+      }catch{/* Retry when the tab becomes visible or the inbox is opened. */}
+    }
+    async function openInbox(){
+      const dialog=el('dialog','notifications'),head=el('div','row'),body=el('div','inbox','Cargando…');
+      dialog.setAttribute('aria-label',bell.title);
+      const close=button('×',()=>dialog.close(),'notice-close');
+      close.setAttribute('aria-label','Cerrar notificaciones');
+      head.append(el('h2','',bell.title),close);
+      dialog.append(head,body);dialog.onclose=()=>dialog.remove();
+      document.body.append(dialog);dialog.showModal();
+      try{
+        const items=await api('GET',null,'/api/notifications');
+        if(!dialog.open)return;
+        body.replaceChildren();
+        if(!items.length)body.textContent='Todavía no tienes notificaciones.';
+        for(const item of items){
+          const row=link(item.guide||'perfil/'+item.playerId,'inbox-item');
+          if(item.unread)row.classList.add('unread');
+          if(item.guide){
+            row.append(el('span','notice-stars','★'.repeat(item.score)),
+              el('span','',item.title+' ha recibido '+item.score+(item.score===1?' estrella':' estrellas')));
+          }else{
+            row.append(avatar(item.name,item.playerId,item.avatar),el('span','',item.name+' ha empezado a seguirte'));
+          }
+          row.append(el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
+          row.onclick=()=>dialog.close();
+          body.append(row);
+        }
+        if(items.some(n=>n.unread)){
+          try{await api('POST',{through:items[0].id},'/api/notifications')}
+          catch{body.append(el('small','','No se pudieron marcar los avisos como leídos.'));return}
+        }
+        refresh();
+      }catch{body.textContent='No se pudieron cargar las notificaciones. Vuelve a intentarlo.'}
+    }
+    status.append(bell);
+    refresh();
+    const timer=setInterval(refresh,60000);
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  }
+  let stopBell;
   function showUser(){
+    stopBell?.();
+    stopBell=null;
     status.replaceChildren();
     if(loading)return;
+    if(username&&document.addEventListener)stopBell=notificationBell();
     if(username)status.append(identify(link('perfil','user-name',username),username,profileInfo.id,profileInfo.avatar));
     else status.append(link('login','login','Iniciar sesión'),link('registro','signup','Registrarse'));
   }
@@ -931,9 +998,24 @@
       choices.set(k,choice);
     }
     panel.id='deck-options';panel.hidden=true;
+    let expanded=false,transition;
     const toggle=button('',()=>{
-      panel.hidden=!panel.hidden;
-      toggle.setAttribute('aria-expanded',String(!panel.hidden));
+      expanded=!expanded;
+      toggle.setAttribute('aria-expanded',String(expanded));
+      panel.inert=!expanded;
+      if(!panel.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
+        transition?.cancel();transition=null;
+        panel.hidden=!expanded;
+        return;
+      }
+      if(transition){transition.reverse();return}
+      panel.hidden=false;
+      const height=panel.getBoundingClientRect().height;
+      transition=panel.animate([
+        {height:'0px',marginBottom:'0px',opacity:0,overflow:'hidden'},
+        {height:height+'px',marginBottom:'16px',opacity:1,overflow:'hidden'}
+      ],{duration:240,easing:'cubic-bezier(.25,.8,.3,1)',direction:expanded?'normal':'reverse'});
+      transition.onfinish=()=>{panel.hidden=!expanded;transition=null};
     },'filter-toggle');
     toggle.title='Filtros y búsqueda';
     toggle.setAttribute('aria-label',toggle.title);
@@ -1471,12 +1553,12 @@
     return select;
   }
   function editor(original,startPlans=false,rivalId){
-    const g=original?structuredClone(original.raw):{name:'',format:formats.includes(selected)?selected:'Modern',deck:{main:[],sideboard:[]},plans:{}};
+    const g=original?structuredClone(original.raw):{name:'',format:'',deck:{main:[],sideboard:[]},plans:{}};
     g.plans??={};g.customRivals??=[];
     const selectedPositions=new Map();
     // Keep only editable data here. Never restore an id, owner or rating from storage.
     g.cover??='';
-    const fieldsOf=({name,format,cover,deck,plans,customRivals})=>({name,format,cover,deck,plans,customRivals});
+    const fieldsOf=({name,format,cover,deck,plans,customRivals,rivalOrder})=>({name,format,cover,deck,plans,customRivals,rivalOrder});
     const initial=JSON.stringify(fieldsOf(g));
     const key='EasySideboard:draft:v1:'+profileInfo.id+':'+(original?.id||'new');
     const notice=el('div','draft-notice'),status=el('span'),discard=button('Descartar borrador',()=>{
@@ -1552,7 +1634,7 @@
         const submitted=last;
         app.inert=true;
         try{
-          const res=await api(original?'PUT':'POST',{id:g.id,name:g.name,format:g.format,cover:g.cover,customRivals:g.customRivals,plans:g.plans,deck:g.deck});
+          const res=await api(original?'PUT':'POST',{id:g.id,name:g.name,format:g.format,cover:g.cover,customRivals:g.customRivals,rivalOrder:g.rivalOrder,plans:g.plans,deck:g.deck});
           try{if(submitted&&localStorage.getItem(key)===submitted)localStorage.removeItem(key)}catch{}
           await loadGuides();location.hash=res.id;
         }catch(e){msg.textContent=e.message;save.disabled=false}
@@ -1596,13 +1678,16 @@
       const name=el('input'),format=el('select');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
       name.oninput=()=>{g.name=name.value;autosave()};
+      const chooseFormat=el('option','','Elige un formato');
+      chooseFormat.value='';chooseFormat.disabled=true;
+      format.required=true;format.append(chooseFormat);
       for(const f of formats){
         const option=el('option','',formatLabel(f));option.value=f;format.append(option);
       }
       format.value=g.format;
       format.onchange=()=>{
         if((g.customRivals.length||Object.keys(g.plans).length)&&!confirm('Cambiar el formato elimina los rivales personalizados y todos sus planes. ¿Continuar?')){format.value=g.format;return}
-        g.format=format.value;g.plans={};g.customRivals=[];current=0;
+        g.format=format.value;g.plans={};g.customRivals=[];delete g.rivalOrder;current=0;
         templates.hidden=!stockDecks[g.format]?.length;
         if(templates.open)fillTemplates();
         updateOptions(formatLabelRow);autosave();
@@ -1708,6 +1793,7 @@
       function validateList(){
         g.name=name.value.trim();
         if(!g.name){updateOptions();name.focus();throw Error('Escribe el nombre del mazo.')}
+        if(!formats.includes(g.format)){updateOptions();format.focus();throw Error('Elige un formato.')}
         checkDeck(g.deck);
         if(!g.cover){updateOptions();cover.focus();throw Error('Selecciona una carta de portada.')}
       }
@@ -1745,6 +1831,8 @@
       }
       navigation.append(button('Editar lista',listStep));
       head.append(navigation,save);
+      const challengeData=g.format==='Modern15'?Promise.resolve([]):
+        api('GET',null,'/api/challenges/'+g.format).catch(()=>challengeSnapshot[g.format]||[]);
       const strip=el('div','rival-strip');
       function slide(dir){
         const b=button(dir<0?'‹':'›',()=>picker.scrollBy({
@@ -1756,6 +1844,56 @@
       strip.append(slide(-1),picker,slide(1));
       workspace.append(strip,right);
       app.append(head,el('h1','',g.name),notice,msg,workspace);
+      // Keep selection and plans attached to rival IDs, including when a tile crosses the selection.
+      let dragged=-1,marker,scrollTimer;
+      function clearDrag(){
+        dragged=-1;
+        clearInterval(scrollTimer);
+        marker?.removeAttribute('data-insert');
+        marker=null;
+        picker.classList.remove('ordering');
+      }
+      function moveRival(from,to,keyboard=false){
+        const ids=rivals(g).map(r=>r.id),selected=ids[current];
+        if(from===to||from<0||to<0||to>=ids.length)return;
+        ids.splice(to,0,ids.splice(from,1)[0]);
+        g.rivalOrder=ids;
+        current=ids.indexOf(selected);
+        redraw();
+        const moved=picker.children[to+1];
+        if(keyboard)moved.focus({preventScroll:true});
+        const bounds=picker.getBoundingClientRect(),box=moved.getBoundingClientRect();
+        picker.scrollLeft+=Math.min(0,box.left-bounds.left)+Math.max(0,box.right-bounds.right);
+      }
+      function dragTarget(clientX){
+        const tiles=Array.from(picker.children).slice(1);
+        let target=tiles.findIndex(tile=>tile.getBoundingClientRect().right+3>=clientX);
+        if(target<0)target=tiles.length-1;
+        marker?.removeAttribute('data-insert');
+        marker=tiles[target];
+        if(target!==dragged)marker.setAttribute('data-insert',target<dragged?'before':'after');
+        return target;
+      }
+      picker.ondragover=e=>{
+        if(dragged<0)return;
+        e.preventDefault();e.dataTransfer.dropEffect='move';
+        const x=e.clientX,bounds=picker.getBoundingClientRect();
+        dragTarget(x);
+        clearInterval(scrollTimer);
+        const delta=x<bounds.left+30?-12:x>bounds.right-30?12:0;
+        if(delta)scrollTimer=setInterval(()=>{picker.scrollLeft+=delta;dragTarget(x)},30);
+      };
+      picker.ondragleave=e=>{
+        if(!picker.contains(e.relatedTarget)){
+          clearInterval(scrollTimer);marker?.removeAttribute('data-insert');
+        }
+      };
+      picker.ondrop=e=>{
+        if(dragged<0)return;
+        e.preventDefault();
+        const from=dragged,to=dragTarget(e.clientX);
+        clearDrag();moveRival(from,to);
+      };
       function rivalDialog(existing){
         const dialog=el('dialog','rival-dialog'),form=el('form');
         const title=existing?'Editar rival':'Añadir rival';
@@ -1790,7 +1928,9 @@
           if(!cover){error.textContent='Elige una carta de las sugerencias en inglés.';return}
           if(existing)Object.assign(existing,{name:value,cover});
           else{
-            g.customRivals.unshift({id:'custom-'+crypto.randomUUID(),name:value,cover});
+            const rival={id:'custom-'+crypto.randomUUID(),name:value,cover};
+            g.customRivals.unshift(rival);
+            g.rivalOrder?.unshift(rival.id);
             current=0;picker.scrollLeft=picker.scrollTop=0;
           }
           dialog.close();redraw();
@@ -1846,13 +1986,30 @@
         const unchanged=button('Marcar sin cambios',()=>storePlan(plan));
         const toolbar=el('div','match-toolbar'),buttons=el('div','actions');
         buttons.append(reset,unchanged);
-        toolbar.append(el('h2','',enemy.name),buttons);
+        const heading=el('h2','',enemy.name);
+        const source=el('span','challenge-info');
+        heading.append(source);
+        function showChallenge(rows){
+          const entry=recentChallenge(rows,enemy.name,g.format);
+          source.replaceChildren();
+          if(!entry){source.textContent='Sin lista de Challenge reciente';return}
+          const view=external(el('a','list rival-list','Ver lista ↗'));
+          view.href='https://www.mtggoldfish.com/deck/'+entry.id+'#paper';
+          view.setAttribute('aria-label','Ver lista de '+enemy.name+' en otra pestaña');
+          source.textContent='';
+          source.append(view,el('small','',entry.event+' · '+entry.place+'º · '+entry.date.split('-').reverse().join('/')));
+        }
+        showChallenge(challengeSnapshot[g.format]||[]);
+        challengeData.then(showChallenge);
+        toolbar.append(heading,buttons);
         right.append(toolbar,selector);
         if(g.customRivals.includes(enemy)){
           const actions=el('div','actions');
           actions.append(button('Editar rival',()=>rivalDialog(enemy)),button('Eliminar rival',()=>{
             if(!confirm('¿Eliminar este rival y su plan de cambios?'))return;
-            g.customRivals.splice(current,1);delete g.plans[id];current=0;redraw();
+            g.customRivals.splice(g.customRivals.indexOf(enemy),1);
+            if(g.rivalOrder)g.rivalOrder=g.rivalOrder.filter(key=>key!==id);
+            delete g.plans[id];current=0;redraw();
           }));
           right.append(actions);
         }
@@ -1866,7 +2023,20 @@
           labels[i]();
           const b=button('',()=>{current=i;redraw()},'rival');
           b.setAttribute('aria-pressed',String(i===current));
-          b.append(thumbnail(m.cover),label);picker.append(b);
+          b.draggable=true;
+          b.title='Arrastra para reordenar · Alt + ← / →';
+          b.onkeydown=e=>{
+            if(!e.altKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+            e.preventDefault();moveRival(i,i+(e.key==='ArrowRight'?1:-1),true);
+          };
+          b.ondragstart=e=>{
+            dragged=i;e.dataTransfer.effectAllowed='move';
+            e.dataTransfer.setData('text/plain',m.id);
+            picker.classList.add('ordering');
+          };
+          b.ondragend=clearDrag;
+          const image=thumbnail(m.cover);image.draggable=false;
+          b.append(image,label);picker.append(b);
         }
         picker.scrollLeft=x;picker.scrollTop=y;
 
@@ -2114,8 +2284,8 @@
       if(!name.value.trim()){msg.textContent='Escribe un nombre para la copia.';return}
       save.disabled=true;
       try{
-        const {format,deck,plans,customRivals,cover}=d.raw||catalogCopy(d);
-        const copy=await api('POST',{name:name.value.trim(),format,deck,plans,customRivals,cover:cover||deck.main[0].name});
+        const {format,deck,plans,customRivals,rivalOrder,cover}=d.raw||catalogCopy(d);
+        const copy=await api('POST',{name:name.value.trim(),format,deck,plans,customRivals,rivalOrder,cover:cover||deck.main[0].name});
         await loadGuides();
         dialog.close();location.hash=copy.id;
       }catch(err){msg.textContent=err.message;save.disabled=false}

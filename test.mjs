@@ -16,6 +16,7 @@ db.exec(read('drizzle/0007_site_banner.sql','utf8'));
 db.exec(read('drizzle/0008_site_visits.sql','utf8'));
 db.exec(read('drizzle/0009_avatars.sql','utf8'));
 db.exec(read('drizzle/0010_feedback.sql','utf8'));
+db.exec(read('drizzle/0011_notifications.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -32,7 +33,7 @@ global.fetch=async(path,opt={})=>{
  if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
  return r;
 };
-for(const file of ['data','catalog','names','tokens','model','import','pdf','metagame','results','pioneer','templates','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
+for(const file of ['data','catalog','names','tokens','model','import','pdf','metagame','results','pioneer','templates','challenges','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
 const sampleTokens=deckTokens({main:[{name:'Thraben Inspector',quantity:4}],sideboard:[{name:'Novice Inspector',quantity:2}]});
 assert.equal(sampleTokens.length,1);
@@ -285,11 +286,12 @@ const importToggle=by('button').find(n=>n.className==='imports-toggle');
 const metadataBox=by('div').find(n=>n.className==='deck-metadata');
 assert.equal(importToggle.textContent,'Más opciones');
 assert.deepEqual(metadataBox.c.map(n=>n.className),['edit-fields','cover-picker']);
-assert(!importsBox.hidden&&!metadataBox.hidden&&!importToggle.hidden);
+assert(!importsBox.hidden&&!metadataBox.hidden&&importToggle.hidden);
 const [deckFields,coverField]=metadataBox.c;
-assert(!deckFields.c[0].hidden&&deckFields.c[1].hidden&&!coverField.hidden);
-importToggle.onclick();
-assert(!deckFields.c[1].hidden);
+assert(!deckFields.c[0].hidden&&!deckFields.c[1].hidden&&!coverField.hidden);
+assert.equal(by('select')[0].value,'');
+assert.equal(by('select')[0].c[0].textContent,'Elige un formato');
+assert(templatePicker.hidden);
 assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
 assert.equal(by('details').find(n=>n.className.includes('paste')).c[0].textContent,'Importar una lista de texto');
 templatePicker.open=true;templatePicker.ontoggle();
@@ -326,6 +328,9 @@ for(const f of formats){
  }
 }
 formatSelect.value='Modern';formatSelect.onchange();
+assert(deckFields.c[1].hidden&&!importToggle.hidden);
+importToggle.onclick();
+assert(!deckFields.c[1].hidden);
 templatePicker.c[1].c[0].onclick();
 assert(importsBox.hidden&&metadataBox.hidden&&!importToggle.hidden);
 importToggle.onclick();
@@ -440,6 +445,22 @@ for(const interactive of [true,false]){
 }
 await assert.rejects(api('PUT',{...saved[0],customRivals:[]}));
 await assert.rejects(api('PUT',{...saved[0],customRivals:[custom,custom]}));
+{
+ const order=['mod-p01',custom.id];
+ await api('PUT',{...saved[0],rivalOrder:order});
+ const [published]=await (await request('','GET',undefined,undefined,'/api/community')).json();
+ assert.deepEqual(guide(published).data.matchups.map(m=>m.id),order);
+ assert.equal(rivals(published).length,21);
+ for(const rivalOrder of [[custom.id,custom.id],['leg-p01'],['missing'],{}]){
+  await assert.rejects(api('PUT',{...saved[0],rivalOrder}));
+ }
+ await api('PUT',saved[0]);
+ const sample={name:'Boros Energy',date:'2026-01-03',id:'101',event:'Modern Challenge 32',place:1};
+ assert.equal(recentChallenge([sample],'Boros Energy','Modern',Date.parse('2026-01-04')),sample);
+ assert(!recentChallenge([sample],'Boros Energy','Legacy',Date.parse('2026-01-04')));
+ assert(!recentChallenge([sample],'Boros Energy','Modern',Date.parse('2026-02-01')));
+ assert(!recentChallenge([sample],'Mardu Energy','Modern',Date.parse('2026-01-04')));
+}
 assert.equal(rivals(saved[0]).length,21);
 assert.deepEqual(guide(saved[0]).data.matchups.map(m=>m.id),[custom.id,'mod-p01']);
 assert.equal(guide({...saved[0],plans:{}}).data.matchups.length,0);
@@ -642,6 +663,19 @@ assert.equal((await followAuthor('b','unknown',true)).status,404);
 await assert.rejects(api('POST',{id,follow:true},'/api/follow'));
 assert.equal((await followAuthor('b',id,true)).status,200);
 assert.deepEqual((await (await followAuthor('b',id,true)).json()).ids,[id]);
+{
+ const inbox=()=>api('GET',null,'/api/notifications');
+ assert.equal((await request('','GET',undefined,undefined,'/api/notifications')).status,401);
+ const items=await inbox();
+ assert.deepEqual(items.filter(x=>x.guide===id).map(x=>x.score).sort(),[1,5]);
+ assert.equal(items.filter(x=>x.name==='Bruno').length,1);
+ assert(items.every(x=>x.unread&&!x.actor&&!x.recipient));
+ assert.equal((await (await request('b','GET',undefined,undefined,'/api/notifications')).json()).length,0);
+ await api('POST',{through:items[0].id},'/api/notifications');
+ assert.equal((await api('GET',null,'/api/notifications?count=1')).unread,0);
+ await rate('b',1);
+ assert.equal((await inbox()).filter(x=>x.unread).length,0);
+}
 btn('Duplicar en mi perfil').onclick();
 by('input').at(-1).value='Copia de Personal';
 await by('form').at(-1).onsubmit({preventDefault(){}});

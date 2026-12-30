@@ -40,14 +40,20 @@ function cleanGuide(g){
    if(sum(incoming)!==sum(out))throw Error();
    return {in:incoming,out};
   }
+  const standardId=new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$');
+  const validRival=id=>typeof id==='string'&&(ids.has(id)||
+    (!['Premodern','Modern15'].includes(g.format)&&standardId.test(id)));
+  const order=g.rivalOrder;
+  if(order!==undefined&&(!Array.isArray(order)||order.length>ids.size+20||
+    new Set(order).size!==order.length||!order.every(validRival)))return;
   for(const [id,p] of Object.entries(g.plans||{})){
-   if(!ids.has(id)&&(!new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$').test(id)||['Premodern','Modern15'].includes(g.format)))return;
+   if(!validRival(id))return;
    if('play' in p||'draw' in p){
     if('in' in p||'out' in p)return;
     plans[id]={play:changes(p.play),draw:changes(p.draw)};
    }else plans[id]=changes(p);
   }
-  return {name:g.name.trim(),format:g.format,cover:g.cover,deck,plans,customRivals,date:new Date().toISOString().slice(0,10)};
+  return {name:g.name.trim(),format:g.format,cover:g.cover,deck,plans,customRivals,rivalOrder:order,date:new Date().toISOString().slice(0,10)};
  }catch{return}
 }
 const madridDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -300,14 +306,14 @@ async function handle(req,db,url,pages,env){
    (SELECT score FROM ratings WHERE guide=g.id AND voter=?) AS myRating
    FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY rating DESC,ratingCount DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'').all();
   const guides=results.map(({payload,created,...publicInfo})=>{
-   const {name,format,cover,deck,plans,customRivals,date,savedAt,edited}=JSON.parse(payload);
+   const {name,format,cover,deck,plans,customRivals,rivalOrder,date,savedAt,edited}=JSON.parse(payload);
    if(publicInfo.mine){
     // Older lists recorded edits by UTC day only.
     publicInfo.savedAt=savedAt||Math.max(created,Date.parse(date)||0);
     publicInfo.edited=edited??(Date.parse(date)>created?true:null);
    }
    const author=publicInfo.author.includes('@')?'Jugador':publicInfo.author;
-   return {...publicInfo,publishedAt:created,author,name,format,cover,deck,plans,customRivals,date};
+   return {...publicInfo,publishedAt:created,author,name,format,cover,deck,plans,customRivals,rivalOrder,date};
   });
   if(!url.searchParams.has('catalog'))return json(guides);
   const stats=await st(`SELECT ids.id,coalesce(v.views,0) AS views,avg(r.score) AS rating,count(r.score) AS ratingCount
@@ -334,6 +340,22 @@ async function handle(req,db,url,pages,env){
  }
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);
+ if(path==='notifications'&&method==='GET'){
+  if(url.searchParams.has('count'))return json(await one('SELECT count(*) AS unread FROM notifications WHERE recipient=? AND unread=1',owner));
+  const {results}=await st(`SELECT n.id,n.created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
+    CASE WHEN n.guide IS NULL THEN p.public_id END AS playerId,
+    CASE WHEN n.guide IS NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
+    CASE WHEN n.guide IS NULL THEN a.version END AS avatar
+    FROM notifications n JOIN profiles p ON p.owner=n.actor
+    LEFT JOIN avatars a ON a.owner=n.actor LEFT JOIN guides g ON n.guide=g.id
+    WHERE n.recipient=? ORDER BY n.id DESC LIMIT 50`,owner).all();
+  return json(results);
+ }
+ if(path==='notifications'&&method==='POST'){
+  if(!Number.isSafeInteger(body.through)||body.through<1)return fail('Aviso no válido.');
+  await st('UPDATE notifications SET unread=0 WHERE recipient=? AND id<=? AND unread=1',owner,body.through).run();
+  return json({ok:true});
+ }
  if(path==='follow'&&method==='POST'){
   if(typeof (body.playerId??id)!=='string'||typeof body.follow!=='boolean')return fail('Solicitud no válida.');
   const target=body.playerId?await one('SELECT owner FROM profiles WHERE public_id=?',body.playerId):await one('SELECT owner FROM guides WHERE id=?',id);
@@ -377,7 +399,8 @@ export default {
     ...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE',
     'Access-Control-Allow-Headers':'Content-Type, X-Easy-Session','Access-Control-Max-Age':'600'
    }});
-   const result=req.method==='GET'&&url.pathname.startsWith('/api/metagame/')?
+   const result=req.method==='GET'&&url.pathname.startsWith('/api/challenges/')?
+     await challengeResponse(url):req.method==='GET'&&url.pathname.startsWith('/api/metagame/')?
      await metagameResponse(url):await handle(req,env.DB,url,pages,env);
    if(!pages)return result;
    const response=new Response(result.body,result);
@@ -455,6 +478,59 @@ export function parseMetagame(fmt,html,matrix){
  }
  if(ranking.length<20||!ranking.some(d=>d.wins.length&&d.losses.length))throw Error('Incomplete ranking '+fmt);
  return {date:new Date().toISOString().slice(0,10),source:metaSource(fmt),matchups:ranking};
+}
+// Only use individual deck links from dated Challenge standings, never generic archetype pages.
+export function challengeEvents(format,html,now=Date.now()){
+ const events=new Map();
+ for(const [,id,label] of html.matchAll(/<a\b[^>]*href=["']\/tournament\/(\d+)["'][^>]*>([^<]+)<\/a>/gi)){
+  const match=label.trim().match(/^([a-z]+) Challenge(?: (\d+))? (\d{4}-\d{2}-\d{2})$/i);
+  if(!match||match[1].toLowerCase()!==format.toLowerCase())continue;
+  const age=now-Date.parse(match[3]);
+  if(!Number.isFinite(age)||age<0||age>14*86400000)continue;
+  events.set(id,{id,date:match[3],event:label.trim().slice(0,-11)});
+ }
+ return [...events.values()].sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id)-Number(a.id)).slice(0,6);
+}
+export function challengeLists(event,html){
+ if(!html.includes('<h1>'+event.event+' '+event.date+'</h1>'))return [];
+ const rows=[];
+ for(const [,place,id,name] of html.matchAll(/<td[^>]*>\s*(\d+)(?:st|nd|rd|th)\s*<\/td>\s*<td[^>]*>\s*<a\b[^>]*href=["']\/deck\/(\d+)["'][^>]*>([^<]+)<\/a>/gi)){
+  rows.push({name:decodeMeta(name),id,place:Number(place),event:event.event,date:event.date});
+ }
+ return rows.sort((a,b)=>a.place-b.place);
+}
+export async function collectChallenges(format,download){
+ const events=challengeEvents(format,await download('/tournaments/'+format.toLowerCase()));
+ const results=await Promise.allSettled(events.map(async event=>challengeLists(event,await download('/tournament/'+event.id))));
+ const decks=new Map();
+ for(const result of results){
+  if(result.status!=='fulfilled')continue;
+  for(const row of result.value)if(!decks.has(row.name))decks.set(row.name,row);
+ }
+ if(!decks.size)throw Error('No Challenge results');
+ return [...decks.values()];
+}
+async function challengeResponse(url){
+ const format=url.pathname.split('/').pop();
+ if(!metagameFormats.includes(format))return fail('Formato desconocido.',404);
+ const cache=globalThis.caches?.default,key=url.origin+'/api/challenges/'+format;
+ const cached=await cache?.match(key).catch(()=>null);
+ if(cached)return cached;
+ let rows,ttl=3600;
+ try{
+  rows=await collectChallenges(format,async path=>{
+   const response=await fetch('https://www.mtggoldfish.com'+path,{signal:AbortSignal.timeout(6000),headers:{Accept:'text/html','User-Agent':'EasySideboard/1.0'}});
+   if(!response.ok)throw Error('Challenge HTTP '+response.status);
+   return response.text();
+  });
+ }catch{
+  ttl=600;
+  const snapshot=JSON.parse(files['/challenges.js'][1].slice('const challengeSnapshot='.length).trim().slice(0,-1));
+  rows=(snapshot[format]||[]).filter(row=>Date.now()-Date.parse(row.date)<14*86400000);
+ }
+ const response=Response.json(rows,{headers:{'Cache-Control':'public, max-age='+ttl}});
+ await cache?.put(key,response.clone()).catch(()=>{});
+ return response;
 }
 async function metagameResponse(url){
  const route=url.pathname.match(/^\/api\/metagame\/([a-z]+)(?:\/(winrates|tournaments))?$/);
