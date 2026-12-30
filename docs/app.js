@@ -920,7 +920,31 @@
     const action=username?link('crear','create','Crear Sideboard'):null;
     if(action)row.append(action);
     row.append(el('p','','Descárgala directamente en PDF interactivo para tu móvil o para imprimir.'));
-    app.append(row,announcements(),filters);
+    const toolbar=el('div','deck-toolbar'),panel=el('div','deck-panel');
+    const order=el('div','order'),search=el('input','deck-search');
+    search.type='search';search.placeholder='Buscar mazos';search.value='';
+    search.setAttribute('aria-label',search.placeholder);
+    search.oninput=showDecks;
+    const choices=new Map();
+    for(const [k,t] of [['rating','Mejor valorados'],['views','Más visitados'],['following','Usuarios seguidos']]){
+      const choice=button(t,()=>{sortBy=k;rememberTab();showDecks()},'sort-choice');
+      choices.set(k,choice);
+    }
+    panel.id='deck-options';panel.hidden=true;
+    const toggle=button('',()=>{
+      panel.hidden=!panel.hidden;
+      toggle.setAttribute('aria-expanded',String(!panel.hidden));
+    },'filter-toggle');
+    toggle.title='Filtros y búsqueda';
+    toggle.setAttribute('aria-label',toggle.title);
+    toggle.setAttribute('aria-controls',panel.id);
+    toggle.setAttribute('aria-expanded','false');
+    panel.onkeydown=e=>{
+      if(e.key==='Escape'&&!search.value){toggle.click();toggle.focus()}
+    };
+    toolbar.append(filters,toggle);
+    panel.append(order,search);
+    app.append(row,announcements(),toolbar,panel);
     if(account)app.append(el('small','hint',account));
     app.append(results);
     showDecks();
@@ -933,17 +957,15 @@
       results.replaceChildren();
       const grid=el('div','library');
       const followed=selected!==mine&&sortBy==='following';
-      const list=decks.filter(d=>selected===mine?d.mine:
-        d.format===selected&&(!followed||(d.personal&&d.raw.following)));
+      const query=normalize(search.value);
+      toggle.setAttribute('data-active',String(!!query||(selected!==mine&&sortBy!=='rating')));
+      if(selected===mine)order.replaceChildren();
+      else if(!order.firstChild)order.replaceChildren(...choices.values());
+      for(const [k,choice] of choices)choice.setAttribute('aria-pressed',String(sortBy===k));
+      const list=decks.filter(d=>(selected===mine?d.mine:
+        d.format===selected&&(!followed||(d.personal&&d.raw.following)))&&normalize(d.name).includes(query));
       if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
       else{
-        const order=el('div','order');
-        for(const [k,t] of [['rating','Mejor valorados'],['views','Más visitados'],['following','Usuarios seguidos']]){
-          const choice=button(t,()=>{sortBy=k;rememberTab();showDecks()},sortBy===k?'create':'list');
-          choice.setAttribute('aria-pressed',String(sortBy===k));
-          order.append(choice);
-        }
-        results.append(order);
         if(followed&&!username&&!loadingCommunity){
           results.append(link('login/seguidos/'+selected.toLowerCase(),'source','Inicia sesión para ver los Sideboards de los usuarios que sigues.'));
           return;
@@ -956,7 +978,7 @@
         });
       }
       if(!list.length)results.append(el('p','hint',loadingCommunity?'Cargando Sideboards…':
-        selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
+        query?'No se encontraron mazos para esta búsqueda.':selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
         'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
       for(const d of list){
