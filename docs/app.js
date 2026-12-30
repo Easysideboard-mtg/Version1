@@ -625,13 +625,14 @@
     dialog.onclose=()=>dialog.remove();
     dialog.append(form);document.body.append(dialog);dialog.showModal();input.focus();
   }
-  function announcements(){
-    const box=el('aside','announcements'),head=el('div'),news=el('p');
-    box.setAttribute('aria-label','Novedades');
-    head.append(el('strong','','EasySideboard está en fase beta, puedes enviarnos'),button('Feedback y errores',feedbackDialog,'feedback-open'));
-    news.append(el('b','news-heading','Últimas actualizaciones'),'Ya puedes entrar en ',link('social','','Social'),' para ver los últimos sides de la comunidad, buscar usuarios y seguirlos.');
-    box.append(head,news);
-    return box;
+  let betaNotice;
+  function showBetaNotice(){
+    betaNotice=el('aside','announcements');
+    betaNotice.setAttribute('aria-label','Fase beta');
+    const feedback=button('Feedback y errores',feedbackDialog,'feedback-open');
+    feedback.setAttribute('aria-haspopup','dialog');
+    betaNotice.append(el('strong','','EasySideboard está en fase beta, puedes enviarnos'),feedback);
+    document.body.prepend(betaNotice);
   }
   function feedbackInbox(){
     const panel=el('section','visit-chart feedback-inbox'),header=el('div','visit-heading'),controls=el('div','visit-controls');
@@ -1061,7 +1062,8 @@
     };
     toolbar.append(toggle,filters);
     panel.append(order,search);
-    app.append(row,announcements(),toolbar,panel);
+    showBetaNotice();
+    app.append(row,toolbar,panel);
     if(account)app.append(el('small','hint',account));
     app.append(results);
     showDecks();
@@ -3110,6 +3112,7 @@
     refreshComparison=undefined;
     hideCard();
     document.querySelector('dialog')?.close();
+    betaNotice?.remove();
     app.replaceChildren();
     let [id,part,step,rivalId]=location.hash.slice(1).split('/');
     for(const tab of ['sideboards','social','metagame']){
