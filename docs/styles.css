@@ -993,24 +993,24 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .filters:is(.meta-menu,.side-tabs),.deck-toolbar .filters{gap:0}
 .deck-toolbar .filters .mine{margin-left:6px}
 .filters:is(.meta-menu,.side-tabs)>*::before,.deck-toolbar .filters button:not(.mine)::before{content:none}
-:is(.feed-filters,.meta-menu,.side-tabs,:where(.deck-toolbar) .filters)>:where(:not(.mine)):is(button,a){
+:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):is(button,a){
  position:relative;border-radius:0;background:transparent;box-shadow:inset 0 -2px #454943
 }
-:is(.feed-filters,.meta-menu,.side-tabs,:where(.deck-toolbar) .filters)>:where(:not(.mine)):is([aria-pressed=true],[aria-current=page]){
+:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):is([aria-pressed=true],[aria-current=page]){
  background:#1b231a;color:var(--acid)
 }
-:is(.feed-filters,.meta-menu,.side-tabs,:where(.deck-toolbar) .filters)>:where(:not(.mine))::after{
+:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle)))::after{
  content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--acid);
  transform:scaleX(0);transform-origin:left;transition:transform .24s ease-out
 }
-:is(.feed-filters,.meta-menu,.side-tabs,:where(.deck-toolbar) .filters)>:where(:not(.mine)):is([aria-pressed=true],[aria-current=page],:focus-visible)::after{transform:scaleX(1)}
+:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):is([aria-pressed=true],[aria-current=page],:focus-visible)::after{transform:scaleX(1)}
 .feed-filter:focus-visible{color:var(--acid)}
 @media(hover:hover){
- .feed-filter:hover{color:var(--acid)}
- :is(.feed-filters,.meta-menu,.side-tabs,:where(.deck-toolbar) .filters)>:where(:not(.mine)):hover::after{transform:scaleX(1)}
+ .feed-filter:hover,.social-tab:hover{color:var(--acid)}
+ :is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):hover::after{transform:scaleX(1)}
 }
 @media(prefers-reduced-motion:reduce){
- :is(.feed-filters,.meta-menu,.side-tabs,:where(.deck-toolbar) .filters)>:where(:not(.mine))::after{transition:none}
+ :is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle)))::after{transition:none}
 }
 .activity-row{padding:18px 16px 14px;margin:0 -16px;border-bottom:1px solid var(--line)}
 .activity-row:last-child{border:0}
@@ -1054,9 +1054,9 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .selected-author:empty{display:none}
 .compare-choice .avatar,.compare-head .avatar,.peer-detail .avatar,.ranking .avatar{--face:21px}
 @media(max-width:980px){
- .social-tabs{display:flex;gap:6px;margin:0 0 12px}
- .social-tab{flex:1;padding:12px 2px;color:var(--muted);font:800 17px var(--display);text-transform:uppercase;border:1px solid transparent;border-radius:999px}
- .social-tab[aria-pressed=true]{color:var(--acid);border-color:var(--acid)}
+ .social-tabs{display:flex;margin:0 0 12px}
+ .social-tab{flex:1;padding:12px 2px;color:var(--muted);font:800 17px var(--display);text-transform:uppercase}
+ .social-tab:is([aria-pressed=true],:focus-visible){color:var(--acid)}
  .social-grid{display:block}
  .social-panel[data-active=false]{display:none}
  .social-feed .activity-cover{min-height:clamp(150px,47vw,270px)}
