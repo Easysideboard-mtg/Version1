@@ -1279,3 +1279,27 @@ header .signup{padding-block:8px}
 .social-grid :is(.social-creators,.social-friends)>h2::before{content:"";flex:none;width:22px;height:22px;background:currentColor;mask:var(--heading-icon) center/contain no-repeat}
 .social-creators{--heading-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 15 8.5 22 9.3 16.8 14.2 18.2 21.5 12 18 5.8 21.5 7.2 14.2 2 9.3 9 8.5Z' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .social-friends{--heading-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3.2a4 4 0 0 1 0 7.6M18 14a5 5 0 0 1 4 5v2'/%3E%3C/svg%3E")}
+
+/* Avatares de registro y perfil */
+.avatar-label{font-size:14px;font-weight:650;margin:17px 0 10px}
+.avatar-upload{display:flex;align-items:center;gap:14px}
+.avatar-upload .avatar{--face:64px;display:grid;flex:none;margin:0}
+.avatar-upload input{min-width:0;margin:0;padding:9px;font-size:13px;border-radius:12px}
+.avatar-upload input::file-selector-button{border:0;background:#24341a;color:var(--acid);padding:9px 12px;border-radius:20px;cursor:pointer}
+.avatar-choices{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.avatar-choices .avatar-option{display:grid;justify-items:center;gap:7px;min-width:0;padding:0;margin:0;color:#d9e3d3;font-size:13px;font-weight:600}
+.avatar-option::before{content:'';display:block;width:100%;aspect-ratio:1;border-radius:50%;background:#151d11 url(planeswalkers.webp) var(--pos)/300% 200% no-repeat;box-shadow:0 0 0 1px #526146;transition:box-shadow .16s ease}
+.avatar-option:hover,.avatar-option[aria-pressed=true]{color:var(--acid)}
+.avatar-option:hover::before{box-shadow:0 0 0 2px var(--acid)}
+.avatar-option[aria-pressed=true]::before{box-shadow:0 0 0 2px var(--black),0 0 0 4px var(--acid)}
+.avatar-status{color:var(--muted);font-size:13px;margin:12px 0 0}
+.avatar-status:empty{display:none}
+.photo-dialog .avatar-choices{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}
+.photo-dialog .avatar-option::before{max-width:76px}
+.photo-dialog .hint{font-size:14px;margin:12px 0}
+@media(max-width:540px){
+ .avatar-choices{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+ .avatar-option::before{max-width:74px}
+ .avatar-upload{gap:8px}
+ .avatar-upload .avatar{--face:50px}
+}

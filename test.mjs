@@ -98,7 +98,8 @@ assert(by('h1').some(h=>h.textContent==='Comparar Sideboards'));
 }
 visit('registro');
 by('input')[0].value=' Alicia ';
-assert.deepEqual(by('input').map(i=>i.type),['text','password']);
+assert.deepEqual(by('input').map(i=>i.type),['text','password','file']);
+assert.equal(by('button').filter(b=>b.className==='avatar-option').length,6);
 by('input')[1].value='local-test-password';
 await by('form')[0].onsubmit({preventDefault(){}});
 assert.equal((await api('GET',null,'/api/profile')).name,'Alicia');

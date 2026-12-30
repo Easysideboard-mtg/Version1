@@ -241,60 +241,97 @@
   function playerLink(player){
     return identify(link(player.id===profileInfo.id?'perfil':'perfil/'+player.id,'player-link',player.name),player.name,player.id,player.avatar);
   }
-  function photoEditor(){
-    const dialog=el('dialog','rival-dialog photo-dialog'),file=el('input'),msg=el('p','hint');
-    const preview=avatar(username,profileInfo.id,profileInfo.avatar);
-    const maxMB=30;
-    let jpeg='',busy=false;
+  function avatarPicker(preview,onChange){
+    const box=el('div','avatar-picker'),file=el('input'),status=el('p','avatar-status');
+    const choices=el('div','avatar-choices'),names=['Jace','Chandra','Liliana','Ajani','Nissa','Teferi'];
+    const initial=preview.style.backgroundImage,initialText=preview.textContent;
+    let selected=-1,loading=false;
     file.type='file';file.accept='image/jpeg,image/png,image/webp';
-    file.setAttribute('aria-label','Seleccionar foto de perfil');
-    msg.setAttribute('role','status');
-    const save=button('Guardar foto',()=>submit(false),'create'),remove=button('Quitar foto',()=>submit(true));
-    save.disabled=true;remove.hidden=!profileInfo.avatar;
-    file.onchange=async()=>{
-      const img=file.files[0];if(!img)return;
-      jpeg='';save.disabled=file.disabled=remove.disabled=true;
-      msg.textContent='Comprimiendo foto…';
+    file.setAttribute('aria-label','Subir archivo');
+    status.setAttribute('role','status');
+    choices.setAttribute('role','group');choices.setAttribute('aria-label','Elige un planeswalker');
+    const buttons=names.map((name,i)=>{
+      const pick=button(name,()=>choose(null,i===selected?-1:i),'avatar-option');
+      pick.style.setProperty('--pos',(i%3)*50+'% '+Math.floor(i/3)*100+'%');
+      pick.setAttribute('aria-pressed','false');
+      choices.append(pick);return pick;
+    });
+    file.onchange=()=>{if(file.files[0])choose(file.files[0],-1)};
+    async function choose(img,index){
+      if(loading)return;
+      if(!img)file.value='';
+      selected=index;
+      buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+      preview.textContent=initialText;preview.style.backgroundImage=initial;
+      status.textContent='';
+      if(!img&&index<0){onChange('',false);return}
+      loading=true;box.inert=true;onChange('',true);
+      status.textContent='Preparando foto…';
+      let jpeg='';
       try{
-        if(img.size>maxMB*1024*1024)throw Error('Elige una imagen de hasta '+maxMB+' MB.');
-        if(!['image/jpeg','image/webp','image/png'].includes(img.type))throw Error('Usa JPG, PNG o WebP.');
-        const bitmap=await createImageBitmap(img,{imageOrientation:'from-image'});
-        const canvas=el('canvas'),s=Math.min(bitmap.width,bitmap.height);
+        if(img){
+          if(img.size>30*1024*1024)throw Error('Elige una imagen de hasta 30 MB.');
+          if(!['image/jpeg','image/webp','image/png'].includes(img.type))throw Error('Usa JPG, PNG o WebP.');
+        }
+        const canvas=el('canvas'),ctx=canvas.getContext('2d');
         canvas.width=canvas.height=224;
-        try{
-          const ctx=canvas.getContext('2d');
-          ctx.imageSmoothingQuality='high';
-          ctx.fillStyle='#141b10';ctx.fillRect(0,0,224,224);
-          ctx.drawImage(bitmap,(bitmap.width-s)/2,(bitmap.height-s)/2,s,s,0,0,224,224);
-        }finally{bitmap.close()}
-        // Keep the encoded avatar within the API limit, even for noisy photos.
+        ctx.imageSmoothingQuality='high';
+        ctx.fillStyle='#141b10';ctx.fillRect(0,0,224,224);
+        if(img){
+          const bitmap=await createImageBitmap(img,{imageOrientation:'from-image'});
+          try{
+            const s=Math.min(bitmap.width,bitmap.height);
+            ctx.drawImage(bitmap,(bitmap.width-s)/2,(bitmap.height-s)/2,s,s,0,0,224,224);
+          }finally{bitmap.close()}
+        }else{
+          const sheet=new Image();sheet.src='planeswalkers.webp';await sheet.decode();
+          const size=sheet.naturalWidth/3;
+          ctx.drawImage(sheet,(index%3)*size,Math.floor(index/3)*size,size,size,0,0,224,224);
+        }
         for(const quality of [.9,.82,.72,.6]){
           const encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1];
           if(encoded&&encoded.length<=86000){jpeg=encoded;break}
         }
         if(!jpeg)throw Error('No se pudo comprimir la foto. Prueba con otra imagen.');
-        const data='data:image/jpeg;base64,'+jpeg;
-        preview.textContent='';preview.style.backgroundImage='url("'+data+'")';
-        save.disabled=false;msg.textContent='Foto lista · '+Math.ceil(jpeg.length*3/4096)+' KB';
-      }catch(err){msg.textContent=err.name==='Error'?err.message:'No se pudo leer la imagen.'}
-      finally{file.disabled=remove.disabled=false}
-    };
+        preview.textContent='';preview.style.backgroundImage='url("data:image/jpeg;base64,'+jpeg+'")';
+        status.textContent=img?'Foto lista · '+Math.ceil(jpeg.length*3/4096)+' KB':'Avatar · '+names[index];
+      }catch(err){
+        selected=-1;file.value='';
+        buttons.forEach(b=>b.setAttribute('aria-pressed','false'));
+        status.textContent=err.name==='Error'?err.message:'No se pudo leer la imagen.';
+      }finally{loading=false;box.inert=false;onChange(jpeg,false)}
+    }
+    const upload=el('div','avatar-upload');
+    upload.append(preview,file);
+    box.append(upload,el('p','avatar-label','O elige un planeswalker'),choices,status);
+    return box;
+  }
+  function photoEditor(){
+    const dialog=el('dialog','rival-dialog photo-dialog'),msg=el('p','hint');
+    const preview=avatar(username,profileInfo.id,profileInfo.avatar);
+    let jpeg='',busy=false;
+    msg.setAttribute('role','status');
+    const save=button('Guardar foto',()=>submit(false),'create'),remove=button('Quitar foto',()=>submit(true));
+    save.disabled=true;remove.hidden=!profileInfo.avatar;
+    const picker=avatarPicker(preview,(value,processing)=>{
+      jpeg=value;save.disabled=!jpeg;remove.disabled=processing;msg.textContent='';
+    });
     async function submit(clear){
       if(busy)return;
-      busy=true;file.disabled=save.disabled=remove.disabled=true;
+      busy=true;picker.inert=save.disabled=remove.disabled=true;
       try{
         const result=await api(clear?'DELETE':'PUT',clear?{}:{jpeg},'/api/avatar');
         profileInfo.avatar=result.version;
         for(const d of decks)if(d.mine)d.raw.avatar=result.version;
         dialog.close();showUser();route(true);
       }catch(err){
-        busy=false;msg.textContent=err.message;file.disabled=remove.disabled=false;save.disabled=!jpeg;
+        busy=false;msg.textContent=err.message;picker.inert=remove.disabled=false;save.disabled=!jpeg;
       }
     }
     const actions=el('div','actions');
     actions.append(button('Cancelar',()=>dialog.close()),remove,save);
     dialog.setAttribute('aria-label','Foto de perfil');
-    dialog.append(el('h2','','Foto de perfil'),preview,el('p','hint','Tu foto será pública. Elige un JPG, PNG o WebP de hasta '+maxMB+' MB. Se comprimirá antes de subirla.'),file,msg,actions);
+    dialog.append(el('h2','','Foto de perfil'),el('p','hint','Tu foto será pública. JPG, PNG o WebP de hasta 30 MB.'),picker,msg,actions);
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
@@ -947,6 +984,11 @@
     const password=!editing&&field(login?'Contraseña':'Contraseña (mínimo 12 caracteres)','password',login?'current-password':'new-password');
     if(password){password.maxLength=256;if(!login)password.minLength=12}
     const save=el('button','create',editing?'Guardar nombre':login?'Iniciar sesión':'Crear cuenta');
+    let jpeg='';
+    if(!login){
+      const picker=avatarPicker(avatar('?',null,null),(value,processing)=>{jpeg=value;save.disabled=processing});
+      form.append(el('p','avatar-label','Foto de perfil pública (opcional)'),picker);
+    }
     msg.setAttribute('role','status');form.append(save,msg);
     if(!login)app.append(el('p','hint','Tu nombre de usuario y tus Sideboards serán públicos. El nombre no se podrá cambiar.'+
       (editing?'':' Guarda tu contraseña en un lugar seguro. No hay recuperación por correo.')));
@@ -965,6 +1007,7 @@
       e.preventDefault();save.disabled=true;
       try{
         const body={name:name.value.trim()};
+        if(!login&&jpeg)body.jpeg=jpeg;
         if(login&&!editing)body.login=body.name;
         if(!editing)body.password=password.value;
         if(nextPassword){
@@ -1741,7 +1784,7 @@
       hint.id='setup-help';name.setAttribute('aria-describedby',hint.id);
       const cards=el('div','format-cards'),choices=[];
       cards.setAttribute('role','group');cards.setAttribute('aria-label','Elige el formato');
-      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Splinter Twin',Legacy:'Force of Will',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Quantum Riddler'};
+      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Liliana of the Veil',Legacy:'Force of Will',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Momo, Friendly Flier'};
       const next=button('Siguiente',()=>{
         if(next.disabled)return;
         g.name=name.value.trim();
