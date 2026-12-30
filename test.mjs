@@ -17,6 +17,7 @@ db.exec(read('drizzle/0008_site_visits.sql','utf8'));
 db.exec(read('drizzle/0009_avatars.sql','utf8'));
 db.exec(read('drizzle/0010_feedback.sql','utf8'));
 db.exec(read('drizzle/0011_notifications.sql','utf8'));
+db.exec(read('drizzle/0012_favorites.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -622,7 +623,7 @@ assert(by('span').filter(n=>n.className==='preview-stars').every(n=>n.c.length==
 const shown=()=>resultBox.c.find(n=>n.className==='library').c.map(a=>a.href||a.c[0].href);
 assert.equal(shown()[0],'#'+id);
 assert(shown().includes('#rakdos'));
-assert.deepEqual(by('div').filter(n=>['filters signed','order'].includes(n.className)).flatMap(n=>n.c.map(b=>b.textContent)),[...formats.map(formatLabel),'Mis Sideboards','Mejor valorados','Más visitados','Usuarios seguidos']);
+assert.deepEqual(by('div').filter(n=>['filters signed','order'].includes(n.className)).flatMap(n=>n.c.map(b=>b.textContent)),[...formats.map(formatLabel),'Mis Sideboards','Mejor valorados','Más visitados','Usuarios seguidos','Favoritos']);
 const filterPanel=by('div').find(n=>n.className==='deck-panel');
 assert.equal(filterPanel.hidden,true);
 by('button').find(n=>n.className==='filter-toggle').onclick();
@@ -657,6 +658,20 @@ visit('comunidad');assert(by('a').some(a=>a.href==='#'+id));
 assert(by('div').some(n=>n.className==='poster'));
 visit(id);
 assert(!btn('Seguir'));
+{
+ const star=(user,favorite,guide=id)=>request(user,'POST',{id:guide,favorite},undefined,'/api/favorite');
+ const starred=async user=>(await (await request(user,'GET',undefined,undefined,'/api/community')).json()).filter(g=>g.favorite).map(g=>g.id);
+ assert.equal((await star('',true)).status,401);
+ await assert.rejects(api('POST',{id,favorite:true},'/api/favorite'));
+ assert.equal((await star('b',true,'rakdos')).status,404);
+ assert.equal((await star('b','yes')).status,400);
+ for(let i=0;i<2;i++)assert.equal((await star('b',true)).status,200);
+ assert.deepEqual(await starred('b'),[id]);
+ assert.deepEqual(await starred(''),[]);
+ assert.deepEqual(await starred('pre-migration'),[]);
+ await star('b',false);
+ assert.deepEqual(await starred('b'),[]);
+}
 const followAuthor=(user,guideId,follow)=>request(user,'POST',{id:guideId,follow},undefined,'/api/follow');
 assert.equal((await followAuthor('',id,true)).status,401);
 assert.equal((await followAuthor('b','unknown',true)).status,404);

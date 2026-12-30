@@ -1163,16 +1163,42 @@ header .signup{padding-block:8px}
 .notification-bell:is(:hover,:focus-visible){color:var(--acid);background:#ffffff0d}
 .notification-bell::before{content:"";width:23px;height:23px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8ZM10 20a2.4 2.4 0 0 0 4 0M12 2v1'/%3E%3C/svg%3E") center/contain no-repeat}
 .notice-count{position:absolute;top:0;right:0;border-radius:12px;padding:1px 4px;min-width:16px;background:var(--acid);color:var(--black);font:800 11px/14px system-ui}
-.notifications{width:min(94vw,440px);max-height:75dvh;padding:0 16px 14px;text-align:left;border-radius:16px}
-.notifications .row{position:sticky;top:0;background:#10150e;padding:10px 0}
-.notifications h2{font-size:23px}
-.notifications .notice-close{font-size:26px;margin:0;padding:0 10px}
-.inbox-item{display:grid;grid-template-columns:68px 1fr;align-items:center;gap:4px 10px;border-top:1px solid var(--line);padding:12px 8px;overflow-wrap:anywhere;font-size:14px}
-.inbox-item.unread{background:#1b231a;border-left:2px solid var(--acid)}
-.inbox-item:hover{background:#283321}
-.inbox-item time{grid-column:2;font-size:12px;color:var(--muted)}
-.notice-stars{color:var(--acid);font-size:13px;letter-spacing:-1px}
-.inbox-item .avatar{justify-self:center;--face:32px}
+.notice-host{position:relative;flex:none}
+.notifications{position:absolute;z-index:2;right:0;top:calc(100% + 9px);width:min(90vw,366px);max-height:min(65dvh,500px);overflow:auto;overscroll-behavior:contain;background:#10150e;border:1px solid #394430;border-radius:14px;box-shadow:0 12px 38px #000b;text-align:left}
+.notifications .row{position:sticky;top:0;background:#10150e;padding:15px 16px}
+.notifications h2{font-size:21px;margin:0}
+.inbox{padding:0 12px 12px;font-size:14px;color:var(--muted)}
+.inbox-item{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:3px 12px;border-top:1px solid var(--line);padding:12px 8px;overflow-wrap:anywhere;font-size:14px}
+.inbox-item.unread{background:#1b231a;box-shadow:inset 2px 0 var(--acid)}
+.inbox-item:is(:hover,:focus-visible){background:#283321}
+.inbox-item time{grid-column:2;font-size:12px}
+.notice-detail{display:grid;gap:3px}
+.notice-detail strong{color:white;line-height:1.3}
+.inbox-item:is(:hover,:focus-visible) strong{color:var(--acid);text-decoration:underline}
+.notice-score{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notice-stars{color:var(--acid);font-size:16px;line-height:1.2}
+.notice-stars span{color:#657060}
+.inbox-item .avatar,.notice-cover{justify-self:center;--face:40px}
+.notice-cover{width:46px;height:46px;object-fit:cover;border-radius:9px}
+@media(max-width:980px){
+ #status{position:relative}
+ .notice-host{position:static}
+ .notifications{top:calc(100% + 5px)}
+}
+.list-favorite{display:grid;align-items:stretch;grid-template-columns:1fr auto;gap:7px}
+.favorite-error{grid-column:1/-1;color:#ff9797}
+.favorite-error:empty{display:none}
+.favorite-star{display:grid;place-items:center;align-self:center;width:44px;height:44px;border-radius:50%;border:1px solid #927636;color:#ffce55;background:#151309}
+.favorite-star::before{content:"";width:24px;height:24px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 15 8.5 22 9.3 16.8 14.2 18.2 21.5 12 18 5.8 21.5 7.2 14.2 2 9.3 9 8.5Z' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;transition:transform .18s ease-out}
+.favorite-star[aria-pressed=true]{border-color:#ffce55;background:#352a0c}
+.favorite-star[aria-pressed=true]::before{mask:none;clip-path:polygon(50% 2%,64% 33%,98% 38%,72% 61%,79% 94%,50% 78%,21% 94%,28% 61%,2% 38%,36% 33%)}
+.favorite-star:hover::before{transform:scale(1.12)}
+@media(max-width:680px){
+ .favorite-star{width:40px;height:40px}
+ .list-favorite{gap:4px}
+ .deck-panel .order:not(:empty){display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+ .order .sort-choice{font-size:13px}
+}
 @media(max-width:420px){header .user-name{max-width:calc(90vw - 186px)}}
 .challenge-info{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;font:500 12px/1.4 system-ui;text-transform:none;color:var(--muted);letter-spacing:0}
 .challenge-info small{font-size:12px}

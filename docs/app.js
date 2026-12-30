@@ -13,7 +13,7 @@
   };
   const mine='Mis Sideboards',status=document.getElementById('status');
   let selected='Modern',account='',username='',loading=true;
-  const formatPath=(format,mode=sortBy)=>'formato/'+format.toLowerCase()+(mode==='following'?'/seguidos':mode==='views'?'/visitas':'');
+  const formatPath=(format,mode=sortBy)=>'formato/'+format.toLowerCase()+(mode==='favorites'?'/favoritos':mode==='following'?'/seguidos':mode==='views'?'/visitas':'');
   const formatFromSlug=slug=>formats.find(f=>f.toLowerCase()===slug)||'Modern';
   const deckStats=d=>d.personal?d.raw:(d.stats??={views:0,ratingCount:0});
   let profileInfo={},platform=false,sortBy='rating',loadingCommunity=true;
@@ -29,7 +29,6 @@
     badge.hidden=true;bell.append(badge);
     bell.title='Notificaciones';
     bell.setAttribute('aria-label',bell.title);
-    bell.setAttribute('aria-haspopup','dialog');
     let revision=0;
     function count(n){
       badge.textContent=String(n);badge.hidden=!n;
@@ -43,46 +42,75 @@
         if(request===revision)count(unread);
       }catch{/* Retry when the tab becomes visible or the inbox is opened. */}
     }
+    const host=el('span','notice-host'),panel=el('div','notifications');
+    panel.id='notifications';panel.hidden=true;
+    panel.setAttribute('role','region');panel.setAttribute('aria-label',bell.title);
+    bell.setAttribute('aria-controls',panel.id);
+    bell.setAttribute('aria-expanded','false');
+    const head=el('div','row'),body=el('div','inbox');
+    head.append(el('h2','',bell.title));
+    panel.append(head,body);host.append(bell,panel);
+    let version=0;
+    function close(){
+      panel.hidden=true;bell.setAttribute('aria-expanded','false');version++;
+    }
+    function outside(e){if(!host.contains(e.target))close()}
+    function escape(e){
+      if(!panel.hidden&&e.key==='Escape'){close();bell.focus()}
+    }
     async function openInbox(){
-      const dialog=el('dialog','notifications'),head=el('div','row'),body=el('div','inbox','Cargando…');
-      dialog.setAttribute('aria-label',bell.title);
-      const close=button('×',()=>dialog.close(),'notice-close');
-      close.setAttribute('aria-label','Cerrar notificaciones');
-      head.append(el('h2','',bell.title),close);
-      dialog.append(head,body);dialog.onclose=()=>dialog.remove();
-      document.body.append(dialog);dialog.showModal();
+      if(!panel.hidden){close();return}
+      const request=++version;
+      bell.setAttribute('aria-expanded','true');panel.hidden=false;
+      body.textContent='Cargando…';
       try{
         const items=await api('GET',null,'/api/notifications');
-        if(!dialog.open)return;
+        if(request!==version||!host.isConnected)return;
         body.replaceChildren();
         if(!items.length)body.textContent='Todavía no tienes notificaciones.';
         for(const item of items){
           const row=link(item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
+          const detail=el('span','notice-detail');
           if(item.guide){
-            row.append(el('span','notice-stars','★'.repeat(item.score)),
-              el('span','',item.title+' ha recibido '+item.score+(item.score===1?' estrella':' estrellas')));
+            const deck=decks.find(d=>d.id===item.guide);
+            if(deck){
+              const cover=el('img','notice-cover');cover.src=deck.art;cover.alt='';row.append(cover);
+            }else row.append(el('span','notice-stars','★'));
+            const score=el('span','notice-score');
+            const stars=el('span','notice-stars','★'.repeat(item.score));
+            stars.append(el('span','','★'.repeat(5-item.score)));
+            stars.setAttribute('aria-hidden','true');
+            score.append(stars,el('span','',item.score+(item.score===1?' estrella':' estrellas')));
+            detail.append(el('strong','',item.title),score);
           }else{
-            row.append(avatar(item.name,item.playerId,item.avatar),el('span','',item.name+' ha empezado a seguirte'));
+            row.append(avatar(item.name,item.playerId,item.avatar));
+            detail.append(el('strong','',item.name),el('span','','Ha empezado a seguirte'));
           }
-          row.append(el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
-          row.onclick=()=>dialog.close();
+          row.append(detail,el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
+          row.onclick=close;
           body.append(row);
         }
         if(items.some(n=>n.unread)){
           try{await api('POST',{through:items[0].id},'/api/notifications')}
-          catch{body.append(el('small','','No se pudieron marcar los avisos como leídos.'));return}
+          catch{if(request===version)body.append(el('small','','No se pudieron marcar los avisos como leídos.'));return}
         }
         refresh();
-      }catch{body.textContent='No se pudieron cargar las notificaciones. Vuelve a intentarlo.'}
+      }catch{if(request===version)body.textContent='No se pudieron cargar las notificaciones. Vuelve a intentarlo.'}
     }
-    status.append(bell);
+    status.append(host);
+    const events=new AbortController();
+    const options={signal:events.signal};
+    document.addEventListener('pointerdown',outside,options);
+    document.addEventListener('focusin',outside,options);
+    document.addEventListener('keydown',escape,options);
+    window.addEventListener('hashchange',close,options);
     refresh();
     const timer=setInterval(refresh,60000);
     window.addEventListener('focus',refresh);
     document.addEventListener('visibilitychange',refresh);
     return ()=>{
-      clearInterval(timer);
+      events.abort();close();clearInterval(timer);
       window.removeEventListener('focus',refresh);
       document.removeEventListener('visibilitychange',refresh);
     };
@@ -918,7 +946,7 @@
     if(editing){
       app.append(logoutButton(msg));
     }else{
-      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/seguidos/'+next.split('/')[1]:next==='feedback'||next==='social'||next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
+      const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/'+next.split('/')[2]+'/'+next.split('/')[1]:next==='feedback'||next==='social'||next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
       native.href='/signin-with-chatgpt?returnTo=/';native.target='_top';
       app.append(alt);
@@ -993,7 +1021,7 @@
     search.setAttribute('aria-label',search.placeholder);
     search.oninput=showDecks;
     const choices=new Map();
-    for(const [k,t] of [['rating','Mejor valorados'],['views','Más visitados'],['following','Usuarios seguidos']]){
+    for(const [k,t] of [['rating','Mejor valorados'],['views','Más visitados'],['following','Usuarios seguidos'],['favorites','Favoritos']]){
       const choice=button(t,()=>{sortBy=k;rememberTab();showDecks()},'sort-choice');
       choices.set(k,choice);
     }
@@ -1038,6 +1066,7 @@
       if(action)action.hidden=selected===mine;
       results.replaceChildren();
       const grid=el('div','library');
+      const favorites=selected!==mine&&sortBy==='favorites';
       const followed=selected!==mine&&sortBy==='following';
       const query=normalize(search.value);
       toggle.setAttribute('data-active',String(!!query||(selected!==mine&&sortBy!=='rating')));
@@ -1045,9 +1074,13 @@
       else if(!order.firstChild)order.replaceChildren(...choices.values());
       for(const [k,choice] of choices)choice.setAttribute('aria-pressed',String(sortBy===k));
       const list=decks.filter(d=>(selected===mine?d.mine:
-        d.format===selected&&(!followed||(d.personal&&d.raw.following)))&&normalize(d.name).includes(query));
+        d.format===selected&&(!favorites||d.raw?.favorite)&&(!followed||(d.personal&&d.raw.following)))&&normalize(d.name).includes(query));
       if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
       else{
+        if(favorites&&!username&&!loadingCommunity){
+          results.append(link('login/favoritos/'+selected.toLowerCase(),'source','Inicia sesión para ver tus favoritos.'));
+          return;
+        }
         if(followed&&!username&&!loadingCommunity){
           results.append(link('login/seguidos/'+selected.toLowerCase(),'source','Inicia sesión para ver los Sideboards de los usuarios que sigues.'));
           return;
@@ -1060,7 +1093,7 @@
         });
       }
       if(!list.length)results.append(el('p','hint',loadingCommunity?'Cargando Sideboards…':
-        query?'No se encontraron mazos para esta búsqueda.':selected===mine?'Aquí aparecerán tus Sideboards.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
+        query?'No se encontraron mazos para esta búsqueda.':selected===mine?'Aquí aparecerán tus Sideboards.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
         'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
       for(const d of list){
@@ -2754,7 +2787,29 @@
     const share=shareButton(d);
     const pair=el('div','sideboard-actions');
     pair.append(share,link('comparar/'+d.id,'list compare-action','Comparar'),
-      button('Duplicar en mi perfil',()=>duplicateSideboard(d)),link(d.id+'/lista','list','Ver lista'));
+      button('Duplicar en mi perfil',()=>duplicateSideboard(d)));
+    const viewList=link(d.id+'/lista','list','Ver lista');
+    if(d.personal&&!d.mine){
+      const group=el('div','list-favorite'),error=el('small','favorite-error');
+      error.setAttribute('role','status');
+      const star=button('',async()=>{
+        if(!username){location.hash='login/'+d.id;return}
+        star.disabled=true;error.textContent='';
+        try{
+          const result=await api('POST',{id:d.id,favorite:!d.raw.favorite},'/api/favorite');
+          d.raw.favorite=result.favorite;
+          paintFavorite();
+        }catch(e){error.textContent=e.message}
+        finally{star.disabled=false}
+      },'favorite-star');
+      function paintFavorite(){
+        star.title=d.raw.favorite?'Quitar de favoritos':'Añadir a favoritos';
+        star.setAttribute('aria-label',star.title);
+        star.setAttribute('aria-pressed',String(!!d.raw.favorite));
+      }
+      paintFavorite();
+      group.append(viewList,star,error);pair.append(group);
+    }else pair.append(viewList);
     if(!visited.has(d.id)){
       visited.add(d.id);
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
@@ -2940,13 +2995,13 @@
       window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(id==='registro'||id==='perfil'||id==='login'||(['crear','editar','mis-guias'].includes(id)&&!username)){
-      register(part==='feedback'?'feedback':part==='social'?'social':step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
+      register(part==='feedback'?'feedback':part==='social'?'social':step==='duplicar'&&decks.some(d=>d.id===part)?part+'/duplicar':part==='favoritos'?formatPath(formatFromSlug(step),'favorites'):part==='seguidos'?formatPath(formatFromSlug(step),'following'):decks.some(d=>d.id===part)?part:part==='crear'||id==='crear'?'crear':'mis-guias',id==='login');
       document.title='Cuenta | EasySideboard';window.scrollTo(0,0);return;
     }
     if(id==='mis-guias')selected=mine;
     else if(id==='formato'||id==='comunidad'){
       selected=formatFromSlug(part);
-      sortBy=step==='seguidos'||part==='seguidos'?'following':step==='visitas'?'views':'rating';
+      sortBy=step==='favoritos'?'favorites':step==='seguidos'||part==='seguidos'?'following':step==='visitas'?'views':'rating';
     }
     else if(restoring!==true&&!id){selected='Modern';sortBy='rating'}
     if(id==='crear'||id==='editar'){

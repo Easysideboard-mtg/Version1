@@ -301,10 +301,11 @@ async function handle(req,db,url,pages,env){
  if(path==='community'&&method==='GET'){
   const {results}=await st(`SELECT g.id, g.payload, g.created, g.views, p.name AS author,p.public_id AS authorId,p.cover AS authorCover,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,g.owner=? AS mine,
    EXISTS(SELECT 1 FROM follows WHERE follower=? AND followed=g.owner) AS following,
+   EXISTS(SELECT 1 FROM favorites WHERE owner=? AND guide=g.id) AS favorite,
    (SELECT avg(score) FROM ratings WHERE guide=g.id) AS rating,
    (SELECT count(*) FROM ratings WHERE guide=g.id) AS ratingCount,
    (SELECT score FROM ratings WHERE guide=g.id AND voter=?) AS myRating
-   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY rating DESC,ratingCount DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'').all();
+   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY rating DESC,ratingCount DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'',owner||'').all();
   const guides=results.map(({payload,created,...publicInfo})=>{
    const {name,format,cover,deck,plans,customRivals,rivalOrder,date,savedAt,edited}=JSON.parse(payload);
    if(publicInfo.mine){
@@ -355,6 +356,15 @@ async function handle(req,db,url,pages,env){
   if(!Number.isSafeInteger(body.through)||body.through<1)return fail('Aviso no válido.');
   await st('UPDATE notifications SET unread=0 WHERE recipient=? AND id<=? AND unread=1',owner,body.through).run();
   return json({ok:true});
+ }
+ if(path==='favorite'&&method==='POST'){
+  if(typeof id!=='string'||typeof body.favorite!=='boolean')return fail('Solicitud no válida.');
+  const guide=await one('SELECT owner FROM guides WHERE id=?',id);
+  if(!guide)return fail('Sideboard no encontrado.',404);
+  if(guide.owner===owner)return fail('Solo puedes guardar Sideboards de otros jugadores.');
+  await st(body.favorite?'INSERT OR IGNORE INTO favorites(owner,guide) VALUES(?,?)':
+   'DELETE FROM favorites WHERE owner=? AND guide=?',owner,id).run();
+  return json({favorite:body.favorite});
  }
  if(path==='follow'&&method==='POST'){
   if(typeof (body.playerId??id)!=='string'||typeof body.follow!=='boolean')return fail('Solicitud no válida.');
