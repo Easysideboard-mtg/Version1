@@ -302,10 +302,15 @@ function deckTokens(deck){
  }
  return [...found.values()].sort((a,b)=>a.title.localeCompare(b.title)||a.stats.localeCompare(b.stats));
 }
-function decklistURL(d){
+function decklistURL(d,fields={}){
  const lines=cards=>cards.map(c=>c.quantity+' '+c.name).join('\n');
  const {main,sideboard}=d.data.deck;
- return 'https://decklist.org/?'+new URLSearchParams({deckname:d.name,deckmain:lines(main),deckside:lines(sideboard)});
+ const params=new URLSearchParams({deckname:d.name,deckmain:lines(main),deckside:lines(sideboard)});
+ for(const key of ['firstname','lastname','event','eventdate']){
+  const value=fields[key]?.trim();
+  if(value)params.set(key,value);
+ }
+ return 'https://decklist.org/?'+params;
 }
 
 // Weight each vote equally, even when a creator has several sideboards.

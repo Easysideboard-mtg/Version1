@@ -2610,22 +2610,57 @@
     }
     return {box,update};
   }
+  function downloadActions(d,list=false){
+    const actions=el('div','list-actions');
+    const download=button('Descargar',()=>chooseDownload(d,list),'pdf-download');
+    const send=button('Exportar lista a decklist.org',()=>exportDecklist(d),'decklist-export');
+    for(const action of [download,send])action.setAttribute('aria-haspopup','dialog');
+    actions.append(download,send);
+    return actions;
+  }
+  function exportDecklist(d){
+    const dialog=el('dialog','decklist-dialog'),form=el('form');
+    const title=el('h2','','Exportar lista a decklist.org');
+    title.id='decklist-title';dialog.setAttribute('aria-labelledby',title.id);
+    const fields={};
+    for(const [key,labelText,autocomplete] of [
+      ['firstname','Nombre','given-name'],['lastname','Apellidos','family-name'],
+      ['event','Nombre del evento','off'],['eventdate','Fecha del evento','off']
+    ]){
+      const label=el('label','',labelText),input=el('input');
+      input.type=key==='eventdate'?'date':'text';
+      input.autocomplete=autocomplete;
+      fields[key]=input;
+      label.append(input);form.append(label);
+    }
+    const actions=el('div','actions');
+    const submit=el('button','create','Exportar lista');
+    submit.type='submit';
+    actions.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'),submit);
+    form.append(actions);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const values=Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value]));
+      window.open(decklistURL(d,values),'_blank','noopener,noreferrer');
+      dialog.close();
+    };
+    dialog.append(title,el('p','','Todos los campos son opcionales. Los datos que rellenes se incluirán en el enlace a Decklist.org.'),form);
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
+  }
   function chooseDownload(d,list=false){
     const dialog=el('dialog','pdf-picker');
     const title=el('h2','','¿Cómo quieres descargarlo?');
     title.id='pdf-picker-title';
     dialog.setAttribute('aria-labelledby',title.id);
     dialog.append(title);
-    const exportLink=external(el('a','pdf-option decklist-export','Importar lista a Decklist.org'));
-    exportLink.href=decklistURL(d);
-    exportLink.onclick=()=>dialog.close();
-    if(list){
+    if(list||d.template||!d.data.matchups.length){
       const txt=el('a','pdf-option txt-download','Descargar TXT');
       txt.href='data:text/plain;charset=utf-8,'+encodeURIComponent(deckText(d.data.deck));
       txt.download=(formatLabel(d.format)+'-'+d.name).replace(/[^\p{L}\p{N}-]+/gu,'_')+'.txt';
       txt.onclick=()=>dialog.close();
-      dialog.append(exportLink,txt);
-    }else if(!d.template&&d.data.matchups.length)for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
+      dialog.append(txt);
+    }else for(const [label,interactive] of [['A4 para imprimir',false],['PDF interactivo para el móvil',true]]){
       const option=button(label,async()=>{
         let art;
         if(interactive){
@@ -2641,7 +2676,6 @@
       },'pdf-option');
       dialog.append(option);
     }
-    if(!list)dialog.append(exportLink);
     dialog.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'));
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
@@ -2885,11 +2919,7 @@
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
     app.append(banner,pair);
-    if(data.deck.main.length){
-      const download=button('Descargar',()=>chooseDownload(d),'pdf-download');
-      download.setAttribute('aria-haspopup','dialog');
-      app.append(download);
-    }
+    if(data.deck.main.length)app.append(downloadActions(d));
     if(d.template)app.append(el('p','hint','Plantilla de MTGDecks. Duplica la lista para elegir tus In y Out.'));
     if(!d.template){
       const tabs=el('nav','filters side-tabs');
@@ -3101,10 +3131,7 @@
         if(list){
           const title=el('h1','list-title');
           title.append(el('span','',d.name),el('span','','Lista del mazo'));
-          const actions=el('div','list-actions');
-          const download=button('Descargar',()=>chooseDownload(d,true),'pdf-download');
-          download.setAttribute('aria-haspopup','dialog');
-          actions.append(download);
+          const actions=downloadActions(d,true);
           if(d.mine)actions.append(link('editar/'+d.id,'create','Editar lista'));
           app.append(title,actions);
         }else{
