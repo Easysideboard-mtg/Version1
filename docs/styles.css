@@ -989,7 +989,7 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .social-feed{padding-bottom:0;background:#0d110bf2}
 .social-feed h2{color:white;background:linear-gradient(100deg,#baff1610,transparent);border-radius:15px 15px 0 0;margin-bottom:0}
 .feed-filters{display:flex;margin:0 -16px}
-.feed-filter{position:relative;flex:1;padding:13px 0;font-weight:650;font-size:14px;color:var(--muted);box-shadow:inset 0 -2px #454943}
+.feed-filter{background:#1b1c1b;position:relative;flex:1;padding:13px 0;font-weight:650;font-size:14px;color:var(--muted);box-shadow:inset 0 -2px #454943}
 .feed-filter::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--acid);transform:scaleX(0);transform-origin:left;transition:transform .24s ease-out}
 .feed-filter:is([aria-pressed=true],:focus-visible){color:var(--acid)}
 .feed-filter:is([aria-pressed=true],:focus-visible)::after{transform:scaleX(1)}
