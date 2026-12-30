@@ -458,7 +458,7 @@ assert.equal(decklistLink.target,'_blank');
 assert.equal(decklistLink.href,decklistURL(guide(saved[0])));
 assert.deepEqual(by('button').filter(b=>b.className==='pdf-option').map(b=>b.textContent),['A4 para imprimir','PDF interactivo para el móvil']);
 btn('Cancelar').onclick();
-assert.deepEqual(root.c[root.c.indexOf(download)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil']);
+assert.deepEqual(root.c[root.c.indexOf(download)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Ver lista']);
 assert.deepEqual(by('div').find(n=>n.className==='stars').c.map(b=>b.title),['1 estrella','2 estrellas','3 estrellas','4 estrellas','5 estrellas']);
 assert.equal(by('a').find(a=>a.className==='author').href,'#perfil');
 const direct=by('a').find(a=>a.textContent==='Editar emparejamientos');

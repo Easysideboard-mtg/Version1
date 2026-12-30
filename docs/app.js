@@ -2572,12 +2572,9 @@
       }
       title.append(author);
     }
-    const actions=el('div','actions');
-    actions.append(link(d.id+'/lista','list','Ver lista'));
-    if(d.mine)actions.append(link('editar/'+d.id,'create','Editar lista'));
-    const deckControls=el('div','deck-controls');
-    deckControls.append(actions,ratingBox(d));
-    row.append(title,deckControls);
+    title.append(ratingBox(d));
+    row.append(title);
+    if(d.mine)row.append(link('editar/'+d.id,'create','Editar lista'));
     const input=el('input');
     input.type='search';
     input.placeholder='Buscar rival…';
@@ -2587,7 +2584,7 @@
     const share=shareButton(d);
     const pair=el('div','sideboard-actions');
     pair.append(share,link('comparar/'+d.id,'list compare-action','Comparar'),
-      button('Duplicar en mi perfil',()=>duplicateSideboard(d)));
+      button('Duplicar en mi perfil',()=>duplicateSideboard(d)),link(d.id+'/lista','list','Ver lista'));
     if(!visited.has(d.id)){
       visited.add(d.id);
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
@@ -2848,8 +2845,8 @@
           const ref=el('a','source',d.template?'Lista original en MTGDecks ↗':'Lista original en MTGGoldfish ↗');
           external(ref).href=data.listSource;app.append(ref);
         }
-        if(m){
-          const source=el('a','source',d.format==='Pioneer'?'Ver en MTGDecks ↗':m.source?'Ver arquetipo en MTGGoldfish ↗':'Ver metajuego en MTGGoldfish ↗');
+        if(m&&(m.source||d.format==='Pioneer')){
+          const source=el('a','source',d.format==='Pioneer'?'Ver en MTGDecks ↗':'Ver arquetipo en MTGGoldfish ↗');
           external(source).href=m.source||data.source;
           if(m.source||data.source)app.append(source);
         }
