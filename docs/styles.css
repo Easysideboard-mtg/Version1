@@ -210,7 +210,10 @@ dialog img{width:100%;display:block;max-height:62vh;object-fit:contain;margin-to
 .login{font-weight:650;font-size:clamp(14px,1.25vw,19px);white-space:nowrap;padding:10px 0}
 .login:hover,.hero .author,.board h2,.step,.rival[aria-pressed=true]{color:var(--acid)}
 .user-name{background:var(--acid);color:var(--black);border-color:var(--acid)}
-.filters .mine:not(:hover){color:var(--acid)}
+.filters.signed button.mine{background:var(--acid);color:var(--black)}
+.filters.signed button.mine[aria-pressed=true]{box-shadow:0 0 0 2px var(--black),0 0 0 3px var(--acid)}
+.filters.signed button.mine::before{border-color:var(--black);inset:3px}
+.filters.signed button.mine:not(:hover)::before{clip-path:inset(0 100% 0 0)}
 .filters{grid-template-columns:repeat(7,minmax(0,1fr))}
 .filters.signed{grid-template-columns:repeat(4,1fr) 1.15fr repeat(2,1fr) 1.4fr}
 .filters button{font-size:clamp(14px,1.25vw,17px);letter-spacing:.025em;padding:13px 1px}

@@ -942,7 +942,7 @@
     panel.onkeydown=e=>{
       if(e.key==='Escape'&&!search.value){toggle.click();toggle.focus()}
     };
-    toolbar.append(filters,toggle);
+    toolbar.append(toggle,filters);
     panel.append(order,search);
     app.append(row,announcements(),toolbar,panel);
     if(account)app.append(el('small','hint',account));
