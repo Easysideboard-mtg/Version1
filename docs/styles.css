@@ -989,15 +989,28 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .social-feed{padding-bottom:0;background:#0d110bf2}
 .social-feed h2{color:white;background:linear-gradient(100deg,#baff1610,transparent);border-radius:15px 15px 0 0;margin-bottom:0}
 .feed-filters{display:flex;margin:0 -16px}
-.feed-filter{background:#1b1c1b;position:relative;flex:1;padding:13px 0;font-weight:650;font-size:14px;color:var(--muted);box-shadow:inset 0 -2px #454943}
-.feed-filter::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--acid);transform:scaleX(0);transform-origin:left;transition:transform .24s ease-out}
-.feed-filter:is([aria-pressed=true],:focus-visible){color:var(--acid)}
-.feed-filter:is([aria-pressed=true],:focus-visible)::after{transform:scaleX(1)}
+.feed-filter{flex:1;padding:13px 0;font-weight:650;font-size:14px;color:var(--muted)}
+.filters:is(.meta-menu,.side-tabs){gap:0}
+.filters:is(.meta-menu,.side-tabs)>*::before{content:none}
+:is(.feed-filters,.meta-menu,.side-tabs)>:is(button,a){
+ position:relative;border-radius:0;background:transparent;box-shadow:inset 0 -2px #454943
+}
+:is(.feed-filters,.meta-menu,.side-tabs)>:is([aria-pressed=true],[aria-current=page]){
+ background:#1b231a;color:var(--acid)
+}
+:is(.feed-filters,.meta-menu,.side-tabs)>*::after{
+ content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--acid);
+ transform:scaleX(0);transform-origin:left;transition:transform .24s ease-out
+}
+:is(.feed-filters,.meta-menu,.side-tabs)>:is([aria-pressed=true],[aria-current=page],:focus-visible)::after{transform:scaleX(1)}
+.feed-filter:focus-visible{color:var(--acid)}
 @media(hover:hover){
  .feed-filter:hover{color:var(--acid)}
- .feed-filter:hover::after{transform:scaleX(1)}
+ :is(.feed-filters,.meta-menu,.side-tabs)>:hover::after{transform:scaleX(1)}
 }
-@media(prefers-reduced-motion:reduce){.feed-filter::after{transition:none}}
+@media(prefers-reduced-motion:reduce){
+ :is(.feed-filters,.meta-menu,.side-tabs)>*::after{transition:none}
+}
 .activity-row{padding:18px 16px 14px;margin:0 -16px;border-bottom:1px solid var(--line)}
 .activity-row:last-child{border:0}
 .activity-row:hover{background:#ffffff03}
