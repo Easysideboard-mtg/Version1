@@ -42,9 +42,9 @@ function cleanGuide(g){
   }
   const standardId=new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$');
   const validRival=id=>typeof id==='string'&&(ids.has(id)||
-    (!['Premodern','Modern15'].includes(g.format)&&standardId.test(id)));
+    (g.format==='Modern15'?/^tc-[a-z0-9_]{1,100}$/.test(id):g.format!=='Premodern'&&standardId.test(id)));
   const order=g.rivalOrder;
-  if(order!==undefined&&(!Array.isArray(order)||order.length>ids.size+20||
+  if(order!==undefined&&(!Array.isArray(order)||order.length>ids.size+(g.format==='Modern15'?250:20)||
     new Set(order).size!==order.length||!order.every(validRival)))return;
   for(const [id,p] of Object.entries(g.plans||{})){
    if(!validRival(id))return;

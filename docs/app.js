@@ -72,6 +72,7 @@
           const row=link(item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
           const detail=el('span','notice-detail');
+          detail.append(el('span','notice-title',item.guide?'Nueva valoración':'Nuevo Seguidor'));
           if(item.guide){
             const deck=decks.find(d=>d.id===item.guide);
             if(deck){
@@ -1630,6 +1631,16 @@
       }catch{warnDraft()}
     }
     resume();
+    const cacheKey='metagame-v2-Modern15-meta';
+    function useTC(data){
+      const stamp=Date.parse(data?.checkedAt||data?.date);
+      if(!Number.isFinite(stamp)||stamp<=Date.parse(g.tcDate||metaSnapshot.Modern15.checkedAt)||
+        !Array.isArray(data.matchups)||!data.matchups.length||
+        !data.matchups.every(m=>typeof m.name==='string'&&/^[a-z0-9_]{1,100}$/.test(m.art)&&Number.isFinite(m.meta)))return false;
+      g.tcRows=data.matchups;g.tcDate=new Date(stamp).toISOString();
+      return true;
+    }
+    try{useTC(JSON.parse(localStorage.getItem(cacheKey)))}catch{}
     function autosave(){
       if(!profileInfo.id)return;
       try{
@@ -1864,6 +1875,18 @@
       }
       navigation.append(button('Editar lista',listStep));
       head.append(navigation,save);
+      if(g.format==='Modern15'&&app.isConnected){
+        fetch('https://raw.githubusercontent.com/Easysideboard-mtg/Version1/metagame-data/Modern15.json')
+          .then(res=>res.ok?res.json():null).then(data=>{
+            if(!data?.meta||!strip.isConnected||dragged>=0)return;
+            const selectedId=rivals(g)[current]?.id,oldOrder=rivals(g).map(r=>r.id).join(',');
+            if(!useTC(data.meta))return;
+            try{localStorage.setItem(cacheKey,JSON.stringify(data.meta))}catch{}
+            const updated=rivals(g);
+            if(oldOrder===updated.map(r=>r.id).join(','))return;
+            current=Math.max(0,updated.findIndex(m=>m.id===selectedId));redraw();
+          }).catch(()=>{});
+      }
       const challengeData=g.format==='Modern15'?Promise.resolve([]):
         api('GET',null,'/api/challenges/'+g.format).catch(()=>challengeSnapshot[g.format]||[]);
       const strip=el('div','rival-strip');
@@ -2032,8 +2055,12 @@
           source.textContent='';
           source.append(view,el('small','',entry.event+' · '+entry.place+'º · '+entry.date.split('-').reverse().join('/')));
         }
-        showChallenge(challengeSnapshot[g.format]||[]);
-        challengeData.then(showChallenge);
+        if(g.format==='Modern15'){
+          source.remove();
+        }else{
+          showChallenge(challengeSnapshot[g.format]||[]);
+          challengeData.then(showChallenge);
+        }
         toolbar.append(heading,buttons);
         right.append(toolbar,selector);
         if(g.customRivals.includes(enemy)){
@@ -2275,6 +2302,7 @@
 ];
   function artworkURL(name){
     if(!name)return '';
+    if(/^meta\/tc-[a-z0-9_]+\.webp$/.test(name))return name;
     const i=cardNames.indexOf(name), j=references.findIndex(d=>d.cover===name);
     return i>=0?'art/'+i+'.webp':j>=0?'art/'+(46+j)+'.webp':details(name)[1];
   }
@@ -2282,6 +2310,11 @@
     const img=el('img','thumb');
     img.src=artworkURL(name);
     img.loading='lazy';
+    if(img.src&&/^meta\/tc-[a-z0-9_]+\.webp$/.test(name)){
+      img.alt='';
+      img.onerror=()=>{img.onerror=null;img.src='duelist.webp'};
+      return img;
+    }
     img.alt=label?name:'';
     img.title=name+' · '+(artists[cardNames.indexOf(name)]||catalog[name]?.[2]||'');
     img.decoding='async';

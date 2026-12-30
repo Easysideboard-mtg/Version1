@@ -759,7 +759,17 @@ const custom15={...pioneerLists[0],format:'Modern15',customRivals:[custom],plans
 const added15=await request('b','POST',custom15);
 assert.equal(added15.status,201);
 const id15=(await added15.json()).id;
-assert.deepEqual(rivals(custom15),[custom]);
+assert.deepEqual(rivals(custom15).slice(1).map(m=>m.name),metaSnapshot.Modern15.matchups.map(m=>m.name));
+assert.equal(rivals(custom15)[0],custom);
+assert.equal(rivals(custom15)[1].cover,'meta/tc-twin_exarch.webp');
+const ordered15={...custom15,rivalOrder:['tc-zoo','tc-twin_exarch',custom.id],plans:{
+ ...custom15.plans,'tc-zoo':{in:[],out:[]},'tc-twin_exarch':{in:[],out:[]}
+}};
+assert.equal((await request('b','PUT',{...ordered15,id:id15})).status,200);
+const public15=(await (await request('','GET',undefined,undefined,'/api/community')).json()).find(x=>x.id===id15);
+assert.deepEqual(guide(public15).data.matchups.map(r=>r.name),['Zoo','Twin Exarch',custom.name]);
+assert.deepEqual(guide({...public15,tcRows:[]}).data.matchups.map(r=>r.name),['Zoo','Twin Exarch',custom.name]);
+assert.equal(rivals({...custom15,customRivals:[{...custom,name:'Zoo'}]}).filter(r=>r.name==='Zoo').length,1);
 assert.equal(guide(custom15).data.matchups[0].name,custom.name);
 assert.equal((await request('b','PUT',{...custom15,id:id15,name:'Modern15 actualizado'})).status,200);
 assert.equal((await request('b','POST',{...custom15,plans:{'mod-p01':{in:[],out:[]}}})).status,400);

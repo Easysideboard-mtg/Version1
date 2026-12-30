@@ -1173,6 +1173,7 @@ header .signup{padding-block:8px}
 .inbox-item:is(:hover,:focus-visible){background:#283321}
 .inbox-item time{grid-column:2;font-size:12px}
 .notice-detail{display:grid;gap:3px}
+.notice-title{color:var(--acid);font-size:13px;font-weight:700;line-height:1.35}
 .notice-detail strong{color:white;line-height:1.3}
 .inbox-item:is(:hover,:focus-visible) strong{color:var(--acid);text-decoration:underline}
 .notice-score{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

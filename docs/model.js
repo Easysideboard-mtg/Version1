@@ -23,8 +23,28 @@ function details(name){
  const art='https://cards.scryfall.io/art_crop/front/'+id[0]+'/'+id[1]+'/'+id+'.jpg';
  return catalog[name]=[n,art,'',type,'',mana,'',path];
 }
+// TC Decks ranks change. Bind plans to archetype slugs instead of positions.
+function modern15Rivals(g){
+ const snapshot=metaSnapshot.Modern15.matchups;
+ const rows=g.tcRows||snapshot;
+ const previous=new Map(snapshot.map(m=>['tc-'+m.art,m]));
+ const entries=new Map();
+ const custom=new Set((g.customRivals||[]).map(r=>normalize(r.name)));
+ function add(id,m){
+  if(!m||entries.has(id)||(custom.has(normalize(m.name))&&!g.plans?.[id]))return;
+  entries.set(id,{id,name:m.name,meta:m.meta,cover:'meta/'+id+'.webp'});
+ }
+ for(const m of rows)add('tc-'+m.art,m);
+ // A saved plan remains editable even if the deck rotates out of the ranking.
+ for(const id of Object.keys(g.plans||{})){
+  if(/^tc-[a-z0-9_]+$/.test(id))add(id,previous.get(id)||{
+   name:id.slice(3).replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase())
+  });
+ }
+ return [...entries.values()];
+}
 function rivals(g){
- const defaults=g.format==='Pioneer'?pioneerRivals:imported.find(d=>d.format===g.format)?.data.matchups||[];
+ const defaults=g.format==='Modern15'?modern15Rivals(g):g.format==='Pioneer'?pioneerRivals:imported.find(d=>d.format===g.format)?.data.matchups||[];
  const all=[...(g.customRivals||[]),...defaults];
  if(!Array.isArray(g.rivalOrder))return all;
  const rank=new Map(g.rivalOrder.map((id,i)=>[id,i]));
