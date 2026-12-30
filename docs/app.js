@@ -1699,7 +1699,7 @@
       hint.id='setup-help';name.setAttribute('aria-describedby',hint.id);
       const cards=el('div','format-cards'),choices=[];
       cards.setAttribute('role','group');cards.setAttribute('aria-label','Elige el formato');
-      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Splinter Twin',Legacy:'Force of Will',Pauper:'Lightning Bolt',Premodern:'Psychatog',Pioneer:'Thoughtseize',Standard:'Badgermole Cub'};
+      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Splinter Twin',Legacy:'Force of Will',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Quantum Riddler'};
       const next=button('Siguiente',()=>{
         if(next.disabled)return;
         g.name=name.value.trim();settingUp=false;autosave();
