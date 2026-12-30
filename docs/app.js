@@ -324,7 +324,7 @@
     }
     const upload=el('div','avatar-upload');
     upload.append(preview,file);
-    box.append(upload,el('p','avatar-label','O elige un planeswalker'),choices,status);
+    box.append(upload,choices,status);
     return box;
   }
   function photoEditor(){
