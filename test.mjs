@@ -560,7 +560,9 @@ by('input')[0].value='Personal';
 btn('−').onclick();
 await btn('Guardar cambios').onclick();
 visit('editar/'+id);
-btn('Editar emparejamientos →').onclick();
+assert.equal(btn('Editar emparejamientos').className,'create edit-matchups next-matchups');
+assert.equal(btn('Editar emparejamientos').c[0].tag,'svg');
+btn('Editar emparejamientos').onclick();
 assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'✓ Test Burn');
 {
  const memory=new Map();
@@ -571,7 +573,7 @@ assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'�
  assert.equal(memory.size,1);
  visit('editar/'+id);
  assert.equal(by('input')[0].value,'Borrador privado');
- btn('Editar emparejamientos →').onclick();
+ btn('Editar emparejamientos').onclick();
  btn('Restablecer este rival').onclick();
  visit('editar/'+id+'/emparejamientos');
  assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'Test Burn');

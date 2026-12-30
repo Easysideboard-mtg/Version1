@@ -1879,13 +1879,13 @@
         if(!g.cover){updateOptions();cover.focus();throw Error('Selecciona una carta de portada.')}
       }
       const actions=el('div','actions');
-      const next=button(original?'Editar emparejamientos →':'Siguiente - Editar emparejamientos',()=>{
+      const next=button(original?'Editar emparejamientos':'Siguiente - Editar emparejamientos',()=>{
         try{
           validateList();
           planStep();window.scrollTo(0,0);
         }catch(e){msg.textContent=e.message}
-      },original?'list':'create edit-matchups next-matchups');
-      if(!original)next.prepend(document.querySelector('.brand svg').cloneNode(true));
+      },'create edit-matchups next-matchups');
+      next.prepend(document.querySelector('.brand svg').cloneNode(true));
       actions.append(next);
       if(original)actions.append(saveButton(msg,validateList));
       metadata.append(fields,coverRow);
