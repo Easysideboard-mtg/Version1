@@ -1,11 +1,11 @@
 @font-face{font-family:Anton;src:url(anton.ttf) format('truetype');font-weight:400;font-display:swap}
 @font-face{font-family:Barlow;src:url(barlow.ttf) format('truetype');font-weight:800;font-display:swap}
-:root{color-scheme:dark;--acid:#c0ff16;--muted:#b0b9ab;--line:#35412e;--black:#070a06;--display:Barlow,'Arial Narrow',sans-serif}
+:root{color-scheme:dark;--acid:#c0ff16;--muted:#b0b9ab;--line:#35412e;--black:#070a06;--page-bg:radial-gradient(ellipse at 74% 0,#22370d77,transparent 58%) fixed,var(--black);--display:Barlow,'Arial Narrow',sans-serif}
 *{box-sizing:border-box}
 html{scrollbar-gutter:stable;--menu-height:62px;scroll-padding-top:calc(var(--menu-height) + 8px)}
 header{position:sticky;top:0;z-index:15;background:#080b07f7;box-shadow:0 1px #ffffff0d}
 @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
-body{margin:0;min-height:100vh;color:#f6f7ee;background:radial-gradient(ellipse at 74% 0,#22370d77,transparent 58%) fixed,var(--black);font:16px/1.5 system-ui,sans-serif}
+body{margin:0;min-height:100vh;color:#f6f7ee;background:var(--page-bg);font:16px/1.5 system-ui,sans-serif}
 .shell{--content:min(92%,1130px);width:var(--content);margin:auto}
 main.shell:has(>.poster){width:100%;padding-top:0}
 main.shell:has(>.poster)>:not(.poster){width:var(--content);margin-inline:auto}
@@ -51,6 +51,12 @@ main>p{max-width:75ch;line-height:1.65;margin-top:12px}
 .source{text-decoration:underline;text-underline-offset:4px;width:fit-content}
 .poster{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:flex-start;justify-content:center;flex-direction:column;min-height:clamp(260px,30vw,355px);padding:28px 5%;background:#0a1007 var(--site-banner,url(duelist.webp)) center 38% / cover no-repeat}
 .poster:before{content:'MTG';position:absolute;z-index:-1;top:50%;left:-2%;transform:translateY(-54%);font:800 clamp(260px,40vw,490px)/1 var(--display);-webkit-text-stroke:1px #efffd61c;color:transparent;pointer-events:none}
+.poster::after{
+ content:'';position:absolute;inset:auto 0 0;height:38%;z-index:-1;pointer-events:none;
+ background:var(--page-bg);
+ --fade:linear-gradient(to bottom,transparent,#0002 24%,#000a 64%,#000 98%);
+ -webkit-mask-image:var(--fade);mask-image:var(--fade)
+}
 .poster h1,.social-title,.meta-heading h1{font-family:Anton,var(--display);font-weight:400;line-height:1.09;letter-spacing:-.018em}
 .poster h1{font-size:clamp(44px,5.48vw,79px);letter-spacing:-.025em;text-shadow:0 3px 20px #0006}
 .poster h1 span{display:block;color:var(--acid)}
