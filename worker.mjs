@@ -351,6 +351,12 @@ async function handle(req,db,url,pages,env){
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);
  if(path==='notifications'&&method==='GET'){
+  // Sweep all inboxes, including inactive accounts, on bell refresh.
+  const cutoff=now-48*60*60*1000;
+  await db.batch([
+   st('DELETE FROM notifications WHERE created<=? OR unread=0',cutoff),
+   st('DELETE FROM portrait_notices WHERE created<=? OR unread=0',cutoff)
+  ]);
   if(url.searchParams.has('count'))return json(await one(`SELECT (SELECT count(*) FROM notifications WHERE recipient=? AND unread=1)
     + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1) AS unread`,owner,owner));
   const {results}=await st(`SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
@@ -363,13 +369,12 @@ async function handle(req,db,url,pages,env){
     UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1
     FROM portrait_notices WHERE owner=?
     ORDER BY created DESC,id DESC`,owner,owner).all();
-  return json(results);
+  return json(results.map(item=>({...item,expiresIn:item.created-cutoff})));
  }
  if(path==='notifications'&&method==='POST'){
-  if(!Number.isSafeInteger(body.through)||body.through<0)return fail('Aviso no válido.');
-  const updates=[st('UPDATE notifications SET unread=0 WHERE recipient=? AND id<=? AND unread=1',owner,body.through)];
-  if(body.portrait===true)updates.push(st('UPDATE portrait_notices SET unread=0 WHERE owner=?',owner));
-  await db.batch(updates);
+  if(!Number.isSafeInteger(body.id)||body.id<0)return fail('Aviso no válido.');
+  if(body.id===0)await st('DELETE FROM portrait_notices WHERE owner=?',owner).run();
+  else await st('DELETE FROM notifications WHERE recipient=? AND id=?',owner,body.id).run();
   return json({ok:true});
  }
  if(path==='favorite'&&method==='POST'){

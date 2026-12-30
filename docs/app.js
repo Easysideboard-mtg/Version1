@@ -51,7 +51,9 @@
     head.append(el('h2','',bell.title));
     panel.append(head,body);host.append(bell,panel);
     let version=0;
+    const expiryTimers=new Set();
     function close(){
+      expiryTimers.forEach(clearTimeout);expiryTimers.clear();
       panel.hidden=true;bell.setAttribute('aria-expanded','false');version++;
     }
     function outside(e){if(!host.contains(e.target))close()}
@@ -93,11 +95,27 @@
           }
           row.append(detail,el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
           row.onclick=close;
-          body.append(row);
-        }
-        if(items.some(n=>n.unread)){
-          try{await api('POST',{through:Math.max(...items.map(n=>n.id)),portrait:items.some(n=>n.portrait)},'/api/notifications')}
-          catch{if(request===version)body.append(el('small','','No se pudieron marcar los avisos como leídos.'));return}
+          const entry=el('div','notice-entry');
+          function removeNotice(){
+            clearTimeout(timer);expiryTimers.delete(timer);
+            if(request!==version||!entry.isConnected){refresh();return}
+            entry.remove();
+            count(body.childElementCount);
+            if(!body.childElementCount)body.textContent='Todavía no tienes notificaciones.';
+            refresh();
+          }
+          const dismiss=button('marcar como leído',async()=>{
+            dismiss.disabled=true;
+            try{
+              await api('POST',{id:item.id},'/api/notifications');
+              removeNotice();
+            }catch{
+              dismiss.disabled=false;dismiss.textContent='No se pudo marcar. Reintentar';
+            }
+          },'notice-dismiss');
+          entry.append(row,dismiss);body.append(entry);
+          const timer=setTimeout(removeNotice,item.expiresIn??172800000);
+          expiryTimers.add(timer);
         }
         refresh();
       }catch{if(request===version)body.textContent='No se pudieron cargar las notificaciones. Vuelve a intentarlo.'}

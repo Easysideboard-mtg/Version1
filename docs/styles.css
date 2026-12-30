@@ -1180,8 +1180,11 @@ header .signup{padding-block:8px}
 .notifications h2{font-size:21px;margin:0}
 .inbox{padding:0 12px 12px;font-size:14px;color:var(--muted)}
 .inbox-item{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:3px 12px;border-top:1px solid var(--line);padding:12px 8px;overflow-wrap:anywhere;font-size:14px}
-.inbox-item.unread{background:#1b231a;box-shadow:inset 2px 0 var(--acid)}
+.notice-entry{background:#1b231a;box-shadow:inset 2px 0 var(--acid)}
 .inbox-item:is(:hover,:focus-visible){background:#283321}
+.notice-entry .inbox-item{padding-bottom:2px}
+.inbox .notice-dismiss{display:block;width:auto;min-height:32px;margin:0 0 0 66px;padding:4px 0 9px;border:0;background:transparent;color:var(--acid);font:inherit;font-size:13px;text-transform:none}
+.inbox .notice-dismiss:is(:hover,:focus-visible){text-decoration:underline}
 .inbox-item time{grid-column:2;font-size:12px}
 .notice-detail{display:grid;gap:3px}
 .notice-title{color:var(--acid);font-size:13px;font-weight:700;line-height:1.35}
