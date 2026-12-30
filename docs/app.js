@@ -1606,18 +1606,22 @@
     status.setAttribute('role','status');
     discard.hidden=true;
     notice.append(status,discard);
-    let last=null,recovered=false,inPlans=startPlans,settingUp=!original;
+    let last=null,recovered=false,inPlans=startPlans;
     const base=original?.raw.savedAt||0;
     function warnDraft(){
       status.textContent='Autoguardado no disponible en este navegador.';
       notice.hidden=false;
     }
+    const emptyNewList=deck=>!original&&!deck.main.length&&!deck.sideboard.length;
     function resume(){
       if(!profileInfo.id){warnDraft();return}
       try{
         last=localStorage.getItem(key);
         if(!last)return;
         const draft=JSON.parse(last);
+        if(emptyNewList(draft.data.deck)){
+          localStorage.removeItem(key);last=null;return;
+        }
         if(draft.base!==base){
           if(!confirm('La versión publicada ha cambiado. ¿Recuperar tu borrador local? Si cancelas, se descartará el borrador.')){
             localStorage.removeItem(key);last=null;return;
@@ -1625,10 +1629,7 @@
         }
         Object.assign(g,fieldsOf(draft.data));
         if(!rivalId)for(const [id,pos] of draft.positions)selectedPositions.set(id,pos);
-        if(!original){
-          startPlans=draft.inPlans;
-          settingUp=draft.settingUp??(!g.name.trim()&&!g.format&&!g.deck.main.length&&!g.deck.sideboard.length);
-        }
+        if(!original)startPlans=draft.inPlans;
         if(!rivalId&&startPlans)rivalId=draft.rival;
         recovered=true;
       }catch{warnDraft()}
@@ -1652,11 +1653,11 @@
           notice.hidden=false;return;
         }
         const data=fieldsOf(g);
-        if(JSON.stringify(data)===initial){
+        if(emptyNewList(data.deck)||JSON.stringify(data)===initial){
           if(last)localStorage.removeItem(key);
           last=null;notice.hidden=true;return;
         }
-        const state=JSON.stringify({base,data,inPlans,settingUp,rival:rivals(g)[current]?.id,positions:[...selectedPositions]});
+        const state=JSON.stringify({base,data,inPlans,rival:rivals(g)[current]?.id,positions:[...selectedPositions]});
         if(state!==last)localStorage.setItem(key,state);
         last=state;
         status.textContent=recovered?'Borrador recuperado en este dispositivo':'Borrador guardado en este dispositivo';
@@ -1702,7 +1703,7 @@
       const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Splinter Twin',Legacy:'Force of Will',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Quantum Riddler'};
       const next=button('Siguiente',()=>{
         if(next.disabled)return;
-        g.name=name.value.trim();settingUp=false;autosave();
+        g.name=name.value.trim();
         listStep();window.scrollTo(0,0);
         const heading=app.querySelector('h1');
         heading.tabIndex=-1;heading.focus({preventScroll:true});
@@ -1711,10 +1712,10 @@
         next.disabled=!name.value.trim()||!formats.includes(g.format);
         for(const choice of choices)choice.setAttribute('aria-pressed',String(choice.value===g.format));
       }
-      name.oninput=()=>{g.name=name.value;update();autosave()};
+      name.oninput=()=>{g.name=name.value;update()};
       name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!next.disabled)next.click()};
       for(const f of formats){
-        const choice=button('',()=>{g.format=f;update();autosave()},'format-card');
+        const choice=button('',()=>{g.format=f;update()},'format-card');
         choice.value=f;choice.setAttribute('aria-label',formatLabel(f));
         const img=el('img');img.src='meta/format-'+f+'.webp';img.alt=icons[f];
         choice.append(img,el('span','',formatLabel(f)));
@@ -2217,7 +2218,7 @@
     if(startPlans&&recovered){
       try{checkDeck(g.deck);if(!g.name.trim()||!g.cover)startPlans=false}catch{startPlans=false}
     }
-    if(startPlans)planStep();else if(settingUp)setupStep();else listStep();
+    if(startPlans)planStep();else if(!original&&!recovered)setupStep();else listStep();
   }
   const signature = {
   "boros-energy": "Guide of Souls",

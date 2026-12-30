@@ -566,6 +566,27 @@ assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'âœ
 {
  const memory=new Map();
  global.localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+ createSide();
+ assert.equal(memory.size,0);
+ visit('crear');
+ assert.equal(by('input')[0].value,'');
+ createSide();
+ const pasteList=by('details').find(n=>n.className.includes('paste'));
+ by('textarea')[0].value='1 Mountain';
+ by('textarea')[1].value='';
+ await pasteList.c.at(-1).onclick();
+ assert.equal(memory.size,1);
+ visit('crear');
+ assert.equal(by('input')[0].value,'Mi mazo');
+ const [draftKey,rawDraft]=[...memory.entries()][0];
+ btn('âˆ’').onclick();
+ assert.equal(memory.size,0);
+ const oldDraft=JSON.parse(rawDraft);
+ oldDraft.data.deck.main=[];
+ memory.set(draftKey,JSON.stringify(oldDraft));
+ visit('crear');
+ assert.equal(by('input')[0].value,'');
+ assert.equal(memory.size,0);
  visit('editar/'+id);
  const field=by('input')[0];
  field.value='Borrador privado';field.oninput();
