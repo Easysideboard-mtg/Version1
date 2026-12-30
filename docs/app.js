@@ -1013,8 +1013,8 @@
     const heading=el('h1','','Crea tu guía de side ');
     heading.append(el('span','','personalizada'));
     row.append(el('span','beta-pill','Fase beta'),heading);
-    const action=username?link('crear','create','Crear Sideboard'):null;
-    if(action)row.append(action);
+    const action=link(username?'crear':'registro/crear','create','Crear Sideboard');
+    row.append(action);
     row.append(el('p','','Descárgala directamente en PDF interactivo para tu móvil o para imprimir.'));
     const toolbar=el('div','deck-toolbar'),panel=el('div','deck-panel');
     const order=el('div','order'),search=el('input','deck-search');
@@ -1064,7 +1064,7 @@
     }
     function showDecks(){
       for(const [f,b] of tabs)b.setAttribute('aria-pressed',String(selected===f));
-      if(action)action.hidden=selected===mine;
+      action.hidden=selected===mine;
       results.replaceChildren();
       const grid=el('div','library');
       const favorites=selected!==mine&&sortBy==='favorites';
