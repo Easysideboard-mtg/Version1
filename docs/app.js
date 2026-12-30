@@ -805,7 +805,7 @@
       document.body.append(dialog);dialog.showModal();(input||cancel).focus();
     }
     search.oninput=render;
-    api('GET',null,'/api/admin/users').then(data=>{users=data;render()}).catch(err=>{status.textContent=err.message});
+    api('GET',null,'/api/admin/users').then(data=>{users=data.sort((a,b)=>b.guides.length-a.guides.length||a.name.localeCompare(b.name,'es',{sensitivity:'base'}));render()}).catch(err=>{status.textContent=err.message});
   }
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);

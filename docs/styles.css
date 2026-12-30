@@ -690,8 +690,12 @@ button:disabled{opacity:.42;cursor:default}
 .admin-directory>input{margin:0 0 12px;font-size:16px}
 .admin-directory .hint:empty{display:none}
 .admin-user{border:1px solid var(--line);border-radius:6px;margin:6px 0;background:#10150e;padding:0 14px}
-.admin-user summary{cursor:pointer;padding:15px 0;color:var(--acid);overflow-wrap:anywhere}
-.admin-user summary span{float:right;color:var(--muted);font-size:13px}
+.admin-user summary{display:flex;align-items:center;gap:12px;cursor:pointer;padding:15px 0;color:var(--acid);overflow-wrap:anywhere}
+.admin-user summary::-webkit-details-marker{display:none}
+.admin-user summary::before{content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.admin-user[open] summary::before{transform:rotate(45deg)}
+.admin-user summary strong{display:flex;align-items:center;min-width:0}
+.admin-user summary>span{margin-left:auto;white-space:nowrap;color:var(--muted);font-size:13px}
 .admin-user[open]{padding-bottom:12px}
 .admin-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .admin-guide a{overflow-wrap:anywhere;font-weight:600}
