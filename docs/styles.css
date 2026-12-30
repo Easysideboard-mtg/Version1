@@ -992,10 +992,14 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .feed-filter{flex:1;padding:13px 0;font-weight:650;font-size:14px;color:var(--muted)}
 .deck-toolbar .filters .mine{margin-left:6px}
 .filters>:not(.mine)::before{content:none}
-:is(.feed-filter,.social-tab,.filters>:not(.mine)):is(button,a){
+.filters>button:not(.mine,.meta-tab){
+ justify-self:center;max-width:100%;min-height:44px;padding-inline:0;border-radius:0
+}
+.filters>button:not(.mine,.meta-tab)::after{bottom:4px}
+:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a){
  position:relative;border-radius:0;background:transparent;box-shadow:inset 0 -2px #454943
 }
-:is(.feed-filter,.social-tab,.filters>:not(.mine)):is([aria-pressed=true],[aria-current=page]){
+:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a):is([aria-pressed=true],[aria-current=page]){
  background:#1b231a;color:var(--acid)
 }
 :is(.feed-filter,.social-tab,.filters>:not(.mine))::after{
