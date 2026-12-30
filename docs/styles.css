@@ -1103,7 +1103,8 @@ main.shell:has(>.poster)>.announcements{width:100%;padding:12px calc((100% - var
 .deck-search{margin:0;width:min(34%,340px);border-radius:999px;padding:9px 18px;font-size:16px}
 .deck-search:focus{outline:1px solid var(--acid)}
 @media(max-width:900px){
- .deck-toolbar{gap:4px}
+ .deck-toolbar{flex-direction:column-reverse;align-items:flex-start;gap:4px;margin-bottom:6px}
+ .deck-toolbar .filters{width:100%;flex:none}
  .deck-toolbar .filters button{font-size:clamp(11px,3vw,16px);min-height:42px;line-height:1.2;padding:5px 0}
  .deck-panel{flex-direction:column;gap:8px}
  .deck-panel .order:not(:empty){display:flex;justify-content:space-around;gap:6px;width:100%}
