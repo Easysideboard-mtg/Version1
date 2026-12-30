@@ -1203,3 +1203,42 @@ header .signup{padding-block:8px}
 @media(max-width:420px){header .user-name{max-width:calc(90vw - 186px)}}
 .challenge-info{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;font:500 12px/1.4 system-ui;text-transform:none;color:var(--muted);letter-spacing:0}
 .challenge-info small{font-size:12px}
+
+/* Primer paso del editor */
+.side-setup{text-align:center;padding:clamp(8px,3vh,36px) 0}
+.side-setup h1{color:var(--acid);font:400 clamp(27px,4.4vw,52px)/1.14 Anton,sans-serif}
+.side-setup>input{display:block;width:min(100%,480px);margin:22px auto 8px;padding:14px 18px;font-size:17px;background:#0e140e;color:white;border:1px solid #53634a;border-radius:14px}
+.side-setup p{font-size:14px;color:var(--muted)}
+.side-setup h2{margin:clamp(24px,5vh,52px) 0 22px;font-size:19px}
+.format-cards{display:flex;justify-content:center;flex-wrap:wrap;gap:18px 1.5%}
+.format-card{width:13%;position:relative;padding:0;display:grid;gap:14px;justify-items:center;align-content:start;font:400 clamp(15px,1.65vw,20px)/1.2 Anton,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.format-card img{width:100%;aspect-ratio:488/680;border-radius:5% / 3.6%;transition:transform .22s ease,box-shadow .22s ease}
+.format-card[aria-pressed=true]{color:var(--acid)}
+.format-card[aria-pressed=true] img{box-shadow:0 0 0 2px var(--black),0 0 0 4px var(--acid),0 0 26px #c0ff1633}
+.format-card[aria-pressed=true]::after{content:'✓';position:absolute;top:-9px;right:-7px;background:var(--acid);color:var(--black);border-radius:50%;width:24px;font:bold 16px/24px system-ui}
+@media(hover:hover){
+ .format-card:hover{z-index:1;color:var(--acid)}
+ .format-card:hover img{transform:translateY(-6px) scale(1.09)}
+}
+.setup-next.create{margin-top:32px;min-width:190px;font-size:14px;border-radius:999px}
+.setup-next::after{content:' →';margin-left:10px}
+.side-setup .draft-notice{justify-content:center;margin-top:16px}
+@media(max-width:800px){
+ .format-cards{gap:20px 3%}
+ .format-card{width:min(22%,122px);gap:10px;font-size:clamp(11px,3.55vw,16px)}
+ .side-setup>input{margin-top:16px}
+ .side-setup h2{margin:25px 0 18px}
+ .setup-next.create{margin-top:24px}
+}
+@keyframes enter-step{from{transform:translateX(-36px);opacity:0}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ .side-setup,main:has(>.editor-heading)>:not(.back),main:has(>.planner)>:not(.back){animation:enter-step .34s ease-out}
+ .format-card{animation:enter-step .3s ease-out backwards}
+ .format-card:nth-child(2){animation-delay:40ms}
+ .format-card:nth-child(3){animation-delay:80ms}
+ .format-card:nth-child(4){animation-delay:120ms}
+ .format-card:nth-child(5){animation-delay:160ms}
+ .format-card:nth-child(6){animation-delay:200ms}
+ .format-card:nth-child(7){animation-delay:240ms}
+}
+@media(prefers-reduced-motion:reduce){.format-card img{transition:none}}

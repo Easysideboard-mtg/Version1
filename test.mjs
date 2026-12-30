@@ -279,7 +279,20 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
   assert(by('img').every(img=>/^(https:\/\/cards.scryfall.io\/|art\/\d+)/.test(img.src)));
  }
 }
-visit('crear');
+function createSide(){
+ visit('crear');
+ const next=by('button').find(b=>b.textContent==='Siguiente');
+ const cards=by('button').filter(b=>b.className==='format-card');
+ assert.deepEqual(cards.map(b=>b.value),formats);
+ assert(next.disabled);
+ const field=by('input')[0];field.value='Mi mazo';field.oninput();
+ assert(next.disabled);
+ cards[0].onclick();assert(!next.disabled);
+ nodes=[];next.onclick();
+ assert.equal(by('input')[0].value,'Mi mazo');
+ assert.equal(by('select')[0].value,'Modern');
+}
+createSide();
 assert.equal(by('select')[1].c[0].textContent,'Elige una carta de tu lista para la portada');
 const templatePicker=by('details').find(n=>n.className==='stock-picker');
 const importsBox=by('div').find(n=>n.className==='deck-imports');
@@ -287,9 +300,14 @@ const importToggle=by('button').find(n=>n.className==='imports-toggle');
 const metadataBox=by('div').find(n=>n.className==='deck-metadata');
 assert.equal(importToggle.textContent,'Más opciones');
 assert.deepEqual(metadataBox.c.map(n=>n.className),['edit-fields','cover-picker']);
-assert(!importsBox.hidden&&!metadataBox.hidden&&importToggle.hidden);
+assert(!importsBox.hidden&&!metadataBox.hidden&&!importToggle.hidden);
 const [deckFields,coverField]=metadataBox.c;
-assert(!deckFields.c[0].hidden&&!deckFields.c[1].hidden&&!coverField.hidden);
+assert(deckFields.c[0].hidden&&deckFields.c[1].hidden&&!coverField.hidden);
+importToggle.onclick();
+assert(!deckFields.c[0].hidden&&!deckFields.c[1].hidden);
+by('input')[0].value='';by('input')[0].oninput();
+by('select')[0].value='';by('select')[0].onchange();
+importToggle.onclick();
 assert.equal(by('select')[0].value,'');
 assert.equal(by('select')[0].c[0].textContent,'Elige un formato');
 assert(templatePicker.hidden);
@@ -357,7 +375,7 @@ assert(by('h2').some(h=>h.textContent==='Sideboard · 15'));
 global.confirm=()=>false;
 templatePicker.c[1].c[1].onclick();
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
-visit('crear');
+createSide();
 const btn=t=>by('button').find(b=>b.textContent===t);
 by('input')[0].value='Personal';
 by('select')[0].value='Modern';by('select')[0].onchange();

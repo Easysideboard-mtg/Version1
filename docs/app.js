@@ -1606,7 +1606,7 @@
     status.setAttribute('role','status');
     discard.hidden=true;
     notice.append(status,discard);
-    let last=null,recovered=false,inPlans=startPlans;
+    let last=null,recovered=false,inPlans=startPlans,settingUp=!original;
     const base=original?.raw.savedAt||0;
     function warnDraft(){
       status.textContent='Autoguardado no disponible en este navegador.';
@@ -1625,7 +1625,10 @@
         }
         Object.assign(g,fieldsOf(draft.data));
         if(!rivalId)for(const [id,pos] of draft.positions)selectedPositions.set(id,pos);
-        if(!original)startPlans=draft.inPlans;
+        if(!original){
+          startPlans=draft.inPlans;
+          settingUp=draft.settingUp??(!g.name.trim()&&!g.format&&!g.deck.main.length&&!g.deck.sideboard.length);
+        }
         if(!rivalId&&startPlans)rivalId=draft.rival;
         recovered=true;
       }catch{warnDraft()}
@@ -1653,7 +1656,7 @@
           if(last)localStorage.removeItem(key);
           last=null;notice.hidden=true;return;
         }
-        const state=JSON.stringify({base,data,inPlans,rival:rivals(g)[current]?.id,positions:[...selectedPositions]});
+        const state=JSON.stringify({base,data,inPlans,settingUp,rival:rivals(g)[current]?.id,positions:[...selectedPositions]});
         if(state!==last)localStorage.setItem(key,state);
         last=state;
         status.textContent=recovered?'Borrador recuperado en este dispositivo':'Borrador guardado en este dispositivo';
@@ -1687,6 +1690,39 @@
       return save;
     }
     let stockName='';
+    function setupStep(){
+      const panel=el('div','side-setup'),title=el('h1','','Elige el nombre de tu mazo');
+      const name=el('input'),hint=el('p','','Más adelante podrás modificarlo sin problema.');
+      name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
+      name.setAttribute('aria-label',name.placeholder);
+      hint.id='setup-help';name.setAttribute('aria-describedby',hint.id);
+      const cards=el('div','format-cards'),choices=[];
+      cards.setAttribute('role','group');cards.setAttribute('aria-label','Elige el formato');
+      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Splinter Twin',Legacy:'Force of Will',Pauper:'Lightning Bolt',Premodern:'Psychatog',Pioneer:'Thoughtseize',Standard:'Badgermole Cub'};
+      const next=button('Siguiente',()=>{
+        if(next.disabled)return;
+        g.name=name.value.trim();settingUp=false;autosave();
+        listStep();window.scrollTo(0,0);
+        const heading=app.querySelector('h1');
+        heading.tabIndex=-1;heading.focus({preventScroll:true});
+      },'create setup-next');
+      function update(){
+        next.disabled=!name.value.trim()||!formats.includes(g.format);
+        for(const choice of choices)choice.setAttribute('aria-pressed',String(choice.value===g.format));
+      }
+      name.oninput=()=>{g.name=name.value;update();autosave()};
+      name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!next.disabled)next.click()};
+      for(const f of formats){
+        const choice=button('',()=>{g.format=f;update();autosave()},'format-card');
+        choice.value=f;choice.setAttribute('aria-label',formatLabel(f));
+        const img=el('img');img.src='meta/format-'+f+'.webp';img.alt=icons[f];
+        choice.append(img,el('span','',formatLabel(f)));
+        cards.append(choice);choices.push(choice);
+      }
+      update();
+      panel.append(title,name,hint,el('h2','','Elige el formato'),cards,next,notice);
+      app.replaceChildren(back(),panel);
+    }
     function listStep(){
       inPlans=false;
       app.replaceChildren();
@@ -2180,7 +2216,7 @@
     if(startPlans&&recovered){
       try{checkDeck(g.deck);if(!g.name.trim()||!g.cover)startPlans=false}catch{startPlans=false}
     }
-    if(startPlans)planStep();else listStep();
+    if(startPlans)planStep();else if(settingUp)setupStep();else listStep();
   }
   const signature = {
   "boros-energy": "Guide of Souls",
