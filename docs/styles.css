@@ -58,7 +58,7 @@ main>p{max-width:75ch;line-height:1.65;margin-top:12px}
 .kicker{display:flex;align-items:center;gap:10px;color:#e1e9d8;margin-bottom:16px}
 .kicker:before{content:'';height:2px;width:30px;background:var(--acid)}
 .poster .create{margin-bottom:16px}
-.filters{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 18px;gap:5px}
+.filters{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 18px;gap:0}
 .filters button{font-size:20px;letter-spacing:.055em;padding:16px 0;color:#c5cbbc}
 
 .filters :is(button,a){
@@ -990,27 +990,26 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .social-feed h2{color:white;background:linear-gradient(100deg,#baff1610,transparent);border-radius:15px 15px 0 0;margin-bottom:0}
 .feed-filters{display:flex;margin:0 -16px}
 .feed-filter{flex:1;padding:13px 0;font-weight:650;font-size:14px;color:var(--muted)}
-.filters:is(.meta-menu,.side-tabs),.deck-toolbar .filters{gap:0}
 .deck-toolbar .filters .mine{margin-left:6px}
-.filters:is(.meta-menu,.side-tabs)>*::before,.deck-toolbar .filters button:not(.mine)::before{content:none}
-:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):is(button,a){
+.filters>:not(.mine)::before{content:none}
+:is(.feed-filter,.social-tab,.filters>:not(.mine)):is(button,a){
  position:relative;border-radius:0;background:transparent;box-shadow:inset 0 -2px #454943
 }
-:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):is([aria-pressed=true],[aria-current=page]){
+:is(.feed-filter,.social-tab,.filters>:not(.mine)):is([aria-pressed=true],[aria-current=page]){
  background:#1b231a;color:var(--acid)
 }
-:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle)))::after{
+:is(.feed-filter,.social-tab,.filters>:not(.mine))::after{
  content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--acid);
  transform:scaleX(0);transform-origin:left;transition:transform .24s ease-out
 }
-:is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):is([aria-pressed=true],[aria-current=page],:focus-visible)::after{transform:scaleX(1)}
+:is(.feed-filter,.social-tab,.filters>:not(.mine)):is([aria-pressed=true],[aria-current=page],:focus-visible)::after{transform:scaleX(1)}
 .feed-filter:focus-visible{color:var(--acid)}
 @media(hover:hover){
  .feed-filter:hover,.social-tab:hover{color:var(--acid)}
- :is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle))):hover::after{transform:scaleX(1)}
+ :is(.feed-filter,.social-tab,.filters>:not(.mine)):hover::after{transform:scaleX(1)}
 }
 @media(prefers-reduced-motion:reduce){
- :is(.feed-filter,.social-tab,.meta-tab,.side-tabs a,.deck-toolbar button:where(:not(.mine,.filter-toggle)))::after{transition:none}
+ :is(.feed-filter,.social-tab,.filters>:not(.mine))::after{transition:none}
 }
 .activity-row{padding:18px 16px 14px;margin:0 -16px;border-bottom:1px solid var(--line)}
 .activity-row:last-child{border:0}
@@ -1144,6 +1143,5 @@ body :is(.user-name,.signup,.login,.list,.create,.pdf-download,.pdf-option,.feed
 .banner-editor input::file-selector-button{border-radius:999px}
 header .signup{padding-block:8px}
 @media(max-width:900px){
- .filters{gap:4px}
  .filters.signed button{font-size:clamp(10px,3.2vw,17px)}
 }
