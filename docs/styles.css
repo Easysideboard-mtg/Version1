@@ -642,6 +642,8 @@ button:disabled{opacity:.42;cursor:default}
 .profile-cover-dialog .profile-message{margin-top:10px;color:#ffac98}
 .profile-banner .badge{color:white;letter-spacing:.13em}
 .profile-banner h1{color:var(--acid);font-size:clamp(40px,7vw,86px);text-transform:none;text-shadow:0 2px 8px #000b}
+.profile-banner+h2{margin-top:24px}
+.profile-banner+h2+.profile-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 .profile-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 24px}
 .profile-stats div{padding:clamp(12px,1.8vw,22px);background:#10160e;border:1px solid var(--line);border-radius:6px}
 .profile-stats dt{color:var(--muted);font-size:14px}

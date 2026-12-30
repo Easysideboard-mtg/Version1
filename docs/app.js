@@ -807,16 +807,7 @@
     search.oninput=render;
     api('GET',null,'/api/admin/users').then(data=>{users=data.sort((a,b)=>b.guides.length-a.guides.length||a.name.localeCompare(b.name,'es',{sensitivity:'base'}));render()}).catch(err=>{status.textContent=err.message});
   }
-  function renderProfile(){
-    const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
-    image.alt='';image.decoding='async';
-    const photo=button('',photoEditor,'profile-photo');
-    photo.setAttribute('aria-label','Cambiar foto de perfil');
-    photo.append(avatar(username,profileInfo.id,profileInfo.avatar),el('span','','Editar foto'));
-    title.prepend(photo);
-    identity.append(el('span','badge',profileInfo.admin?'Administrador':'Mi perfil'),title);
-    banner.append(image,identity);
-    const lists=decks.filter(d=>d.mine).sort((a,b)=>last(b)-last(a));
+  function personalStats(lists){
     const counts=formats.map(format=>lists.filter(d=>d.format===format).length);
     const most=Math.max(...counts);
     const favorite=lists.find(d=>counts[formats.indexOf(d.format)]===most)?.format;
@@ -839,7 +830,19 @@
       if(control)term.append(control);else term.textContent=label;
       stat.append(term,el('dd','',value));stats.append(stat);
     }
-    app.append(banner,stats);
+    return stats;
+  }
+  function renderProfile(){
+    const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
+    image.alt='';image.decoding='async';
+    const photo=button('',photoEditor,'profile-photo');
+    photo.setAttribute('aria-label','Cambiar foto de perfil');
+    photo.append(avatar(username,profileInfo.id,profileInfo.avatar),el('span','','Editar foto'));
+    title.prepend(photo);
+    identity.append(el('span','badge',profileInfo.admin?'Administrador':'Mi perfil'),title);
+    banner.append(image,identity);
+    const lists=decks.filter(d=>d.mine).sort((a,b)=>last(b)-last(a));
+    app.append(banner);
     if(profileInfo.admin){
       const summary=el('dl','profile-stats');
       for(const [label,count] of [['Usuarios registrados',profileInfo.admin.users],['Sideboards de usuarios',profileInfo.admin.guides]]){
@@ -847,11 +850,12 @@
         stat.append(el('dt','',label),el('dd','',String(count)));summary.append(stat);
       }
       app.append(el('h2','','Administración'),summary);
-      app.append(visitChart(),feedbackInbox(),bannerEditor());
+      app.append(visitChart());
       adminDirectory();
-    }
+    }else app.append(personalStats(lists));
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));
+    if(profileInfo.admin)app.append(feedbackInbox(),bannerEditor());
     const message=el('p','profile-message');
     message.setAttribute('role','status');
     app.append(message);
