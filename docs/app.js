@@ -1126,6 +1126,39 @@
     }
   }
   let refreshMetagame,refreshComparison,hideOpponent,metaTimer;
+  // On touch, dismiss the top layer without activating the control beneath it.
+  // Removing a popup on pointerdown alone still lets the browser dispatch click.
+  let dismissTap=false;
+  document.addEventListener?.('pointerdown',e=>{
+    if(!e.isPrimary)return;
+    dismissTap=false;
+    if(e.pointerType!=='touch'&&e.pointerType!=='pen')return;
+    if(document.querySelector('dialog[open]'))return;
+    const inbox=document.querySelector('.notifications:not([hidden])');
+    const popup=document.querySelector('.pair-popup');
+    const suggestions=document.querySelector('.card-suggestions:not([hidden])');
+    const layer=inbox?.closest('.notice-host')||popup?.closest('.pair-slot')||suggestions?.closest('.card-search');
+    if(!layer||layer.contains(e.target))return;
+    dismissTap=true;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(inbox)layer.querySelector('.notification-bell').click();
+    else if(popup)hideOpponent?.();
+    else layer.querySelector('input').blur();
+  },true);
+  document.addEventListener?.('pointercancel',()=>{dismissTap=false},true);
+  document.addEventListener?.('click',e=>{
+    if(dismissTap&&e.detail){
+      dismissTap=false;
+      e.preventDefault();e.stopImmediatePropagation();return;
+    }
+    const dialog=e.target;
+    if(!dialog.matches?.('dialog[open]'))return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){
+      e.preventDefault();e.stopImmediatePropagation();dialog.close();
+    }
+  },true);
   document.addEventListener?.('pointerdown',e=>{
     if(!e.target.closest('.pair-slot'))hideOpponent?.();
   });
