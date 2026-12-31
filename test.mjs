@@ -41,7 +41,7 @@ global.fetch=async(path,opt={})=>{
  if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
  return r;
 };
-for(const file of ['data','catalog','names','tokens','model','import','pdf','metagame','results','pioneer','templates','challenges','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
+for(const file of ['data','catalog','names','tokens','model','import','pdf','metagame','results','pioneer','templates','deck-templates','challenges','app'])runInThisContext(read('docs/'+file+'.js','utf8'));
 await new Promise(r=>setTimeout(r,10));
 const sampleTokens=deckTokens({main:[{name:'Thraben Inspector',quantity:4}],sideboard:[{name:'Novice Inspector',quantity:2}]});
 assert.equal(sampleTokens.length,1);
@@ -220,13 +220,17 @@ assert.deepEqual(sampleStats.incoming.map(c=>[c.name,c.count,c.plans]),[["A",2,1
 assert.deepEqual(sampleStats.opponents.map(m=>m.count),[2,0]);
 let plans=0,rows=0;
 for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOARD_DATA},...library]){
+ const fixture=deckTemplates.find(t=>t.id===d.id);
+ const original=fixture.data;
+ // Exercise the archived populated plans through the same full rendering suite.
+ fixture.template=false;fixture.data=d.data;
  visit(d.id);
  assert.equal(d.data.matchups.length,20);
  assert(!by('h2').some(h=>h.textContent.startsWith('Emparejamientos (')));
  assert(by('button').some(b=>b.className==='pdf-download'));
  assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/Count 1 /Kids'));
  assert(Buffer.from(guidePDF(d)).toString('latin1').includes('/MediaBox [0 0 595.28 841.89]'));
- assert.equal(by('img')[0].src,d.art||'art/45.webp');
+ assert.equal(by('img')[0].src,fixture.art);
  assert.equal(by('img').length,1+d.data.matchups.reduce((n,m)=>n+1+m.in.length+m.out.length,0));
  assert(!by('a').some(a=>a.textContent?.startsWith('Metajuego · ')));
  assert(Buffer.from(guidePDF(d,true)).toString('latin1').includes('/Count 21 /Kids'));
@@ -314,7 +318,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
   const swaps=by('div').find(n=>n.className==='plans swaps');
   assert.deepEqual(swaps.c.map(n=>n.className||n.tag),['in','svg','out']);
   const banner=by('div').find(n=>n.className==='hero deck-banner rival-banner');
-  assert.equal(banner.c[0].src,d.art||"art/45.webp");
+  assert.equal(banner.c[0].src,fixture.art);
   assert.equal(banner.c[2].src,covers[d.data.matchups.indexOf(m)]);
   assert.equal(banner.c[1].c.map(n=>n.textContent).join(''),d.name+' VS '+m.name);
   assert.equal(by('button').length,0);
@@ -323,6 +327,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
   assert.equal(by('img').length,2+m.in.length+m.out.length);
   assert(by('img').every(img=>/^(https:\/\/cards.scryfall.io\/|art\/\d+)/.test(img.src)));
  }
+ fixture.template=true;fixture.data=original;
 }
 function createSide(){
  visit('crear');
@@ -363,13 +368,9 @@ templatePicker.open=true;templatePicker.ontoggle();
 const formatSelect=by('select')[0];
 for(const f of formats){
  formatSelect.value=f;formatSelect.onchange();
- if(f==='Modern15'){
-  assert(templatePicker.hidden);
-  assert.equal(templatePicker.c[1].c.length,0);
-  continue;
- }
+ const count=f==='Modern15'?10:20;
  assert(!templatePicker.hidden);
- assert.equal(templatePicker.c[1].c.length,20);
+ assert.equal(templatePicker.c[1].c.length,count);
  for(const [i,choice] of templatePicker.c[1].c.entries()){
   const lines=choice.c[2].c,t=stockDecks[f][i];
   assert.equal(lines.length,2);
@@ -379,12 +380,17 @@ for(const f of formats){
   if(t.event.startsWith('MTGO '))assert.equal(lines[1].textContent,t.place+' · '+t.event.split(' #')[0].slice(5));
  }
  // Stock templates are curated separately from the rolling ranking.
- assert.equal(new Set(stockDecks[f].map(t=>t.name)).size,20);
+ assert.equal(new Set(stockDecks[f].map(t=>t.name)).size,count);
  for(const t of stockDecks[f]){
   checkDeck(t.deck);assert.equal(totalCards(t.deck.sideboard),15);
   assert(t.deck.main.some(c=>c.name===t.cover));
-  assert(t.url.startsWith('https://mtgdecks.net/'+f+'/'));
-  assert(t.place==='1.º'||/challenge/i.test(t.event));
+  if(f==='Modern15'){
+   assert(t.url.startsWith('https://www.mtgtop8.com/event?'));
+   assert(t.date.startsWith('2015-'));
+  }else{
+   assert(t.url.startsWith('https://mtgdecks.net/'+f+'/'));
+   assert(t.place==='1.º'||/challenge/i.test(t.event));
+  }
   assert(read('docs/'+t.art).length);
   for(const rows of Object.values(t.deck)){
    assert.equal(new Set(rows.map(c=>c.name)).size,rows.length);
@@ -862,15 +868,39 @@ await api('DELETE',{id:copy.id});
 await request('b','DELETE',{id});assert.equal((await api()).length,1);
 await api('DELETE',{id});assert.equal((await api()).length,0);
 
-for(const source of [{id:'rakdos',data:SIDEBOARD_DATA},...imported]){
+// A personal guide with the same name as a template retains its author and swaps.
+{
+ const rival=rivals({format:'Modern'})[0];
+ const plan={in:[SIDEBOARD_DATA.deck.sideboard[0]],out:[SIDEBOARD_DATA.deck.main[0]]};
+ const own=guide({id:'u-synthetic',author:'Desky',format:'Modern',name:'Rakdos Midrange',
+   deck:SIDEBOARD_DATA.deck,plans:{[rival.id]:plan}});
+ assert.equal(own.author,'Desky');
+ assert.equal(templateTitle(own),'Rakdos Midrange');
+ assert.deepEqual(own.data.matchups[0].in,plan.in);
+ assert.deepEqual(own.data.matchups[0].out,plan.out);
+}
+assert.equal(new Set(deckTemplates.map(d=>d.id)).size,70);
+for(const f of formats)assert.equal(deckTemplates.filter(d=>d.format===f).length,10);
+for(const source of deckTemplates){
  visit(source.id);
+ assert(by('h1').some(n=>n.textContent==='Plantilla '+source.name));
+ assert(by('p').some(n=>n.textContent==='Plantilla de Deck. Duplica la lista para elegir tus In y Out.'));
+ assert.deepEqual(source.data.matchups,[]);
+ assert(!by('a').some(a=>a.className==='match'||a.href==='#'+source.id+'/stats'));
  btn('Duplicar en mi perfil').onclick();
  await by('form').at(-1).onsubmit({preventDefault(){}});
  const [entry]=await api();
  assert(entry,source.id);
- const swaps=m=>[m.name,...[m.in,m.out].map(cards=>cards.map(c=>[c.name,c.quantity]))];
- assert.deepEqual(guide(entry).data.matchups.map(swaps),source.data.matchups.map(swaps));
- assert.equal(entry.cover,source.cover||'Moonshadow');
+ assert.deepEqual(entry.plans,{});
+ assert.deepEqual(entry.deck,source.data.deck);
+ assert.equal(entry.cover,source.cover);
+ assert(rivals(entry).length);
+ if(['Modern15','Premodern'].includes(entry.format)){
+  await api('PUT',{...entry,plans:{[rivals(entry)[0].id]:{in:[],out:[]}}});
+  assert.equal(guide((await api())[0]).data.matchups.length,1);
+ }
+ visit(source.id+'/lista');checkTxt(source.data.deck);
+ assert.equal(by('h1')[0].c[0].textContent,'Plantilla '+source.name);
  await api('DELETE',{id:entry.id});
 }
 console.log(rows,'card links OK',plans,'plans OK, account isolation and import OK');

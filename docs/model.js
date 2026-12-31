@@ -44,7 +44,7 @@ function modern15Rivals(g){
  return [...entries.values()];
 }
 function rivals(g){
- const defaults=g.format==='Modern15'?modern15Rivals(g):g.format==='Pioneer'?pioneerRivals:imported.find(d=>d.format===g.format)?.data.matchups||[];
+ const defaults=g.format==='Modern15'?modern15Rivals(g):g.format==='Premodern'?premodernRivals:g.format==='Pioneer'?pioneerRivals:imported.find(d=>d.format===g.format)?.data.matchups||[];
  const all=[...(g.customRivals||[]),...defaults];
  if(!Array.isArray(g.rivalOrder))return all;
  const rank=new Map(g.rivalOrder.map((id,i)=>[id,i]));
@@ -213,11 +213,11 @@ function metaColor(key){
  }
  return '';
 }
-function metagameChoices(name,format,library){
+function metagameChoices(name,format,library,includeTemplates=false){
  const key=archetypeKey(name,format),color=metaColor(key);
  const rows=[];
  for(const deck of library){
-  if(deck.format!==format||deck.template)continue;
+  if(deck.format!==format||(!includeTemplates&&deck.template))continue;
   const other=archetypeKey(deck.name,format),score=archetypeSimilarity(key,other);
   if(score<70&&(!color||metaColor(other)!==color))continue;
   rows.push({deck,score,related:score<70?color:'',created:deck.personal?Number(deck.raw.publishedAt)||0:0});

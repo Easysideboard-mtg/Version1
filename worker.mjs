@@ -204,7 +204,7 @@ function cleanGuide(g){
   }
   const standardId=new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$');
   const validRival=id=>typeof id==='string'&&(ids.has(id)||
-    (g.format==='Modern15'?/^tc-[a-z0-9_]{1,100}$/.test(id):g.format!=='Premodern'&&standardId.test(id)));
+    (g.format==='Modern15'?/^tc-[a-z0-9_]{1,100}$/.test(id):standardId.test(id)));
   const order=g.rivalOrder;
   if(order!==undefined&&(!Array.isArray(order)||order.length>ids.size+(g.format==='Modern15'?250:20)||
     new Set(order).size!==order.length||!order.every(validRival)))return;
@@ -594,7 +594,7 @@ async function handle(req,db,url,pages,env,events){
    LEFT JOIN catalog_views v ON v.id=ids.id LEFT JOIN ratings r ON r.guide=ids.id GROUP BY ids.id`).all();
   return page(guides,next,rows=>({guides:rows,stats:stats.results}));
  }
- const catalog=typeof id==='string'&&id!=='mod-d09'&&/^(rakdos|(mod|leg|sta|pau|pio)-d(0[1-9]|10))$/.test(id);
+ const catalog=typeof id==='string'&&id!=='mod-d09'&&/^(rakdos|(mod|leg|sta|pau|pio|m15|pre)-d(0[1-9]|10))$/.test(id);
  if(path==='rating'&&(method==='GET'||method==='POST')){
   if(!catalog&&(typeof id!=='string'||!await one('SELECT id FROM guides WHERE id=?',id)))return fail('Sideboard no encontrado.',404);
   if(method==='POST'){

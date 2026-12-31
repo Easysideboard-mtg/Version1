@@ -5,7 +5,7 @@
   const formatPct = n => new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(n) + '%';
   const total = list => list.reduce((sum, c) => sum + c.quantity, 0);
   const el = (tag, cls, content) => {const node = document.createElement(tag); if (cls) node.className = cls; if (content !== undefined) node.textContent = content; return node;};
-  const decks = [{id:'rakdos', name:'Rakdos Midrange', format:'Modern', cover:'Moonshadow', art:'art/45.webp', data:window.SIDEBOARD_DATA}];
+  const decks = [...deckTemplates];
   const link=(href,cls,label)=>{
     const a=el('a',cls,label);
     a.href='#'+href;
@@ -1293,15 +1293,6 @@
       }catch(err){msg.textContent=err.message;save.disabled=false}
     };
   }
-  for(const d of imported){
-    const i=references.findIndex(r=>r.cover===d.cover);
-    d.art=i<0?details(d.cover)[1]:'art/'+(46+i)+'.webp';decks.push(d);
-  }
-  for(const g of pioneerLists){
-    const d=guide(g);
-    d.personal=false;d.template=true;d.data.listSource=g.source;
-    decks.push(d);
-  }
   const baseDeckCount=decks.length;
   function home(){
     const filters=el('div',username?'filters signed':'filters');
@@ -1443,7 +1434,7 @@
         illustration.style.backgroundImage='url("'+d.art+'")';
         const box=el('div');
         if(d.personal)box.append(el('span','badge',formatLabel(d.format)+(d.raw?.shared?' · Compartido':'')));
-        box.append(el('h2','',d.name));
+        box.append(el('h2','',templateTitle(d)));
         if(d.personal){
           const byline=el('p','','Creado por ');
           byline.append(credits(d));
@@ -1451,13 +1442,11 @@
         }
         else{
           const stats=deckStats(d);
-          box.append(el('p','',d.template?'Plantilla':(d.raw?.planCount??d.data.matchups.length)+' emparejamientos'));
+          box.append(el('p','',total(d.data.deck.main)+' mainboard · '+total(d.data.deck.sideboard)+' sideboard'));
           box.append(deckSummary(stats));
         }
         a.append(box,illustration);grid.append(a);
       }
-      if(!list.some(d=>!d.personal))return;
-      if(selected==='Pioneer')results.append(el('small','hint','Listas de MTGDecks. Duplica una plantilla en tu perfil para definir los cambios de cada cruce.'));
     }
   }
   let refreshMetagame,refreshComparison,hideOpponent,metaTimer;
@@ -1565,7 +1554,7 @@
       return destinations.get(name);
     }
     function destination(name){
-      if(metagameChoices(name,fmt,decks).length||referenceFor(name)){
+      if(metagameChoices(name,fmt,decks,true).length||referenceFor(name)){
         return {id:routeFor(fmt,'sideboards')+'/'+encodeURIComponent(name),name};
       }
       return decks.find(d=>d.template&&d.format===fmt&&normalize(d.name)===normalize(name));
@@ -1580,7 +1569,7 @@
       function showMatches(){
         results.replaceChildren();
         if(loadingCommunity){results.append(el('p','hint','Cargando sideboards…'));return}
-        const choices=metagameChoices(name,fmt,decks);
+        const choices=metagameChoices(name,fmt,decks,true);
         if(account)results.append(el('p','hint',account));
         if(!choices.length&&!account)results.append(el('p','hint','No hay sideboards de este formato con un 70 % de coincidencia en el nombre.'));
         let group;
@@ -1594,13 +1583,13 @@
           const author=el('small','',authorNames(deck));
           if(deck.personal)identify(author,deck.author,deck.raw.authorId,deck.raw.avatar);
           const date=created?new Date(created).toLocaleDateString('es-ES',{dateStyle:'medium'}):'';
-          info.append(el('b','',deck.name),author,el('small','',[date,related?'Mismos colores':Math.floor(score)+' % de coincidencia'].filter(Boolean).join(' · ')));
+          info.append(el('b','',templateTitle(deck)),author,el('small','',[date,related?'Mismos colores':Math.floor(score)+' % de coincidencia'].filter(Boolean).join(' · ')));
           a.append(img,info,el('span','','›'));results.append(a);
         }
         // Keep the curated guide reachable without counting an alias as a name match.
         const ref=referenceFor(name);
         if(ref&&!choices.some(c=>c.deck===ref)){
-          results.append(link(ref.id,'source','Guía de referencia de EasySideboard · '+ref.name+' →'));
+          results.append(link(ref.id,'source',templateTitle(ref)+' →'));
         }
       }
       refreshMetagame=showMatches;
@@ -2915,7 +2904,7 @@
       const label=el('small','',(x.mine&&!x.coauthors?.length?'Tu lista':authorNames(x))+' · '+formatLabel(x.format));
       return x.personal?identify(label,x.author,x.raw.authorId,x.raw.avatar):label;
     }
-    app.append(link(d.id,'back','← '+d.name),el('h1','','Comparar Sideboards'));
+    app.append(link(d.id,'back','← '+templateTitle(d)),el('h1','','Comparar Sideboards'));
     if(!other){
       if(account)app.append(el('p','hint',account));
       if(!choices.length){
@@ -3343,7 +3332,7 @@
     const row=el('div','row');
     banner.append(row);
     const title=el('div');
-    title.append(el('span','badge',formatLabel(d.format)+(d.raw?.shared?' · Compartido':'')),el('h1','',d.name));
+    title.append(el('span','badge',formatLabel(d.format)+(d.raw?.shared?' · Compartido':'')),el('h1','',templateTitle(d)));
     if(d.personal){
       const author=el('div','author-line');
       author.append(el('span','','Creado por'),credits(d));
@@ -3414,7 +3403,7 @@
     }
     app.append(banner,pair);
     if(data.deck.main.length)app.append(downloadActions(d));
-    if(d.template)app.append(el('p','hint','Plantilla de MTGDecks. Duplica la lista para elegir tus In y Out.'));
+    if(d.template)app.append(el('p','hint','Plantilla de Deck. Duplica la lista para elegir tus In y Out.'));
     if(!d.template){
       const tabs=el('nav','filters side-tabs');
       tabs.setAttribute('aria-label','Secciones del Sideboard');
@@ -3666,7 +3655,7 @@
         app.append(link(d.id,'back','← Emparejamientos'));
         if(list){
           const title=el('h1','list-title');
-          title.append(el('span','',d.name),el('span','','Lista del mazo'));
+          title.append(el('span','',templateTitle(d)),el('span','','Lista del mazo'));
           const actions=downloadActions(d,true);
           if(canEdit(d))actions.append(link('editar/'+d.id,'create','Editar lista'));
           app.append(title,actions);
@@ -3700,11 +3689,12 @@
         }
         else if(!isSplit(m)&&!m.in.length)app.append(el('small','hint',m.pending?'Pendiente':'Sin cambios.'));
         if(list&&data.listSource){
-          const ref=el('a','source',d.template?'Lista original en MTGDecks ↗':'Lista original en MTGGoldfish ↗');
+          const provider=data.listSource.includes('mtgtop8.com/')?'MTGTop8':data.listSource.includes('mtgdecks.net/')?'MTGDecks':'MTGGoldfish';
+          const ref=el('a','source','Lista original en '+provider+' ↗');
           external(ref).href=data.listSource;app.append(ref);
         }
         if(m&&(m.source||d.format==='Pioneer')){
-          const source=el('a','source',d.format==='Pioneer'?'Ver en MTGDecks ↗':'Ver arquetipo en MTGGoldfish ↗');
+          const source=el('a','source',['Pioneer','Premodern'].includes(d.format)?'Ver en MTGDecks ↗':'Ver arquetipo en MTGGoldfish ↗');
           external(source).href=m.source||data.source;
           if(m.source||data.source)app.append(source);
         }
