@@ -945,64 +945,79 @@
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
-  function accountSettings(){
+  function accountSettings(password=false){
     const section=el('section','account-settings');
-    section.append(el('h2','','Mi cuenta'));
-    const controls=el('div','settings-controls');
-    const status=el('p','profile-message');
-    status.setAttribute('role','status');
-    function open(password){
-      if(password&&platform){betaUnavailable();return}
-      status.textContent='';
-      const dialog=el('dialog','decklist-dialog'),form=el('form');
-      const heading=el('h2','',password?'Cambiar contraseña':'Nombre y apellidos');
-      heading.id='account-title';dialog.setAttribute('aria-labelledby',heading.id);
-      dialog.append(heading,el('p','',password?
-        'Elige una contraseña de 12 a 256 caracteres. Se cerrarán las sesiones de los demás dispositivos.':
-        'Estos datos son opcionales y privados. Solo los usaremos para rellenar el formulario al exportar a Decklist.org. Puedes dejarlos en blanco para borrarlos.'));
-      const fields={};
-      const schema=password?[
-        ['currentPassword','Contraseña actual','current-password'],
-        ['newPassword','Nueva contraseña','new-password'],
-        ['confirmation','Repite la nueva contraseña','new-password']
-      ]:[['firstname','Nombre','given-name'],['lastname','Apellidos','family-name']];
-      for(const [key,text,autocomplete] of schema){
-        const label=el('label','',text),input=el('input');
-        input.type=password?'password':'text';input.name=key;input.autocomplete=autocomplete;
-        input.required=password;input.maxLength=password?256:100;
-        if(!password)input.value=profileInfo[key]||'';
-        else if(key!=='currentPassword')input.minLength=12;
-        fields[key]=input;
-        label.append(input);form.append(label);
-      }
-      const error=el('p','profile-message'),actions=el('div','actions');
-      error.setAttribute('role','alert');
-      const save=el('button','create',password?'Cambiar contraseña':'Guardar cambios');
-      save.type='submit';
-      const cancel=button('Cancelar',()=>dialog.close(),'pdf-cancel');
-      actions.append(cancel,save);form.append(error,actions);
-      form.onsubmit=async e=>{
-        e.preventDefault();
-        if(save.disabled)return;
-        const values=Object.fromEntries(schema.map(([key])=>[key,fields[key].value]));
-        if(password&&values.newPassword!==values.confirmation){
-          error.textContent='Las contraseñas nuevas no coinciden.';fields.confirmation.focus();return;
-        }
-        save.disabled=cancel.disabled=true;error.textContent='';
-        try{
-          const data=await api('POST',values,password?'/api/profile/password':'/api/profile/decklist');
-          if(!password)Object.assign(profileInfo,{firstname:data.firstname,lastname:data.lastname});
-          status.textContent=password?'Contraseña actualizada.':'Datos para Decklist.org guardados.';
-          dialog.close();
-        }catch(err){error.textContent=err.message}
-        finally{save.disabled=cancel.disabled=false}
-      };
-      dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
-      dialog.onclose=()=>dialog.remove();
-      dialog.append(form);document.body.append(dialog);dialog.showModal();
+    section.append(el('h2','',password?'Cambiar contraseña':'Mi cuenta'));
+    if(password&&platform){
+      section.append(el('p','hint','Tu contraseña se gestiona desde la cuenta de ChatGPT con la que iniciaste sesión.'));
+      return section;
     }
-    controls.append(button('Nombre y apellidos · Decklist.org',()=>open(false)),button('Cambiar contraseña',()=>open(true)));
-    section.append(controls,status);return section;
+    const form=el('form',password?'password-settings':'name-settings');
+    const inputs=el('div','settings-fields'),fields={};
+    const schema=password?[
+      ['currentPassword','Contraseña actual','current-password'],
+      ['newPassword','Nueva contraseña','new-password'],
+      ['confirmation','Repite la nueva contraseña','new-password']
+    ]:[['firstname','Nombre','given-name'],['lastname','Apellidos','family-name']];
+    for(const [key,text,autocomplete] of schema){
+      const label=el('label','',text),input=el('input');
+      input.type=password?'password':'text';input.name=key;input.autocomplete=autocomplete;
+      input.required=password;input.maxLength=password?256:100;
+      if(password&&key!=='currentPassword')input.minLength=12;
+      fields[key]=input;
+      label.append(input);inputs.append(label);
+    }
+    const status=el('p','profile-message'),actions=el('div','settings-actions');
+    status.setAttribute('role','status');
+    const save=el('button','create','Guardar');
+    save.type='submit';actions.append(save);
+    let syncNames;
+    if(!password){
+      const modify=button('Modificar',()=>{
+        status.textContent='';setEditing(true);fields.firstname.focus();
+      },'list');
+      const cancel=button('Cancelar',()=>{status.textContent='';restoreNames()},'list');
+      actions.append(modify,cancel);
+      function setEditing(editing){
+        for(const input of Object.values(fields))input.readOnly=!editing;
+        save.hidden=!editing;modify.hidden=editing;
+        cancel.hidden=!editing||!(profileInfo.firstname||profileInfo.lastname);
+      }
+      function restoreNames(){
+        for(const key of Object.keys(fields))fields[key].value=profileInfo[key]||'';
+        setEditing(!(profileInfo.firstname||profileInfo.lastname));
+      }
+      restoreNames();
+      syncNames=restoreNames;
+    }
+    form.oninput=()=>{status.textContent=''};
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(save.hidden||form.inert)return;
+      const values=Object.fromEntries(schema.map(([key])=>[key,fields[key].value]));
+      status.className='profile-message error';
+      if(password&&values.newPassword!==values.confirmation){
+        status.textContent='Las contraseñas nuevas no coinciden.';fields.confirmation.focus();return;
+      }
+      form.inert=true;status.textContent='';
+      try{
+        const data=await api('POST',values,password?'/api/profile/password':'/api/profile/decklist');
+        if(password)form.reset();
+        else{
+          Object.assign(profileInfo,{firstname:data.firstname,lastname:data.lastname});
+          syncNames();
+        }
+        status.className='profile-message';
+        status.textContent=password?'Contraseña actualizada.':'Datos para Decklist.org guardados.';
+      }catch(err){status.textContent=err.message}
+      finally{form.inert=false}
+    };
+    actions.append(status);
+    form.append(inputs,actions);
+    section.append(el('p','hint',password?
+      'Usa de 12 a 256 caracteres. Al guardar, se cerrarán las sesiones de los demás dispositivos.':
+      'Estos datos son opcionales y privados. Solo se usarán para rellenar el formulario al exportar a Decklist.org.'),form);
+    return section;
   }
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
@@ -1029,6 +1044,7 @@
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));
     if(profileInfo.admin)app.append(feedbackInbox(),bannerEditor());
+    app.append(accountSettings(true));
     const message=el('p','profile-message');
     message.setAttribute('role','status');
     app.append(message);

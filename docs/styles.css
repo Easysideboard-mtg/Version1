@@ -1317,12 +1317,24 @@ header .signup{padding-block:8px}
  .avatar-upload .avatar{--face:50px}
 }
 
-.login-options,.settings-controls{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap}
+.login-options{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap}
 .login-options .source{margin:8px 0 0;padding:12px 0;font:inherit;font-size:14px;color:var(--acid);background:none;border:0;text-transform:none;letter-spacing:normal}
 .login-options .source:hover{color:white}
-.account-settings{margin:22px 0 26px}
-.settings-controls{gap:10px;margin-top:12px}
-.settings-controls .list{margin:0;padding:11px 18px;font:600 14px/1.35 system-ui;text-transform:none;letter-spacing:normal}
-.account-settings .profile-message{margin-top:10px;color:var(--acid)}
-.decklist-dialog [role=alert]{color:#ffac98}
-@media(max-width:540px){.settings-controls .list{width:100%}.login-options{column-gap:14px}}
+.account-settings{margin:24px 0;padding:20px 0;border-block:1px solid var(--line)}
+.account-settings h2{margin:0;font:800 26px/1.1 var(--display)}
+.account-settings .hint{margin:8px 0 0;font-size:14px;color:var(--muted)}
+.account-settings form{max-width:none}
+.settings-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.password-settings .settings-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.settings-fields label{margin:0;font-size:14px;font-weight:600}
+.settings-fields input{margin:6px 0 0;font-size:16px;padding:12px;border-radius:10px;width:100%;min-width:0}
+.settings-fields input:read-only{color:#d2dbc9;background:#10160e;border-color:var(--line)}
+.settings-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.settings-actions button{margin:0;padding:11px 22px;font:700 14px/1.3 system-ui;text-transform:none;letter-spacing:normal}
+.settings-actions button[hidden]{display:none}
+.settings-actions .profile-message{margin:0;color:var(--acid)}
+.settings-actions .error{color:#ffac98}
+@media(max-width:720px){
+ .settings-fields,.password-settings .settings-fields{grid-template-columns:1fr}
+ .login-options{column-gap:14px}
+}

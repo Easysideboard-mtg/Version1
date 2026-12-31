@@ -133,14 +133,14 @@ assert.equal(firstProfile.email,null);
 }
 visit('perfil');
 assert.deepEqual(by('dd').slice(0,3).map(n=>n.textContent),['0','Sin definir','Sin configurar']);
-assert.equal(by('input').length,0);
+assert.deepEqual(by('input').map(n=>n.name),['firstname','lastname','currentPassword','newPassword','confirmation']);
 await assert.rejects(api('POST',{name:'Nuevo',cover:'Fatal Push'},'/api/profile'));
 assert.deepEqual(await api('GET',null,'/api/profile'),firstProfile);
 by('button').find(n=>n.className==='edit-profile-cover').onclick();
-assert.equal(by('input').length,1);
+assert.equal(by('input').length,6);
 const coverInput=by('input').at(-1);
 coverInput.value='Lightning Bolt';coverInput.oninput();
-await by('form')[0].onsubmit({preventDefault(){}});
+await by('form').at(-1).onsubmit({preventDefault(){}});
 assert.equal((await api('GET',null,'/api/profile')).cover,'Lightning Bolt');
 assert.equal((await (await profile('pre-migration')).json()).cover,null);
 await assert.rejects(api('POST',{name:'Alicia',cover:42},'/api/profile'));
