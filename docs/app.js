@@ -36,6 +36,7 @@
     }
     async function refresh(){
       if(document.hidden||!bell.isConnected)return;
+      checkViews();
       const request=++revision;
       try{
         const {unread}=await api('GET',null,'/api/notifications?count=1');
@@ -52,7 +53,22 @@
     panel.append(head,body);host.append(bell,panel);
     let version=0;
     const expiryTimers=new Set();
+    const pendingViews=new Map();
+    function checkViews(){
+      if(document.hidden||panel.hidden)return;
+      const top=head.getBoundingClientRect().bottom;
+      const bottom=Math.min(innerHeight,panel.getBoundingClientRect().bottom);
+      for(const [entry,markSeen] of pendingViews){
+        const rect=entry.getBoundingClientRect();
+        if(Math.min(bottom,rect.bottom)-Math.max(top,rect.top)>=Math.min(40,rect.height)){
+          pendingViews.delete(entry);
+          markSeen();
+        }
+      }
+    }
+    panel.addEventListener('scroll',checkViews,{passive:true});
     function close(){
+      pendingViews.clear();
       expiryTimers.forEach(clearTimeout);expiryTimers.clear();
       panel.hidden=true;bell.setAttribute('aria-expanded','false');version++;
     }
@@ -71,11 +87,16 @@
         body.replaceChildren();
         if(!items.length)body.textContent='Todavía no tienes notificaciones.';
         for(const item of items){
-          const row=link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
+          const welcome=item.id==='welcome';
+          const row=welcome?el('div','inbox-item welcome-notice'):link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
           const detail=el('span','notice-detail');
-          detail.append(el('span','notice-title',item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
-          if(item.portrait){
+          detail.append(el('span','notice-title',welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
+          if(welcome){
+            const create=link('crear','create','Crear mi primer Sideboard');
+            create.onclick=close;
+            detail.append(el('span','','Gracias por registrarte en Easysideboards, estamos en fase beta y nos encantaría que probaras todas las funcionalidades para decirnos si echas algo en falta o podemos mejorar cualquier cosa.'),create);
+          }else if(item.portrait){
             row.append(avatar(username,profileInfo.id,profileInfo.avatar));
             detail.append(el('span','','Ya puedes seleccionar una foto de perfil en tu perfil de usuario. Sube la foto que quieras o selecciona una entre los planeswalker de la web.'));
           }else if(item.guide){
@@ -94,9 +115,11 @@
             detail.append(el('strong','',item.name),el('span','','Ha empezado a seguirte'));
           }
           row.append(detail,el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
-          row.onclick=close;
+          if(!welcome)row.onclick=close;
           const entry=el('div','notice-entry');
+          let timer;
           function removeNotice(){
+            pendingViews.delete(entry);
             clearTimeout(timer);expiryTimers.delete(timer);
             if(request!==version||!entry.isConnected){refresh();return}
             entry.remove();
@@ -114,15 +137,29 @@
             }
           },'notice-dismiss');
           entry.append(row,dismiss);body.append(entry);
-          const timer=setTimeout(removeNotice,item.expiresIn??172800000);
-          expiryTimers.add(timer);
+          function schedule(ms){
+            timer=setTimeout(removeNotice,ms);
+            expiryTimers.add(timer);
+          }
+          if(item.expiresIn!=null)schedule(item.expiresIn);
+          else pendingViews.set(entry,async function markSeen(){
+            try{
+              const {expiresIn}=await api('POST',{id:item.id,seen:true},'/api/notifications');
+              if(request===version&&entry.isConnected)schedule(expiresIn);
+            }catch{
+              if(request===version&&entry.isConnected)pendingViews.set(entry,markSeen);
+            }
+          });
         }
+        checkViews();
         refresh();
       }catch{if(request===version)body.textContent='No se pudieron cargar las notificaciones. Vuelve a intentarlo.'}
     }
     status.append(host);
     const events=new AbortController();
     const options={signal:events.signal};
+    document.addEventListener('visibilitychange',checkViews,options);
+    window.addEventListener('resize',checkViews,options);
     document.addEventListener('pointerdown',outside,options);
     document.addEventListener('focusin',outside,options);
     document.addEventListener('keydown',escape,options);
@@ -690,6 +727,12 @@
     feedback.setAttribute('aria-haspopup','dialog');
     betaNotice.append(el('strong','','EasySideboard está en fase beta, puedes enviarnos'),feedback);
     document.body.prepend(betaNotice);
+    // The notice can wrap when the viewport or text size changes.
+    if(typeof ResizeObserver!=='undefined'){
+      const updateHeight=()=>document.documentElement.style.setProperty('--beta-height',betaNotice.getBoundingClientRect().height+'px');
+      updateHeight();
+      new ResizeObserver(updateHeight).observe(betaNotice,{box:'border-box'});
+    }
   }
   function feedbackInbox(){
     const panel=el('section','visit-chart feedback-inbox'),header=el('div','visit-heading'),controls=el('div','visit-controls');
@@ -870,9 +913,13 @@
     const most=Math.max(...counts);
     const favorite=lists.find(d=>counts[formats.indexOf(d.format)]===most)?.format;
     const stats=el('dl','profile-stats');
-    const since=profileInfo.created?new Date(profileInfo.created).toLocaleDateString('es-ES',{
+    const sinceDate=profileInfo.created??lists.reduce((first,{raw})=>{
+      const date=raw.publishedAt;
+      return Number.isFinite(date)&&date>0&&(!first||date<first)?date:first;
+    },null);
+    const since=sinceDate?new Date(sinceDate).toLocaleDateString('es-ES',{
       day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'
-    }):'No disponible';
+    })+(profileInfo.created?'':' (aprox.)'):'No disponible';
     for(const [label,value] of [
       ['Listas creadas',account?'—':String(lists.length)],
       ['Formato favorito',account?'—':formatLabel(favorite)||'Sin definir'],
@@ -889,6 +936,73 @@
       stat.append(term,el('dd','',value));stats.append(stat);
     }
     return stats;
+  }
+  function betaUnavailable(){
+    const dialog=el('dialog','decklist-dialog');
+    dialog.setAttribute('aria-label','Opción no disponible');
+    dialog.append(el('p','','Esta opción no está disponible en la fase beta. dispondremos de esta opción en el futuro, gracias por tu paciencia'),
+      button('Entendido',()=>dialog.close(),'create'));
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
+  }
+  function accountSettings(){
+    const section=el('section','account-settings');
+    section.append(el('h2','','Mi cuenta'));
+    const controls=el('div','settings-controls');
+    const status=el('p','profile-message');
+    status.setAttribute('role','status');
+    function open(password){
+      if(password&&platform){betaUnavailable();return}
+      status.textContent='';
+      const dialog=el('dialog','decklist-dialog'),form=el('form');
+      const heading=el('h2','',password?'Cambiar contraseña':'Nombre y apellidos');
+      heading.id='account-title';dialog.setAttribute('aria-labelledby',heading.id);
+      dialog.append(heading,el('p','',password?
+        'Elige una contraseña de 12 a 256 caracteres. Se cerrarán las sesiones de los demás dispositivos.':
+        'Estos datos son opcionales y privados. Solo los usaremos para rellenar el formulario al exportar a Decklist.org. Puedes dejarlos en blanco para borrarlos.'));
+      const fields={};
+      const schema=password?[
+        ['currentPassword','Contraseña actual','current-password'],
+        ['newPassword','Nueva contraseña','new-password'],
+        ['confirmation','Repite la nueva contraseña','new-password']
+      ]:[['firstname','Nombre','given-name'],['lastname','Apellidos','family-name']];
+      for(const [key,text,autocomplete] of schema){
+        const label=el('label','',text),input=el('input');
+        input.type=password?'password':'text';input.name=key;input.autocomplete=autocomplete;
+        input.required=password;input.maxLength=password?256:100;
+        if(!password)input.value=profileInfo[key]||'';
+        else if(key!=='currentPassword')input.minLength=12;
+        fields[key]=input;
+        label.append(input);form.append(label);
+      }
+      const error=el('p','profile-message'),actions=el('div','actions');
+      error.setAttribute('role','alert');
+      const save=el('button','create',password?'Cambiar contraseña':'Guardar cambios');
+      save.type='submit';
+      const cancel=button('Cancelar',()=>dialog.close(),'pdf-cancel');
+      actions.append(cancel,save);form.append(error,actions);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(save.disabled)return;
+        const values=Object.fromEntries(schema.map(([key])=>[key,fields[key].value]));
+        if(password&&values.newPassword!==values.confirmation){
+          error.textContent='Las contraseñas nuevas no coinciden.';fields.confirmation.focus();return;
+        }
+        save.disabled=cancel.disabled=true;error.textContent='';
+        try{
+          const data=await api('POST',values,password?'/api/profile/password':'/api/profile/decklist');
+          if(!password)Object.assign(profileInfo,{firstname:data.firstname,lastname:data.lastname});
+          status.textContent=password?'Contraseña actualizada.':'Datos para Decklist.org guardados.';
+          dialog.close();
+        }catch(err){error.textContent=err.message}
+        finally{save.disabled=cancel.disabled=false}
+      };
+      dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
+      dialog.onclose=()=>dialog.remove();
+      dialog.append(form);document.body.append(dialog);dialog.showModal();
+    }
+    controls.append(button('Nombre y apellidos · Decklist.org',()=>open(false)),button('Cambiar contraseña',()=>open(true)));
+    section.append(controls,status);return section;
   }
   function renderProfile(){
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div'),title=el('h1','',username);
@@ -911,6 +1025,7 @@
       app.append(visitChart());
       adminDirectory();
     }else app.append(personalStats(lists));
+    app.append(accountSettings());
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));
     if(profileInfo.admin)app.append(feedbackInbox(),bannerEditor());
@@ -1019,7 +1134,12 @@
       const alt=link((login?'registro':'login')+(next.startsWith('formato/')?'/'+next.split('/')[2]+'/'+next.split('/')[1]:next==='feedback'||next==='social'||next==='crear'||next.endsWith('/duplicar')||decks.some(d=>d.id===next)?'/'+next:''),'source',login?'Crear una cuenta':'Ya tengo cuenta');
       const native=el('a','source','Continuar con ChatGPT');
       native.href='/signin-with-chatgpt?returnTo=/';native.target='_top';
-      app.append(alt);
+      if(login){
+        const links=el('div','login-options');
+        const forgot=button('Olvidé mi contraseña',betaUnavailable,'source');
+        forgot.setAttribute('aria-haspopup','dialog');
+        links.append(alt,forgot);app.append(links);
+      }else app.append(alt);
       if(!pagesApi)app.append(platform?link('perfil','source','Crear perfil con ChatGPT'):native);
     }
     let nextPassword,repeatPassword;
@@ -1103,7 +1223,7 @@
       filters.append(b);
     }
     const row=el('div','poster');
-    if(profileInfo.bannerVersion)row.style.setProperty('--site-banner',bannerImage());
+    row.style.setProperty('--site-banner',loading?'none':bannerImage());
     const heading=el('h1','','Crea tu guía de side ');
     heading.append(el('span','','personalizada'));
     row.append(el('span','beta-pill','Fase beta'),heading);
@@ -1168,15 +1288,21 @@
       if(selected===mine)order.replaceChildren();
       else if(!order.firstChild)order.replaceChildren(...choices.values());
       for(const [k,choice] of choices)choice.setAttribute('aria-pressed',String(sortBy===k));
+      if(loadingCommunity){
+        const pending=el('p','hint','Cargando Sideboards…');
+        pending.setAttribute('role','status');
+        results.append(pending);
+        return;
+      }
       const list=decks.filter(d=>(selected===mine?d.mine:
         d.format===selected&&(!favorites||d.raw?.favorite)&&(!followed||(d.personal&&d.raw.following)))&&normalize(d.name).includes(query));
       if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
       else{
-        if(favorites&&!username&&!loadingCommunity){
+        if(favorites&&!username){
           results.append(link('login/favoritos/'+selected.toLowerCase(),'source','Inicia sesión para ver tus favoritos.'));
           return;
         }
-        if(followed&&!username&&!loadingCommunity){
+        if(followed&&!username){
           results.append(link('login/seguidos/'+selected.toLowerCase(),'source','Inicia sesión para ver los Sideboards de los usuarios que sigues.'));
           return;
         }
@@ -1187,8 +1313,7 @@
             y.ratingCount-x.ratingCount||y.views-x.views;
         });
       }
-      if(!list.length)results.append(el('p','hint',loadingCommunity?'Cargando Sideboards…':
-        query?'No se encontraron mazos para esta búsqueda.':selected===mine?'Aquí aparecerán tus Sideboards.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
+      if(!list.length)results.append(el('p','hint',query?'No se encontraron mazos para esta búsqueda.':selected===mine?'Aquí aparecerán tus Sideboards.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
         'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
       for(const d of list){
@@ -1257,10 +1382,12 @@
     if(!e.target.closest('.pair-slot'))hideOpponent?.();
   });
   document.addEventListener?.('keydown',e=>{if(e.key==='Escape')hideOpponent?.()});
-  async function loadGuides(){
+  const fetchCatalog=()=>api('GET',null,'/api/community?catalog=1').catch(()=>null);
+  async function loadGuides(catalog=fetchCatalog()){
     loadingCommunity=true;
     try{
-      const response=await api('GET',null,'/api/community?catalog=1');
+      const response=await catalog;
+      if(!response)throw Error('Catálogo no disponible');
       const saved=response.guides||response;
       const stats=new Map((response.stats||[]).map(row=>[row.id,row]));
       for(const d of decks.slice(0,baseDeckCount)){
@@ -1275,13 +1402,18 @@
     refreshMetagame?.();
     refreshComparison?.();
   }
+  let profileReady;
   async function restore(){
+    const catalog=fetchCatalog();
     try{
-      const user=await api('GET',null,'/api/profile');
+      profileReady=api('GET',null,'/api/profile').catch(()=>null);
+      const user=await profileReady;
+      if(!user)throw Error();
       profileInfo=user;username=user.name||'';platform=user.platform;
     }catch{account='No se pudo consultar la sesión.'}
     loading=false;showUser();trackVisit(true);
-    await loadGuides();
+    app.querySelector('.poster')?.style.setProperty('--site-banner',bannerImage());
+    await loadGuides(catalog);
     if(!location.hash||/^#(u-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar)/.test(location.hash))route(true);
   }
   function metagame(part,step,encodedName){
@@ -2761,6 +2893,15 @@
       fields[key]=input;
       label.append(input);form.append(label);
     }
+    for(const key of ['firstname','lastname']){
+      const input=fields[key];
+      if(!loading)input.value=profileInfo[key]||'';
+      else{
+        let edited=false;
+        input.oninput=()=>{edited=true};
+        profileReady.then(()=>{if(input.isConnected&&!edited&&!input.value)input.value=profileInfo[key]||''});
+      }
+    }
     const actions=el('div','actions');
     const submit=el('button','create','Exportar lista');
     submit.type='submit';
@@ -2772,7 +2913,7 @@
       window.open(decklistURL(d,values),'_blank','noopener,noreferrer');
       dialog.close();
     };
-    dialog.append(title,el('p','','Todos los campos son opcionales. Los datos que rellenes se incluirán en el enlace a Decklist.org.'),form);
+    dialog.append(title,el('p','','Todos los campos son opcionales. Los datos que rellenes se incluirán al exportar a Decklist.org.'),form);
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }

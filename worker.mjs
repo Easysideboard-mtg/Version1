@@ -231,7 +231,8 @@ async function handle(req,db,url,pages,env){
   return json({ok:true});
  }
  if(path==='profile'&&method==='GET'){
-  const info=profile&&await one(`SELECT p.created,p.cover,p.public_id AS id,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,
+  const info=profile&&await one(`SELECT p.created,p.cover,p.public_id AS id,
+    p.decklist_firstname AS firstname,p.decklist_lastname AS lastname,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,
     CASE WHEN a.email LIKE 'no-email:%' THEN NULL ELSE a.email END AS email
     FROM profiles p LEFT JOIN accounts a ON p.owner=a.owner WHERE p.owner=?`,owner);
   if(isAdmin){
@@ -239,6 +240,34 @@ async function handle(req,db,url,pages,env){
   }
   const banner=await one('SELECT version FROM site_banner WHERE id=?',1);
   return json({name:profile?.name||null,platform:!!native&&!session,bannerVersion:banner?.version||null,...info});
+ }
+ if(path==='profile/decklist'&&method==='POST'){
+  if(!profile)return fail('Inicia sesión para guardar tus datos.',401);
+  const names=[body.firstname,body.lastname];
+  if(names.some(v=>typeof v!=='string'||v.length>100||/[\u0000-\u001f\u007f]/.test(v)))return fail('Usa un máximo de 100 caracteres por campo.');
+  const [firstname,lastname]=names.map(v=>v.trim()||null);
+  await st('UPDATE profiles SET decklist_firstname=?,decklist_lastname=? WHERE owner=?',firstname,lastname,owner).run();
+  return json({firstname,lastname});
+ }
+ if(path==='profile/password'&&method==='POST'){
+  if(!session)return fail('Inicia sesión con tu usuario y contraseña.',401);
+  const {currentPassword,newPassword,confirmation}=body;
+  if(typeof currentPassword!=='string'||!currentPassword||currentPassword.length>256)return fail('Introduce tu contraseña actual.');
+  if(typeof newPassword!=='string'||newPassword.length<12||newPassword.length>256||newPassword===currentPassword)return fail('Elige una contraseña distinta de 12 a 256 caracteres.');
+  if(newPassword!==confirmation)return fail('Las contraseñas nuevas no coinciden.');
+  const bucket=await digest('password-change|'+owner+'|'+Math.floor(now/600000));
+  const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
+  if(rate.hits>10)return fail('Demasiados intentos. Espera diez minutos.',429);
+  const a=await one('SELECT salt,verifier FROM accounts WHERE owner=?',owner);
+  if(!a||await digest(await passwordHash(currentPassword,a.salt))!==await digest(a.verifier))return fail('La contraseña actual es incorrecta.',403);
+  if(isAdmin&&await digest(newPassword)===env.ADMIN_INITIAL_DIGEST)return fail('Elige otra contraseña.');
+  const salt=random(),verifier=await passwordHash(newPassword,salt);
+  const [changed]=await db.batch([
+   st('UPDATE accounts SET salt=?,verifier=? WHERE owner=? AND verifier=?',salt,verifier,owner,a.verifier),
+   st('DELETE FROM sessions WHERE owner=? AND token<>? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',owner,key,owner,salt)
+  ]);
+  if(!(changed.meta?.changes??changed.changes))return fail('Tu contraseña ha cambiado. Vuelve a iniciar sesión.',409);
+  return json({ok:true});
  }
  if(path==='logout'&&method==='POST'){
   if(key)await st('DELETE FROM sessions WHERE token=?',key).run();
@@ -354,26 +383,40 @@ async function handle(req,db,url,pages,env){
   // Sweep all inboxes, including inactive accounts, on bell refresh.
   const cutoff=now-48*60*60*1000;
   await db.batch([
-   st('DELETE FROM notifications WHERE created<=? OR unread=0',cutoff),
-   st('DELETE FROM portrait_notices WHERE created<=? OR unread=0',cutoff)
+   st('DELETE FROM notifications WHERE seen_at<=? OR unread=0',cutoff),
+   st('DELETE FROM portrait_notices WHERE seen_at<=? OR unread=0',cutoff),
+   st('DELETE FROM welcome_notices WHERE seen_at<=?',cutoff)
   ]);
   if(url.searchParams.has('count'))return json(await one(`SELECT (SELECT count(*) FROM notifications WHERE recipient=? AND unread=1)
-    + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1) AS unread`,owner,owner));
+    + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1)
+    + (SELECT count(*) FROM welcome_notices WHERE owner=?) AS unread`,owner,owner,owner));
   const {results}=await st(`SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
     CASE WHEN n.guide IS NULL THEN p.public_id END AS playerId,
     CASE WHEN n.guide IS NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
-    CASE WHEN n.guide IS NULL THEN a.version END AS avatar,0 AS portrait
+    CASE WHEN n.guide IS NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt
     FROM notifications n JOIN profiles p ON p.owner=n.actor
     LEFT JOIN avatars a ON a.owner=n.actor LEFT JOIN guides g ON n.guide=g.id
     WHERE n.recipient=?
-    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1
+    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at
     FROM portrait_notices WHERE owner=?
-    ORDER BY created DESC,id DESC`,owner,owner).all();
-  return json(results.map(item=>({...item,expiresIn:item.created-cutoff})));
+    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at
+    FROM welcome_notices WHERE owner=?
+    ORDER BY created DESC,id DESC`,owner,owner,owner).all();
+  return json(results.map(({seenAt,...item})=>({...item,expiresIn:seenAt==null?null:seenAt-cutoff})));
  }
  if(path==='notifications'&&method==='POST'){
-  if(!Number.isSafeInteger(body.id)||body.id<0)return fail('Aviso no válido.');
-  if(body.id===0)await st('DELETE FROM portrait_notices WHERE owner=?',owner).run();
+  if(body.seen===true){
+   const update=' SET seen_at=COALESCE(seen_at,?) WHERE ';
+   let row;
+   if(body.id==='welcome')row=await one('UPDATE welcome_notices'+update+'owner=? RETURNING seen_at',now,owner);
+   else if(body.id===0)row=await one('UPDATE portrait_notices'+update+'owner=? RETURNING seen_at',now,owner);
+   else if(Number.isSafeInteger(body.id)&&body.id>0)row=await one('UPDATE notifications'+update+'recipient=? AND id=? RETURNING seen_at',now,owner,body.id);
+   else return fail('Aviso no válido.');
+   return json({expiresIn:row?Math.max(0,row.seen_at+48*60*60*1000-now):0});
+  }
+  if(body.id==='welcome')await st('DELETE FROM welcome_notices WHERE owner=?',owner).run();
+  else if(!Number.isSafeInteger(body.id)||body.id<0)return fail('Aviso no válido.');
+  else if(body.id===0)await st('DELETE FROM portrait_notices WHERE owner=?',owner).run();
   else await st('DELETE FROM notifications WHERE recipient=? AND id=?',owner,body.id).run();
   return json({ok:true});
  }

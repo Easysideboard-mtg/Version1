@@ -19,6 +19,9 @@ db.exec(read('drizzle/0010_feedback.sql','utf8'));
 db.exec(read('drizzle/0011_notifications.sql','utf8'));
 db.exec(read('drizzle/0012_favorites.sql','utf8'));
 db.exec(read('drizzle/0013_portrait_notices.sql','utf8'));
+db.exec(read('drizzle/0014_welcome_notices.sql','utf8'));
+db.exec(read('drizzle/0015_notice_views.sql','utf8'));
+db.exec(read('drizzle/0016_decklist_names.sql','utf8'));
 const env={DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -115,6 +118,19 @@ assert.equal((await api('GET',null,'/api/profile')).name,'Alicia');
 const firstProfile=await api('GET',null,'/api/profile');
 assert(firstProfile.created>0&&firstProfile.created<=Date.now());
 assert.equal(firstProfile.email,null);
+{
+ const inbox=()=>api('GET',null,'/api/notifications');
+ const items=await inbox();
+ assert.deepEqual(items.map(i=>i.id),['welcome']);
+ assert(items[0].unread && items[0].expiresIn===null);
+ const seen=()=>api('POST',{id:'welcome',seen:true},'/api/notifications');
+ assert.equal((await seen()).expiresIn,172800000);
+ db.exec('UPDATE welcome_notices SET seen_at=seen_at-86400000');
+ assert((await seen()).expiresIn<=86400000);
+ assert.equal((await api('GET',null,'/api/notifications?count=1')).unread,1);
+ await api('POST',{id:'welcome'},'/api/notifications');
+ assert.deepEqual(await inbox(),[]);
+}
 visit('perfil');
 assert.deepEqual(by('dd').slice(0,3).map(n=>n.textContent),['0','Sin definir','Sin configurar']);
 assert.equal(by('input').length,0);
@@ -738,14 +754,23 @@ assert.deepEqual((await (await followAuthor('b',id,true)).json()).ids,[id]);
  assert.deepEqual(items.filter(x=>x.guide===id).map(x=>x.score).sort(),[1,5]);
  assert.equal(items.filter(x=>x.name==='Bruno').length,1);
  assert(items.every(x=>x.unread&&!x.actor&&!x.recipient));
- assert.equal((await (await request('b','GET',undefined,undefined,'/api/notifications')).json()).length,0);
+ const otherInbox=async()=>await (await request('b','GET',undefined,undefined,'/api/notifications')).json();
+ assert.deepEqual((await otherInbox()).map(i=>i.id),['welcome']);
+ db.prepare('UPDATE welcome_notices SET created=? WHERE owner=?').run(Date.now()-172800000,'b');
+ assert.equal((await otherInbox())[0].expiresIn,null);
+ await request('b','POST',{id:'welcome',seen:true},undefined,'/api/notifications');
+ db.prepare('UPDATE welcome_notices SET seen_at=? WHERE owner=?').run(Date.now()-172800000,'b');
+ assert.deepEqual(await otherInbox(),[]);
  assert.equal((await inbox()).length,items.length);
  await request('b','POST',{id:items[0].id},undefined,'/api/notifications');
  assert.equal((await inbox()).length,items.length);
  await api('POST',{id:items[0].id},'/api/notifications');
  assert.deepEqual((await inbox()).map(x=>x.id),items.slice(1).map(x=>x.id));
  assert.equal((await api('GET',null,'/api/notifications?count=1')).unread,items.length-1);
- for(const item of items.slice(1))db.prepare('UPDATE notifications SET created=? WHERE id=?').run(Date.now()-172800000,item.id);
+ for(const item of items.slice(1)){
+  assert.equal((await api('POST',{id:item.id,seen:true},'/api/notifications')).expiresIn,172800000);
+  db.prepare('UPDATE notifications SET seen_at=? WHERE id=?').run(Date.now()-172800000,item.id);
+ }
  assert.equal((await api('GET',null,'/api/notifications?count=1')).unread,0);
  await rate('b',1);
  assert.equal((await inbox()).filter(x=>x.unread).length,0);
@@ -989,6 +1014,30 @@ assert.equal((await pagesRequest('login','POST',{login:key,password})).status,40
 db.prepare('UPDATE accounts SET email=? WHERE handle=?').run('legacy@example.org','pagesdemo');
 assert.equal((await (await pagesRequest('profile','GET',undefined,renewed)).json()).email,'legacy@example.org');
 assert.equal((await pagesRequest('login','POST',{login:'legacy@example.org',password})).status,200);
+{
+ const names={firstname:'María José',lastname:'García Pérez'};
+ const prefs=(data,token)=>pagesRequest('profile/decklist','POST',data,token);
+ assert.equal((await prefs(names,'')).status,401);
+ assert.equal((await prefs(names,renewed)).status,200);
+ const readProfile=async token=>(await pagesRequest('profile','GET',undefined,token)).json();
+ assert.equal((await readProfile(renewed)).firstname,names.firstname);
+ assert.equal((await readProfile(renewed)).lastname,names.lastname);
+ assert(!(await (await pagesRequest('community','GET')).text()).includes(names.lastname));
+ assert.equal((await prefs({firstname:'',lastname:''},renewed)).status,200);
+ assert.equal((await readProfile(renewed)).firstname,null);
+ const other=(await (await pagesRequest('login','POST',{login:'pagesdemo',password})).json()).session;
+ const newPassword=crypto.randomUUID();
+ const change=(override={},token=renewed)=>pagesRequest('profile/password','POST',{currentPassword:password,newPassword,confirmation:newPassword,...override},token);
+ assert.equal((await change({},'')).status,401);
+ assert.equal((await change({confirmation:'different'})).status,400);
+ assert.equal((await change({currentPassword:'wrong'})).status,403);
+ assert.equal((await change()).status,200);
+ assert.equal((await readProfile(renewed)).name,'PagesDemo');
+ assert.equal((await readProfile(other)).name,null);
+ assert.equal((await pagesRequest('login','POST',{login:'pagesdemo',password})).status,401);
+ assert.equal((await pagesRequest('login','POST',{login:'pagesdemo',password:newPassword})).status,200);
+ console.log('Decklist privacy, password change and session revocation OK');
+}
 console.log('Username, persistence, legacy sign-in and Pages API isolation OK');
 
 // Only the configured account with a valid password session may see aggregate counts.
