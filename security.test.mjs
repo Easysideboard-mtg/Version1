@@ -49,7 +49,25 @@ const before=row();
 assert.equal(before.verifier_version,1);
 assert.equal((await call('login','',{login:'legacy',password:randomUUID()})).status,401);
 assert(row().verifier===before.verifier&&row().salt===before.salt);
-const first=(await signin()).session,upgraded=row();
+// Reproduce a hosted Worker limit, including a real legacy sign-in and upgrade.
+const nativeDerive=crypto.subtle.deriveBits;
+let cappedCalls=0,first;
+try{
+ crypto.subtle.deriveBits=async function(params,...args){
+  if(params.name==='PBKDF2'&&params.iterations>100000){
+   cappedCalls++;
+   throw new DOMException('Iteration counts above 100000 are not supported','NotSupportedError');
+  }
+  return nativeDerive.call(this,params,...args);
+ };
+ const initial=(await signin()).session;
+ assert(await profile(initial));
+ first=(await signin(initial)).session;
+ assert(!await profile(initial)&&await profile(first));
+ assert.equal(cappedCalls,2);
+}finally{crypto.subtle.deriveBits=nativeDerive}
+const upgraded=row();
+console.log('Hosted Worker iteration cap: legacy migration and subsequent sign-in OK');
 assert.equal(upgraded.verifier_version,2);
 assert(upgraded.verifier!==before.verifier&&upgraded.salt!==before.salt);
 assert(upgraded.verifier===pbkdf2Sync(legacy,upgraded.salt,220000,32,'sha512').toString('hex'));

@@ -12,4 +12,5 @@ fs.mkdirSync('dist/server',{recursive:true});
 fs.cpSync('drizzle','dist/drizzle',{recursive:true});
 const policy=fs.readFileSync('policy.sha256','utf8').trim().split('\n');
 if(new Set(policy).size<3000||policy.some(h=>!/^[0-9a-f]{64}$/.test(h)))throw Error('Invalid offline policy');
-fs.writeFileSync('dist/server/index.js','const blockedPasswords=new Set('+JSON.stringify(policy)+');\n'+fs.readFileSync('worker.mjs','utf8')+'\nconst files='+JSON.stringify(files)+';');
+const compatibility=fs.readFileSync('vendor/fallback.js','utf8');
+fs.writeFileSync('dist/server/index.js',compatibility+'\nconst blockedPasswords=new Set('+JSON.stringify(policy)+');\n'+fs.readFileSync('worker.mjs','utf8')+'\nconst files='+JSON.stringify(files)+';');

@@ -8,8 +8,16 @@ const currentVersion=2;
 async function passwordHash(password,salt,version){
  const iterations=version===1?100000:version===2?220000:0;
  if(!iterations)throw Error('Unsupported verifier');
- const key=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveBits']);
- return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-512',salt:bytes(salt),iterations},key,256));
+ const input=bytes(password),saltBytes=bytes(salt);
+ const key=await crypto.subtle.importKey('raw',input,'PBKDF2',false,['deriveBits']);
+ try{
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-512',salt:saltBytes,iterations},key,256));
+ }catch(error){
+  // Hosted Workers can cap Web Crypto at 100k even when local workerd succeeds.
+  // Keep the exact same algorithm, parameters and stored format across runtimes.
+  if(version!==2||!(error.name==='NotSupportedError'||/iteration counts above/i.test(error.message)))throw error;
+  return hex(compatiblePBKDF2.derive(input,saltBytes,iterations));
+ }finally{input.fill(0)}
 }
 async function verifyPassword(a,password){
  const hash=await passwordHash(password,a?.salt||random(),a?.verifier_version??currentVersion);
@@ -754,7 +762,12 @@ async function audited(req,env,url,pages){
   ['login','register','profile/password','logout','members'].includes(path)?path:null;
  let response;
  try{response=await handle(req,env.DB,url,pages,env,events)}
- catch{response=fail('No se pudo completar la solicitud.',500)}
+ catch(error){
+  const reason=/D1_ERROR|SQLITE/.test(error.message)?'storage':
+   ['NotSupportedError','OperationError'].includes(error.name)?'crypto':'internal';
+  await events.emit('failure','error',reason);
+  response=fail('No se pudo completar la solicitud.',500);
+ }
  const status=response.status;
  if(category||[401,403,429,500].includes(status)){
   await events.emit(category||'request',response.headers.has('X-Activation')?'pending':response.ok?'success':'denied','http_'+status);
