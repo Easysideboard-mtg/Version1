@@ -25,6 +25,7 @@ db.exec(read('drizzle/0016_decklist_names.sql','utf8'));
 db.exec(read('drizzle/0017_security.sql','utf8'));
 db.exec(read('drizzle/0018_collaboration.sql','utf8'));
 db.exec(read('drizzle/0019_suggestions.sql','utf8'));
+db.exec(read('drizzle/0020_post_likes.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -786,17 +787,38 @@ assert(by('div').some(n=>n.className==='poster'));
 await visit(id);
 assert(!btn('Seguir'));
 {
+ const like=(user,liked,guide=id)=>request(user,'POST',{id:guide,liked},undefined,'/api/like');
+ assert.equal((await like('',true)).status,401);
+ assert.equal((await like('b','yes')).status,400);
+ assert.equal((await like('b',true,'rakdos')).status,404);
+ for(let i=0;i<2;i++)assert.deepEqual(await (await like('b',true)).json(),{liked:true,likeCount:1});
+ assert.deepEqual(await (await like('pre-migration',true)).json(),{liked:true,likeCount:2});
+ for(const user of ['','b']){
+  const rows=await (await request(user,'GET',undefined,undefined,'/api/community?summary=1')).json();
+  const item=rows.find(g=>g.id===id);
+  assert.equal(item.likeCount,2);
+  assert.equal(!!item.liked,!!user);
+  assert.equal(item.favorite,0);
+ }
+ for(let i=0;i<2;i++)assert.deepEqual(await (await like('b',false)).json(),{liked:false,likeCount:1});
+ assert.deepEqual(await (await like('pre-migration',false)).json(),{liked:false,likeCount:0});
  const star=(user,favorite,guide=id)=>request(user,'POST',{id:guide,favorite},undefined,'/api/favorite');
  const starred=async user=>(await (await request(user,'GET',undefined,undefined,'/api/community')).json()).filter(g=>g.favorite).map(g=>g.id);
  assert.equal((await star('',true)).status,401);
  await assert.rejects(api('POST',{id,favorite:true},'/api/favorite'));
  assert.equal((await star('b',true,'rakdos')).status,404);
  assert.equal((await star('b','yes')).status,400);
- for(let i=0;i<2;i++)assert.equal((await star('b',true)).status,200);
+ for(let i=0;i<2;i++)assert.deepEqual(await (await star('b',true)).json(),{favorite:true,favoriteCount:1});
+ const publicTotal=async()=> (await (await request('','GET',undefined,undefined,'/api/community?id='+id)).json())[0].favoriteCount;
+ assert.equal(await publicTotal(),1);
+ assert.equal((await (await star('pre-migration',true)).json()).favoriteCount,2);
+ assert.equal(await publicTotal(),2);
+ assert.equal((await (await star('pre-migration',false)).json()).favoriteCount,1);
  assert.deepEqual(await starred('b'),[id]);
  assert.deepEqual(await starred(''),[]);
  assert.deepEqual(await starred('pre-migration'),[]);
  await star('b',false);
+ assert.equal(await publicTotal(),0);
  assert.deepEqual(await starred('b'),[]);
 }
 const followAuthor=(user,guideId,follow)=>request(user,'POST',{id:guideId,follow},undefined,'/api/follow');

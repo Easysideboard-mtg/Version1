@@ -281,7 +281,7 @@ async function handle(req,db,url,pages,env,events){
   st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
  ];
  const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
- if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','profile'].includes(path)){
+ if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','profile'].includes(path)){
   const limit=['members','avatar','admin/banner','profile'].includes(path)?30:300;
   const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
@@ -571,12 +571,15 @@ async function handle(req,db,url,pages,env,events){
    EXISTS(SELECT 1 FROM follows WHERE follower=? AND followed=g.owner) AS following,
    EXISTS(SELECT 1 FROM guide_members WHERE guide=g.id AND recipient=? AND accepted=1) AS shared,
    EXISTS(SELECT 1 FROM favorites WHERE owner=? AND guide=g.id) AS favorite,
+   (SELECT count(*) FROM favorites WHERE guide=g.id) AS favoriteCount,
+   EXISTS(SELECT 1 FROM post_likes WHERE guide=g.id AND owner=?) AS liked,
+   (SELECT count(*) FROM post_likes WHERE guide=g.id) AS likeCount,
    (SELECT avg(score) FROM ratings WHERE guide=g.id) AS rating,
    (SELECT count(*) FROM ratings WHERE guide=g.id) AS ratingCount,
    (SELECT score FROM ratings WHERE guide=g.id AND voter=?) AS myRating
    FROM guides g JOIN profiles p ON p.owner=g.owner
    ${detail?'WHERE g.id=?':cursor?'WHERE (g.created,g.id)<(?,?)':''}
-   ORDER BY g.created DESC,g.id DESC LIMIT ?`,...Array(5).fill(owner||''),...(detail?[detail]:cursor||[]),size+1).all();
+   ORDER BY g.created DESC,g.id DESC LIMIT ?`,...Array(6).fill(owner||''),...(detail?[detail]:cursor||[]),size+1).all();
   const guides=results.map(({payload,created,savedAt:stamp,edited:changed,...publicInfo})=>{
    const {name,format,cover,deck,plans,customRivals,rivalOrder,date,savedAt,edited}=summary?
     {...publicInfo,savedAt:stamp,edited:changed==null?null:!!changed}:JSON.parse(payload);
@@ -695,6 +698,15 @@ async function handle(req,db,url,pages,env,events){
   else await st('DELETE FROM notifications WHERE recipient=? AND id=?',owner,body.id).run();
   return json({ok:true});
  }
+ if(path==='like'&&method==='POST'){
+  if(typeof id!=='string'||typeof body.liked!=='boolean')return fail('Solicitud no válida.');
+  if(body.liked){
+   await st('INSERT OR IGNORE INTO post_likes(guide,owner) SELECT id,? FROM guides WHERE id=?',owner,id).run();
+  }else await st('DELETE FROM post_likes WHERE guide=? AND owner=?',id,owner).run();
+  const result=await one(`SELECT count(l.owner) AS likeCount,coalesce(max(l.owner=?),0) AS liked
+   FROM guides g LEFT JOIN post_likes l ON l.guide=g.id WHERE g.id=? GROUP BY g.id`,owner,id);
+  return result?json({...result,liked:!!result.liked}):fail('Sideboard no encontrado.',404);
+ }
  if(path==='favorite'&&method==='POST'){
   if(typeof id!=='string'||typeof body.favorite!=='boolean')return fail('Solicitud no válida.');
   const guide=await one('SELECT owner FROM guides WHERE id=?',id);
@@ -702,7 +714,8 @@ async function handle(req,db,url,pages,env,events){
   if(guide.owner===owner)return fail('Solo puedes guardar Sideboards de otros jugadores.');
   await st(body.favorite?'INSERT OR IGNORE INTO favorites(owner,guide) VALUES(?,?)':
    'DELETE FROM favorites WHERE owner=? AND guide=?',owner,id).run();
-  return json({favorite:body.favorite});
+  const {favoriteCount}=await one('SELECT count(*) AS favoriteCount FROM favorites WHERE guide=?',id);
+  return json({favorite:body.favorite,favoriteCount});
  }
  if(path==='follow'&&method==='POST'){
   if(typeof (body.playerId??id)!=='string'||typeof body.follow!=='boolean')return fail('Solicitud no válida.');

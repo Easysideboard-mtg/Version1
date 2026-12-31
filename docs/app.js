@@ -549,8 +549,30 @@
         el('span','activity-count',count+(count===1?' emparejamiento':' emparejamientos')));
       const foot=el('div','activity-foot'),share=shareButton(d);
       share.className='activity-share';
-      foot.append(deckSummary(d.raw),share);
-      row.append(head,el('p','activity-action',d.coauthors?.length?'Publicaron un nuevo sideboard':'Publicó un nuevo sideboard'),cover,foot);
+      const error=el('small','follow-error');
+      error.setAttribute('role','status');
+      const like=button('',async()=>{
+        if(!username){location.hash='login/social';return}
+        if(like.disabled)return;
+        like.disabled=true;error.textContent='';
+        try{
+          const result=await api('POST',{id:d.id,liked:!d.raw.liked},'/api/like');
+          d.raw.liked=result.liked;
+          d.raw.likeCount=result.likeCount;
+          paintLike();
+        }catch(err){error.textContent=err.message}
+        finally{like.disabled=false}
+      },'activity-like');
+      function paintLike(){
+        const active=!!d.raw.liked,total=d.raw.likeCount??0;
+        like.title=active?'Quitar me gusta':'Me gusta';
+        like.setAttribute('aria-label',like.title+' · '+d.name+' · '+total+' me gusta');
+        like.setAttribute('aria-pressed',String(active));
+        like.replaceChildren(el('span','',active?'♥︎':'♡'),el('b','',String(total)));
+      }
+      paintLike();
+      foot.append(deckSummary(d.raw),like,share);
+      row.append(head,el('p','activity-action',d.coauthors?.length?'Publicaron un nuevo sideboard':'Publicó un nuevo sideboard'),cover,foot,error);
       return row;
     }
     showPosts();
@@ -3373,7 +3395,7 @@
       button('Duplicar en mi perfil',()=>duplicateSideboard(d)));
     const viewList=link(d.id+'/lista','list','Ver lista');
     if(d.personal&&!d.mine){
-      const group=el('div','list-favorite'),error=el('small','favorite-error');
+      const error=el('small','favorite-error');
       error.setAttribute('role','status');
       const star=button('',async()=>{
         if(!username){location.hash='login/'+d.id;return}
@@ -3381,21 +3403,32 @@
         try{
           const result=await api('POST',{id:d.id,favorite:!d.raw.favorite},'/api/favorite');
           d.raw.favorite=result.favorite;
+          d.raw.favoriteCount=result.favoriteCount;
           paintFavorite();
         }catch(e){error.textContent=e.message}
         finally{star.disabled=false}
       },'favorite-star');
       function paintFavorite(){
         star.title=d.raw.favorite?'Quitar de favoritos':'Añadir a favoritos';
-        star.setAttribute('aria-label',star.title);
+        const total=d.raw.favoriteCount||0;
+        star.textContent=total?String(total):'';
+        star.setAttribute('aria-label',star.title+(total?' · '+total+(total===1?' favorito':' favoritos'):''));
         star.setAttribute('aria-pressed',String(!!d.raw.favorite));
       }
       paintFavorite();
       const suggest=button('Sugerir cambios',()=>feedbackDialog(d),'list suggest-changes');
-      group.append(viewList,star,error);pair.append(group,suggest);
+      title.append(star,error);
+      pair.append(viewList,suggest);
     }else{
       pair.append(viewList);
-      if(d.mine)pair.append(shareAccess(d,new Set(),null,true));
+      if(d.mine){
+        pair.append(shareAccess(d,new Set(),null,true));
+        if(d.raw.favoriteCount){
+          const saved=el('span','favorite-star',String(d.raw.favoriteCount));
+          saved.title=d.raw.favoriteCount===1?'1 favorito':d.raw.favoriteCount+' favoritos';
+          title.append(saved);
+        }
+      }
     }
     if(!visited.has(d.id)){
       visited.add(d.id);
