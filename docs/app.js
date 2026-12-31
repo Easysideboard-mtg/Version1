@@ -683,9 +683,8 @@
     dialog.onclose=()=>dialog.remove();
     dialog.append(form);document.body.append(dialog);dialog.showModal();input.focus();
   }
-  let betaNotice;
   function showBetaNotice(){
-    betaNotice=el('aside','announcements');
+    const betaNotice=el('aside','announcements');
     betaNotice.setAttribute('aria-label','Fase beta');
     const feedback=button('Feedback y errores',feedbackDialog,'feedback-open');
     feedback.setAttribute('aria-haspopup','dialog');
@@ -1150,7 +1149,6 @@
     };
     toolbar.append(toggle,filters);
     panel.append(order,search);
-    showBetaNotice();
     app.append(row,toolbar,panel);
     if(account)app.append(el('small','hint',account));
     app.append(stage);
@@ -3200,7 +3198,6 @@
     refreshComparison=undefined;
     hideCard();
     document.querySelector('dialog')?.close();
-    betaNotice?.remove();
     app.replaceChildren();
     let [id,part,step,rivalId]=location.hash.slice(1).split('/');
     for(const tab of ['sideboards','social','metagame']){
@@ -3309,6 +3306,7 @@
     window.scrollTo(0,0);
     app.focus({preventScroll:true});
   }
+  showBetaNotice();
   window.onhashchange=route;
   route();
   restore();
