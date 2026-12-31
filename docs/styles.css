@@ -1338,3 +1338,8 @@ header .signup{padding-block:8px}
  .profile-settings{grid-template-columns:1fr}
  .login-options{column-gap:14px}
 }
+.settings-fields[hidden],.saved-names[hidden]{display:none}
+.saved-names{margin:22px 0}
+.saved-names dt{font-size:14px;color:var(--muted)}
+.saved-names dd{margin:4px 0 0;font:800 22px/1.25 var(--display);overflow-wrap:anywhere}
+.saved-names dd+dt{margin-top:20px}

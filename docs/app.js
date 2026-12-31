@@ -973,18 +973,25 @@
     save.type='submit';actions.append(save);
     let syncNames;
     if(!password){
+      const savedNames=el('dl','saved-names');
+      form.append(savedNames);
       const modify=button('Modificar',()=>{
         status.textContent='';setEditing(true);fields.firstname.focus();
       },'list');
       const cancel=button('Cancelar',()=>{status.textContent='';restoreNames()},'list');
       actions.append(modify,cancel);
       function setEditing(editing){
-        for(const input of Object.values(fields))input.readOnly=!editing;
+        inputs.hidden=!editing;savedNames.hidden=editing;
+        for(const input of Object.values(fields))input.disabled=!editing;
         save.hidden=!editing;modify.hidden=editing;
         cancel.hidden=!editing||!(profileInfo.firstname||profileInfo.lastname);
       }
       function restoreNames(){
-        for(const key of Object.keys(fields))fields[key].value=profileInfo[key]||'';
+        savedNames.replaceChildren();
+        for(const [key,label] of schema){
+          fields[key].value=profileInfo[key]||'';
+          if(profileInfo[key])savedNames.append(el('dt','',label),el('dd','',profileInfo[key]));
+        }
         setEditing(!(profileInfo.firstname||profileInfo.lastname));
       }
       restoreNames();
