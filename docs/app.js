@@ -90,11 +90,16 @@
         for(const item of items){
           const welcome=item.id==='welcome';
           const invitation=String(item.id).startsWith('invite-');
-          const row=welcome||invitation?el('div','inbox-item welcome-notice'):link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
+          const row=welcome||invitation||item.suggestion?el('div','inbox-item welcome-notice'):link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
           const detail=el('span','notice-detail');
-          detail.append(el('span','notice-title',invitation?'Invitación a editar':welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
-          if(invitation){
+          detail.append(el('span','notice-title',item.suggestion?'Sugerencia de cambios':invitation?'Invitación a editar':welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
+          if(item.suggestion){
+            const who=playerLink({name:item.name,id:item.playerId,avatar:item.avatar});
+            const deck=link(item.guide,'source',item.title);
+            who.onclick=deck.onclick=close;
+            detail.append(who,deck,el('span','suggestion-text',item.suggestion));
+          }else if(invitation){
             const who=identify(el('strong','player-link',item.name),item.name,item.playerId,item.avatar);
             const deck=link(item.guide,'source',item.title);
             deck.onclick=close;
@@ -138,7 +143,7 @@
             detail.append(el('strong','',item.name),el('span','','Ha empezado a seguirte'));
           }
           row.append(detail,el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
-          if(!welcome&&!invitation)row.onclick=close;
+          if(!welcome&&!invitation&&!item.suggestion)row.onclick=close;
           const entry=el('div','notice-entry');
           let timer;
           function removeNotice(){
@@ -736,24 +741,28 @@
     window.addEventListener?.(event,visitActivity,{passive:true});
   }
   let pendingFeedback='';
-  function feedbackDialog(){
+  function feedbackDialog(side=null){
     const dialog=el('dialog','rival-dialog feedback-dialog'),form=el('form');
-    const title=el('h2','','Feedback y errores'),label=el('label','','Tu mensaje'),input=el('textarea');
+    const title=el('h2','',side?'Sugerir cambios':'Feedback y errores'),label=el('label','','Tu mensaje'),input=el('textarea');
     const status=el('p','hint'),actions=el('div','actions');
     const cancel=button('Cancelar',()=>dialog.close()),send=el('button','create','Enviar');
     dialog.setAttribute('aria-label',title.textContent);
-    input.placeholder='¿Qué mejorarías? Si encontraste un error, cuéntanos qué pasó y en qué pantalla.';
-    input.required=!!username;input.maxLength=2000;input.rows=5;input.value=pendingFeedback;pendingFeedback='';
+    input.placeholder=side?'¿Qué cambiarías en la lista o en sus emparejamientos?':'¿Qué mejorarías? Si encontraste un error, cuéntanos qué pasó y en qué pantalla.';
+    input.required=!!username;input.maxLength=2000;input.rows=5;input.value=side?'':pendingFeedback;if(!side)pendingFeedback='';
     label.append(input);
     status.setAttribute('role','status');
     send.type='submit';send.disabled=!!username&&!input.value.trim();
     input.oninput=()=>{if(username){send.disabled=!input.value.trim();status.textContent=''}};
     actions.append(cancel,send);
-    const privacy=el('p','hint','Solo el administrador verá tu mensaje.');
+    const privacy=el('p','hint',side?'Solo '+side.author+', creador de «'+side.name+'», recibirá tu sugerencia y verá tu alias.':'Solo el administrador verá tu mensaje.');
     form.append(title,privacy,label,status,actions);
     form.onsubmit=async e=>{
       e.preventDefault();
       if(!username){
+        if(side){
+          status.replaceChildren('Inicia sesión para enviar una sugerencia. ',link('login/'+side.id,'source','Iniciar sesión'));
+          return;
+        }
         const signup=link('registro/feedback','create','Regístrate'),login=link('login/feedback','list','Iniciar sesión');
         signup.onclick=login.onclick=()=>{pendingFeedback=input.value};
         const links=el('span','feedback-auth');
@@ -765,8 +774,10 @@
       send.disabled=cancel.disabled=input.disabled=true;
       status.textContent='Enviando…';
       try{
-        await api('POST',{message:input.value.trim()},'/api/feedback');
-        status.textContent='¡Gracias! Tu mensaje se ha enviado al administrador.';
+        const payload={message:input.value.trim()};
+        if(side)payload.id=side.id;
+        await api('POST',payload,side?'/api/suggestions':'/api/feedback');
+        status.textContent=side?'Sugerencia enviada a '+side.author+'.':'¡Gracias! Tu mensaje se ha enviado al administrador.';
         label.remove();privacy.remove();send.remove();
         cancel.textContent='Cerrar';cancel.disabled=false;cancel.focus();
       }catch(err){
@@ -780,7 +791,7 @@
   function showBetaNotice(){
     const betaNotice=el('aside','announcements');
     betaNotice.setAttribute('aria-label','Fase beta');
-    const feedback=button('Feedback y errores',feedbackDialog,'feedback-open');
+    const feedback=button('Feedback y errores',()=>feedbackDialog(),'feedback-open');
     feedback.setAttribute('aria-haspopup','dialog');
     betaNotice.append(el('strong','','EasySideboard está en fase beta, puedes enviarnos'),feedback);
     document.body.prepend(betaNotice);
@@ -965,10 +976,10 @@
     search.oninput=render;
     api('GET',null,'/api/admin/users').then(data=>{users=data.sort((a,b)=>b.guides.length-a.guides.length||a.name.localeCompare(b.name,'es',{sensitivity:'base'}));render()}).catch(err=>{status.textContent=err.message});
   }
+  // Most recently edited first, so ties resolve the same way on login and in the profile.
+  const ownLists=()=>decks.filter(d=>d.mine).sort((a,b)=>last(b)-last(a));
   function personalStats(lists){
-    const counts=formats.map(format=>lists.filter(d=>d.format===format).length);
-    const most=Math.max(...counts);
-    const favorite=lists.find(d=>counts[formats.indexOf(d.format)]===most)?.format;
+    const favorite=favoriteFormat(lists);
     const stats=el('dl','profile-stats');
     const sinceDate=profileInfo.created??lists.reduce((first,{raw})=>{
       const date=raw.publishedAt;
@@ -1092,7 +1103,7 @@
     title.prepend(photo);
     identity.append(el('span','badge',profileInfo.admin?'Administrador':'Mi perfil'),title);
     banner.append(image,identity);
-    const lists=decks.filter(d=>d.mine).sort((a,b)=>last(b)-last(a));
+    const lists=ownLists();
     app.append(banner);
     if(profileInfo.admin){
       const summary=el('dl','profile-stats');
@@ -1266,6 +1277,7 @@
         if(!verified.name)throw Error('No se pudo mantener la sesión. Abre el sitio en una pestaña independiente y permite las cookies.');
         profileInfo=verified;username=result.name;platform=verified.platform;showUser();trackVisit(true);
         await loadGuides();
+        if(next==='mis-guias')next=formatPath(favoriteFormat(ownLists())||formats[0],'rating');
         if(location.hash==='#'+next)route();else location.hash=next;
       }catch(err){msg.textContent=err.message;save.disabled=false}
     };
@@ -1950,68 +1962,84 @@
     select.value=value;
     return select;
   }
+  function shareAccess(original,invited=new Set(),onChange,fromSide=false){
+    if(original&&!original.mine)return el('small','hint','Compartido contigo · Puedes editar la lista y los emparejamientos.');
+    const open=button('',show,fromSide?'list':'list share-side');
+    function label(){open.textContent=fromSide?'Compartir lista':'+ Compartir side'+(invited.size?' ('+invited.size+')':'')}
+    label();
+    async function show(){
+      const dialog=el('dialog','share-dialog'),content=el('div','share-players'),message=el('p','hint','Cargando…');
+      const title=el('h2','','Compartir side');
+      const search=el('input','share-search');
+      search.type='search';search.placeholder='Buscar entre los usuarios que sigues';
+      search.setAttribute('aria-label',search.placeholder);
+      dialog.setAttribute('aria-label','Compartir side');
+      message.setAttribute('role','status');
+      dialog.append(title,el('p','hint',original?'Quienes acepten podrán editar la lista y los emparejamientos.':'Las invitaciones se enviarán al publicar. Quienes acepten podrán editar la lista y los emparejamientos.'),
+        search,content,message,button('Listo',()=>dialog.close(),'create'));
+      dialog.onclose=()=>dialog.remove();
+      document.body.append(dialog);dialog.showModal();
+      try{
+        const [players,members]=await Promise.all([api('GET',null,'/api/players'),original?api('GET',null,'/api/members?id='+encodeURIComponent(original.id)):[]]);
+        const people=new Map([...members,...players].map(p=>[p.id,p]));
+        const active=new Map(members.map(p=>[p.id,p]));
+        if(original)original.coauthors=members.filter(p=>p.accepted);
+        const rows=new Map(),followed=new Set(players.map(p=>p.id));
+        const fold=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+        function filter(){
+          const query=fold(search.value.trim());
+          let matches=0;
+          for(const [person,row] of rows){
+            row.hidden=!!query&&(!followed.has(person.id)||!fold(person.name).includes(query));
+            if(!row.hidden)matches++;
+          }
+          message.textContent=matches?'':query?'No hay coincidencias.':'Sigue a otros jugadores en Social para invitarlos.';
+        }
+        search.oninput=filter;
+        for(const person of people.values()){
+          const row=el('div','share-person'),info=el('div'),state=el('small','hint');
+          info.append(playerLink(person),state);
+          const action=button('',async()=>{
+            const member=active.get(person.id);
+            if(member&&!confirm(member.accepted?'¿Retirar el permiso de edición?':'¿Cancelar la invitación?'))return;
+            action.disabled=true;message.textContent='';
+            try{
+              if(!original){
+                if(invited.has(person.id))invited.delete(person.id);
+                else if(invited.size<30)invited.add(person.id);
+                else throw Error('Puedes invitar a 30 jugadores al publicar.');
+                label();onChange();
+              }else if(member){
+                await api('DELETE',{id:original.id,invitation:member.invitation},'/api/members');
+                active.delete(person.id);
+                original.coauthors=original.coauthors?.filter(p=>p.id!==person.id);
+                if(!followed.has(person.id)){rows.delete(person);row.remove();filter()}
+              }else{
+                active.set(person.id,await api('POST',{id:original.id,playerId:person.id},'/api/members'));
+              }
+              paint();
+            }catch(e){message.textContent=e.message}
+            finally{action.disabled=false}
+          });
+          function paint(){
+            const member=active.get(person.id);
+            action.textContent=member?(member.accepted?'Retirar acceso':'Cancelar'):invited.has(person.id)?'Quitar':original?'Invitar':'Añadir';
+            state.textContent=member?(member.accepted?'Puede editar':'Invitación pendiente'):invited.has(person.id)?'Se invitará al publicar':'';
+          }
+          paint();rows.set(person,row);row.append(info,action);content.append(row);
+        }
+        filter();
+      }catch(e){message.textContent=e.message}
+    }
+    return open;
+  }
+
   function editor(original,startPlans=false,rivalId){
     const g=original?structuredClone(original.raw):{name:'',format:'',deck:{main:[],sideboard:[]},plans:{}};
     g.plans??={};g.customRivals??=[];
     const selectedPositions=new Map();
     const invited=new Set();
-    function sharing(){
-      if(original&&!original.mine)return el('small','hint','Compartido contigo · Puedes editar la lista y los emparejamientos.');
-      const open=button('',show,'list share-side');
-      function label(){open.textContent='+ Compartir side'+(invited.size?' ('+invited.size+')':'')}
-      label();
-      async function show(){
-        const dialog=el('dialog','share-dialog'),content=el('div','share-players'),message=el('p','hint','Cargando…');
-        const title=el('h2','','Compartir side');
-        dialog.setAttribute('aria-label','Compartir side');
-        message.setAttribute('role','status');
-        dialog.append(title,el('p','hint',original?'Quienes acepten podrán editar la lista y los emparejamientos.':'Las invitaciones se enviarán al publicar. Quienes acepten podrán editar la lista y los emparejamientos.'),
-          content,message,button('Listo',()=>dialog.close(),'create'));
-        dialog.onclose=()=>dialog.remove();
-        document.body.append(dialog);dialog.showModal();
-        try{
-          const [players,members]=await Promise.all([api('GET',null,'/api/players'),original?api('GET',null,'/api/members?id='+encodeURIComponent(original.id)):[]]);
-          const people=new Map([...members,...players].map(p=>[p.id,p]));
-          const active=new Map(members.map(p=>[p.id,p]));
-          if(original)original.coauthors=members.filter(p=>p.accepted);
-          message.textContent=people.size?'':'Sigue a otros jugadores en Social para invitarlos.';
-          for(const person of people.values()){
-            const row=el('div','share-person'),info=el('div'),state=el('small','hint');
-            info.append(playerLink(person),state);
-            const action=button('',async()=>{
-              const member=active.get(person.id);
-              if(member&&!confirm(member.accepted?'¿Retirar el permiso de edición?':'¿Cancelar la invitación?'))return;
-              action.disabled=true;message.textContent='';
-              try{
-                if(!original){
-                  if(invited.has(person.id))invited.delete(person.id);
-                  else if(invited.size<30)invited.add(person.id);
-                  else throw Error('Puedes invitar a 30 jugadores al publicar.');
-                  label();autosave();
-                }else if(member){
-                  await api('DELETE',{id:original.id,invitation:member.invitation},'/api/members');
-                  active.delete(person.id);
-                  original.coauthors=original.coauthors?.filter(p=>p.id!==person.id);
-                  if(!players.some(p=>p.id===person.id))row.remove();
-                }else{
-                  active.set(person.id,await api('POST',{id:original.id,playerId:person.id},'/api/members'));
-                }
-                paint();
-              }catch(e){message.textContent=e.message}
-              finally{action.disabled=false}
-            });
-            function paint(){
-              const member=active.get(person.id);
-              action.textContent=member?(member.accepted?'Retirar acceso':'Cancelar'):invited.has(person.id)?'Quitar':original?'Invitar':'Añadir';
-              state.textContent=member?(member.accepted?'Puede editar':'Invitación pendiente'):invited.has(person.id)?'Se invitará al publicar':'';
-            }
-            paint();row.append(info,action);content.append(row);
-          }
-        }catch(e){message.textContent=e.message}
-      }
-      return open;
-    }
-
+    const sharing=()=>shareAccess(original,invited,autosave);
     // Keep only editable data here. Never restore an id, owner or rating from storage.
     g.cover??='';
     const fieldsOf=({name,format,cover,deck,plans,customRivals,rivalOrder})=>({name,format,cover,deck,plans,customRivals,rivalOrder});
@@ -3364,10 +3392,12 @@
         star.setAttribute('aria-pressed',String(!!d.raw.favorite));
       }
       paintFavorite();
-      const suggest=button('Sugerir cambios',()=>{},'list suggest-changes');
-      suggest.disabled=true;suggest.title='Próximamente';
+      const suggest=button('Sugerir cambios',()=>feedbackDialog(d),'list suggest-changes');
       group.append(viewList,star,error);pair.append(group,suggest);
-    }else pair.append(viewList);
+    }else{
+      pair.append(viewList);
+      if(d.mine)pair.append(shareAccess(d,new Set(),null,true));
+    }
     if(!visited.has(d.id)){
       visited.add(d.id);
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));

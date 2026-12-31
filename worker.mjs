@@ -292,14 +292,20 @@ async function handle(req,db,url,pages,env,events){
   return json({ok:true});
  }
  const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
- if(path==='feedback'&&method==='POST'){
+ if((path==='feedback'||path==='suggestions')&&method==='POST'){
   if(!profile)return fail('Para enviar un mensaje tienes que registrarte o iniciar sesión.',401);
   const message=typeof body.message==='string'?body.message.trim():'';
   if(!message||message.length>2000)return fail('Escribe un mensaje de hasta 2000 caracteres.');
   const sender='user:'+owner;
-  const bucket=await digest('feedback|'+sender+'|'+Math.floor(now/600000));
+  const bucket=await digest(path+'|'+sender+'|'+Math.floor(now/600000));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
   if(rate.hits>5)return fail('Has enviado varios mensajes. Vuelve a intentarlo en diez minutos.',429);
+  if(path==='suggestions'){
+   if(typeof body.id!=='string')return fail('Selecciona un Sideboard.');
+   const sent=await one(`INSERT INTO notifications(recipient,actor,guide,suggestion,created)
+    SELECT owner,?,id,?,? FROM guides WHERE id=? AND owner<>? RETURNING id`,owner,message,now,body.id,owner);
+   return sent?json({ok:true},201):fail('Elige un Sideboard de otro jugador.',400);
+  }
   await st('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)',owner,message,now).run();
   return json({ok:true},201);
  }
@@ -651,18 +657,18 @@ async function handle(req,db,url,pages,env,events){
    st('DELETE FROM welcome_notices WHERE owner=? AND seen_at<=?',owner,cutoff)
   ]);
   const {results}=await st(`SELECT * FROM (SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
-    CASE WHEN n.guide IS NULL THEN p.public_id END AS playerId,
-    CASE WHEN n.guide IS NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
-    CASE WHEN n.guide IS NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN p.public_id END AS playerId,
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt,n.suggestion AS suggestion
     FROM notifications n JOIN profiles p ON p.owner=n.actor
     LEFT JOIN avatars a ON a.owner=n.actor LEFT JOIN guides g ON n.guide=g.id
     WHERE n.recipient=?
-    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at
+    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at,NULL
     FROM portrait_notices WHERE owner=?
-    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at
+    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at,NULL
     FROM welcome_notices WHERE owner=?
     UNION ALL SELECT m.invitation,m.created,1,m.guide,NULL,json_extract(g.payload,'$.name'),p.public_id,
-     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at
+     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at,NULL
      FROM guide_members m JOIN guides g ON g.id=m.guide JOIN profiles p ON p.owner=g.owner
      LEFT JOIN avatars a ON a.owner=p.owner WHERE m.recipient=? AND m.accepted=0)
     WHERE unread=1 AND (seenAt IS NULL OR seenAt>?)

@@ -24,6 +24,7 @@ db.exec(read('drizzle/0015_notice_views.sql','utf8'));
 db.exec(read('drizzle/0016_decklist_names.sql','utf8'));
 db.exec(read('drizzle/0017_security.sql','utf8'));
 db.exec(read('drizzle/0018_collaboration.sql','utf8'));
+db.exec(read('drizzle/0019_suggestions.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -117,6 +118,9 @@ assert.equal(by('button').filter(b=>b.className==='avatar-option').length,6);
 by('input')[1].value='local-test-password';
 await by('form')[0].onsubmit({preventDefault(){}});
 assert.equal((await api('GET',null,'/api/profile')).name,'Alicia');
+assert.equal(location.hash,'formato/modern');
+assert.equal(favoriteFormat([{format:'Pauper'},{format:'Legacy'},{format:'Legacy'}]),'Legacy');
+assert.equal(favoriteFormat([{format:'Pauper'},{format:'Legacy'}]),'Pauper');
 const firstProfile=await api('GET',null,'/api/profile');
 assert(firstProfile.created>0&&firstProfile.created<=Date.now());
 assert.equal(firstProfile.email,null);
@@ -555,7 +559,21 @@ btn('Cancelar').onclick();
  assert.deepEqual([...url.searchParams.keys()],['deckname','deckmain','deckside']);
  assert.deepEqual(await api('GET',null,'/api/profile'),before);
 }
-assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Ver lista']);
+assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Ver lista','Compartir lista']);
+{
+ const savedFetch=global.fetch;
+ try{
+  global.fetch=async path=>path==='/api/players'?Response.json([{id:'one',name:'Ángel'},{id:'two',name:'Laura'}]):savedFetch(path);
+  await btn('Compartir lista').onclick();
+  const search=by('input').find(x=>x.className==='share-search');
+  const rows=by('div').filter(x=>x.className==='share-person');
+  search.value='ANGEL';search.oninput();
+  assert.deepEqual(rows.map(x=>x.hidden),[false,true]);
+  search.value='';search.oninput();
+  assert(rows.every(x=>!x.hidden));
+  btn('Listo').onclick();
+ }finally{global.fetch=savedFetch}
+}
 assert.deepEqual(by('div').find(n=>n.className==='stars').c.map(b=>b.title),['1 estrella','2 estrellas','3 estrellas','4 estrellas','5 estrellas']);
 assert.equal(by('a').find(a=>a.className==='author').href,'#perfil');
 assert(by('span').some(n=>n.textContent==='Creado por'));

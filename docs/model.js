@@ -324,3 +324,9 @@ function socialSummary(library){
   .sort((a,b)=>(b.average??-1)-(a.average??-1)||b.count-a.count||b.votes-a.votes||a.deck.author.localeCompare(b.deck.author,'es'));
  return {recent,ranking};
 }
+
+function favoriteFormat(lists){
+    const counts=formats.map(format=>lists.filter(d=>d.format===format).length);
+    const most=Math.max(...counts);
+    return lists.find(d=>counts[formats.indexOf(d.format)]===most)?.format;
+}

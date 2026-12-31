@@ -51,3 +51,7 @@ Aplicar 0018_collaboration después de 0017. Solo añade guide_members e índice
 ## Compatibilidad del verificador
 
 El límite de Web Crypto del proveedor puede diferir del de workerd local. Ante un rechazo por incompatibilidad de iteraciones, el servidor usa la implementación de @noble/hashes incluida en vendor para la versión 2. Conserva exactamente PBKDF2-HMAC-SHA512, 220000 iteraciones, la sal y 256 bits. La prueba simula el límite de 100000, verifica el inicio de sesión antiguo, la actualización, el segundo inicio y la interoperabilidad con Node. Esta alternativa consume más CPU. Revisar tiempos y cuotas agregados sin registrar credenciales.
+
+## Sugerencias de cambios
+
+0019_suggestions añade texto opcional a las notificaciones y separa su conservación de las actualizaciones de valoraciones. Una cuenta registrada puede enviar hasta cinco sugerencias de 2000 caracteres cada diez minutos a sides de otras personas. El servidor obtiene el destinatario del propietario de la guía. Solo el creador recibe el texto y el alias público del remitente. El mensaje desaparece al descartarlo o 48 horas después de verlo por primera vez, según la política del buzón. No modifica la lista.

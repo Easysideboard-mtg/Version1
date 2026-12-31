@@ -22,6 +22,7 @@ db.exec(readFileSync('drizzle/0015_notice_views.sql','utf8'));
 db.exec(readFileSync('drizzle/0016_decklist_names.sql','utf8'));
 db.exec(readFileSync('drizzle/0017_security.sql','utf8'));
 db.exec(readFileSync('drizzle/0018_collaboration.sql','utf8'));
+db.exec(readFileSync('drizzle/0019_suggestions.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}

@@ -274,6 +274,28 @@ console.log('Keyset pagination, client merging, public summaries, isolation and 
  assert.equal((await value('coauthors')).length,0);
  console.log('Shared plans: invitation privacy, rejection, acceptance, credits, conflicts and revocation OK');
 }
+{
+ const message='Probar otra carta\n'+randomUUID();
+ const send=(token,content=message,id=own.id)=>call('suggestions',token,{id,message:content,recipient:created.owner});
+ assert.equal((await send('')).status,401);
+ assert.equal((await send(active)).status,400);
+ assert.equal((await send(admin,'   ')).status,400);
+ assert.equal((await send(admin,'x'.repeat(2001))).status,400);
+ assert.equal((await send(admin)).status,201);
+ await value('rating',admin,{id:own.id,score:4});
+ const inbox=await all('notifications',active,2);
+ const note=inbox.find(n=>n.suggestion===message);
+ assert(note&&note.name==='Tester'&&note.guide===own.id&&note.title===own.name);
+ assert(inbox.some(n=>n.guide===own.id&&n.score===4&&!n.name));
+ assert(!(await value('notifications',admin)).some(n=>n.suggestion===message));
+ assert(!JSON.stringify(await value('community?id='+own.id)).includes(message));
+ assert(!JSON.stringify(events).includes(message));
+ await value('notifications',admin,{id:note.id});
+ assert.equal((await value('notifications',active,{id:note.id,seen:true})).expiresIn,172800000);
+ for(const n of inbox)if(n.guide===own.id)await value('notifications',active,{id:n.id});
+ assert(!(await value('notifications',active)).some(n=>n.suggestion));
+ console.log('Private suggestions, recipient isolation, rating updates and dismissal OK');
+}
 const privateText=randomUUID();
 for(let i=0;i<5;i++)await value('feedback',active,{message:privateText});
 assert.equal((await call('feedback',active,{message:privateText})).status,429);
