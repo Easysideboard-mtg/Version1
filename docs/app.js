@@ -1070,12 +1070,36 @@
   function home(){
     const filters=el('div',username?'filters signed':'filters');
     const tabs=new Map(),results=el('div','deck-results');
-    for(const f of [...formats,...(username?[mine]:[])]){
-      const b=button(formatLabel(f),()=>{
-        selected=f;
-        rememberTab();
-        showDecks();
-      },f===mine?'mine':'');
+    const stage=el('div','deck-stage'),sections=[...formats,...(username?[mine]:[])];
+    stage.append(results);
+    let stopSlide;
+    function selectFormat(f){
+      if(f===selected)return;
+      stopSlide?.();
+      const direction=Math.sign(sections.indexOf(f)-sections.indexOf(selected));
+      selected=f;
+      rememberTab();
+      if(!results.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
+        showDecks();return;
+      }
+      const previous=el('div','deck-results outgoing');
+      previous.inert=true;
+      previous.setAttribute('aria-hidden','true');
+      previous.append(...results.childNodes);
+      stage.append(previous);
+      showDecks();
+      const offset=sign=>'translateX(calc('+sign*100+'% + '+sign*16+'px))';
+      const options={duration:320,fill:'both',easing:'cubic-bezier(.22,.75,.3,1)'};
+      const exit=previous.animate([{transform:'none'},{transform:offset(-direction)}],options);
+      const enter=results.animate([{transform:offset(direction)},{transform:'none'}],options);
+      stopSlide=()=>{
+        enter.onfinish=null;
+        enter.cancel();exit.cancel();previous.remove();stopSlide=null;
+      };
+      enter.onfinish=stopSlide;
+    }
+    for(const f of sections){
+      const b=button(formatLabel(f),()=>selectFormat(f),f===mine?'mine':'');
       tabs.set(f,b);
       filters.append(b);
     }
@@ -1129,7 +1153,7 @@
     showBetaNotice();
     app.append(row,toolbar,panel);
     if(account)app.append(el('small','hint',account));
-    app.append(results);
+    app.append(stage);
     showDecks();
     function rememberTab(){
       history.replaceState(null,'','#'+(selected===mine?'mis-guias':formatPath(selected)));

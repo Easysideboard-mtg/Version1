@@ -1104,7 +1104,9 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .feedback-open{flex:none;padding:7px 12px;color:var(--black);background:var(--acid);font-size:13px;font-weight:750}
 .feedback-open:hover{background:#ddff86}
 /* Keep the format tabs in place when the new list is short or empty. */
-.deck-results{min-height:calc(100vh - var(--menu-height) - 64px)}
+.deck-stage{position:relative;overflow:clip;display:flow-root}
+.deck-results.outgoing{position:absolute;inset:0 0 auto;pointer-events:none}
+.deck-results{display:flow-root;min-height:calc(100vh - var(--menu-height) - 64px)}
 .deck-toolbar,.deck-panel{display:flex;align-items:center;gap:14px;margin:12px auto 16px}
 .deck-toolbar .filters{flex:1;min-width:0;margin:0}
 .filter-toggle{position:relative;flex:none;width:42px;height:42px;border-radius:50%;color:#e0e5da;display:grid;place-items:center}
