@@ -1320,21 +1320,21 @@ header .signup{padding-block:8px}
 .login-options{display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap}
 .login-options .source{margin:8px 0 0;padding:12px 0;font:inherit;font-size:14px;color:var(--acid);background:none;border:0;text-transform:none;letter-spacing:normal}
 .login-options .source:hover{color:white}
-.account-settings{margin:24px 0;padding:20px 0;border-block:1px solid var(--line)}
-.account-settings h2{margin:0;font:800 26px/1.1 var(--display)}
-.account-settings .hint{margin:8px 0 0;font-size:14px;color:var(--muted)}
-.account-settings form{max-width:none}
-.settings-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
-.password-settings .settings-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.profile-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:26px 0}
+.account-settings{display:flex;flex-direction:column;padding:clamp(18px,2.4vw,30px);border-radius:14px}
+.account-settings h2{margin:0;padding:0;background:none;font:800 26px/1.1 var(--display)}
+.account-settings .hint{margin:10px 0 0;font-size:14px;color:var(--muted);line-height:1.5}
+.account-settings form{display:flex;flex-direction:column;flex:1;max-width:none}
+.settings-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:22px 0}
 .settings-fields label{margin:0;font-size:14px;font-weight:600}
-.settings-fields input{margin:6px 0 0;font-size:16px;padding:12px;border-radius:10px;width:100%;min-width:0}
+.settings-fields input{margin:7px 0 0;font-size:16px;padding:12px 14px;border-radius:10px;width:100%;min-width:0;background:#080b07}
 .settings-fields input:read-only{color:#d2dbc9;background:#10160e;border-color:var(--line)}
-.settings-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.settings-actions button{margin:0;padding:11px 22px;font:700 14px/1.3 system-ui;text-transform:none;letter-spacing:normal}
+.settings-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:auto}
+.settings-actions button{flex:none;width:fit-content;margin:0;padding:11px 22px;font:700 14px/1.35 system-ui;text-transform:none;letter-spacing:normal}
 .settings-actions button[hidden]{display:none}
 .settings-actions .profile-message{margin:0;color:var(--acid)}
 .settings-actions .error{color:#ffac98}
 @media(max-width:720px){
- .settings-fields,.password-settings .settings-fields{grid-template-columns:1fr}
+ .profile-settings{grid-template-columns:1fr}
  .login-options{column-gap:14px}
 }

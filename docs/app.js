@@ -947,7 +947,7 @@
   }
   function accountSettings(password=false){
     const section=el('section','account-settings');
-    section.append(el('h2','',password?'Cambiar contraseña':'Mi cuenta'));
+    section.append(el('h2','',password?'Cambiar contraseña':'Mis datos'));
     if(password&&platform){
       section.append(el('p','hint','Tu contraseña se gestiona desde la cuenta de ChatGPT con la que iniciaste sesión.'));
       return section;
@@ -1040,11 +1040,12 @@
       app.append(visitChart());
       adminDirectory();
     }else app.append(personalStats(lists));
-    app.append(accountSettings());
     if(account)app.append(el('p','hint',account));
     else app.append(recentLists(lists));
     if(profileInfo.admin)app.append(feedbackInbox(),bannerEditor());
-    app.append(accountSettings(true));
+    const settings=el('div','profile-settings');
+    settings.append(accountSettings(),accountSettings(true));
+    app.append(settings);
     const message=el('p','profile-message');
     message.setAttribute('role','status');
     app.append(message);
