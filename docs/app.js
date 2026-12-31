@@ -1827,7 +1827,7 @@
       hint.id='setup-help';name.setAttribute('aria-describedby',hint.id);
       const cards=el('div','format-cards'),choices=[];
       cards.setAttribute('role','group');cards.setAttribute('aria-label','Elige el formato');
-      const icons={Modern:'Ragavan, Nimble Pilferer',Modern15:'Liliana of the Veil',Legacy:'Lotus Petal',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Momo, Friendly Flier'};
+      const icons={Modern:'Thought-Knot Seer',Modern15:'Liliana of the Veil',Legacy:'Lotus Petal',Pauper:'Galvanic Blast',Premodern:'Psychatog',Pioneer:'Gran-Gran',Standard:'Momo, Friendly Flier'};
       const next=button('Siguiente',()=>{
         if(next.disabled)return;
         g.name=name.value.trim();
