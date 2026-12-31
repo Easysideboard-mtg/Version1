@@ -124,6 +124,9 @@ assert.equal(favoriteFormat([{format:'Pauper'},{format:'Legacy'}]),'Pauper');
 const firstProfile=await api('GET',null,'/api/profile');
 assert(firstProfile.created>0&&firstProfile.created<=Date.now());
 assert.equal(firstProfile.email,null);
+const savedPortrait=()=>db.prepare('SELECT jpeg FROM avatars JOIN profiles USING(owner) WHERE name=?').get('Alicia').jpeg;
+const initialPortrait=savedPortrait();
+assert(initialPortrait.startsWith('/9j/')&&read('drizzle/0013_portrait_notices.sql','utf8').includes(initialPortrait));
 {
  const inbox=()=>api('GET',null,'/api/notifications');
  const items=await inbox();
@@ -169,6 +172,7 @@ assert.equal((await (await request('','GET',undefined,undefined,'/api/profile',p
 await assert.rejects(api('POST',{login:'Alicia',password:'incorrect-password'},'/api/login'));
 await api('POST',{login:'Alicia',password:'local-test-password'},'/api/login');
 assert(by('h1').some(a=>a.textContent==='Alicia'));
+assert.equal(savedPortrait(),initialPortrait);
 assert.deepEqual(await api('GET',null,'/api/profile'),{...firstProfile,cover:'Lightning Bolt'});
 assert.equal((await (await profile('b')).json()).name,null);
 assert.equal((await profile('b','Bruno')).status,200);

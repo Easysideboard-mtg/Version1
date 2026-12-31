@@ -4,6 +4,8 @@ const bytes=s=>new TextEncoder().encode(s);
 const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
 const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',bytes(s)));
+// Choose once at profile creation. Later edits and sign-ins keep the saved image.
+const randomPortrait=()=>defaultPortraits[Math.floor(Math.random()*defaultPortraits.length)];
 const currentVersion=2;
 async function passwordHash(password,salt,version){
  const iterations=version===1?100000:version===2?220000:0;
@@ -495,7 +497,7 @@ async function handle(req,db,url,pages,env,events){
    const accountKey='no-email:'+id;
    try{
     const inserts=[st('INSERT INTO accounts(owner,email,handle,salt,verifier,verifier_version) VALUES(?,?,?,?,?,?)',id,accountKey,login,salt,hash,currentVersion),st('INSERT INTO profiles(owner,name,created,public_id) VALUES(?,?,?,lower(hex(randomblob(16))))',id,name,now)];
-    if(body.jpeg)inserts.push(st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?)',id,body.jpeg,now));
+    inserts.push(st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?)',id,body.jpeg??randomPortrait(),now));
     await db.batch(inserts);
    }catch(e){if(/unique/i.test(e.message))return fail('Ese nombre de usuario ya está registrado.',409);throw e}
   }else{
@@ -545,7 +547,7 @@ async function handle(req,db,url,pages,env,events){
     if(!body.jpeg)return fail('Foto no válida.');
    }
    const inserts=[st('INSERT INTO profiles(owner,name,created,cover,public_id) VALUES(?,?,?,?,lower(hex(randomblob(16))))',owner,name,now,cover)];
-   if(body.jpeg)inserts.push(st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?)',owner,body.jpeg,now));
+   inserts.push(st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?)',owner,body.jpeg??randomPortrait(),now));
    await db.batch(inserts);
   }
   return json({name});
