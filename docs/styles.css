@@ -996,7 +996,6 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .social-feed a:hover{text-decoration:none}
 .friend-row,.creator-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:15px 0;border-bottom:1px solid #ffffff15;font-size:14px}
 .friend-row:last-child,.creator-row:last-child{border:0;padding-bottom:0}
-.creator-row small{display:block;color:var(--muted);font-size:13px;margin-top:3px}
 .social-panel .hint{font-size:14px;margin:14px 0}
 .social-feed{padding-bottom:0;background:#0d110bf2}
 .social-feed h2{text-align:center;color:white;background:linear-gradient(100deg,#baff1610,transparent);border-radius:15px 15px 0 0;margin-bottom:0}
@@ -1052,14 +1051,22 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .activity-share{font-size:13px;font-weight:600;color:var(--acid);padding:7px 10px;border-radius:20px;background:#c0ff1610;flex:none}
 .activity-share:hover{color:var(--black);background:var(--acid)}
 .timeline .social-more{margin-bottom:14px}
-.creator-row{--face:30px;align-items:flex-start}
-.creator-row .author{display:flex;align-items:flex-start;line-height:var(--face);min-width:0}
-.creator-row .avatar{--face:inherit}
-@media(min-width:981px) and (max-width:1130px){.creator-row .author+small{margin-left:0}}
+.creator-row{--face:30px;padding:10px 0;gap:7px;justify-content:flex-start}
+.creator-row .avatar{--face:inherit;margin:0}
+.creator-info,.friend-row .player-link{flex:1;min-width:0}
+.creator-info .author,.friend-row .player-name{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.creator-row small{display:block;color:var(--muted);margin-top:2px;line-height:1.15;font-size:12px}
 .creator-rank{flex:none;white-space:nowrap;color:#90a280;font:800 20px/var(--face) var(--display)}
 .creator-row:first-of-type .creator-rank,.social-score b{color:var(--acid)}
-.creator-row .author+small{margin-left:calc(var(--face) + 7px)}
-.social-score{margin-left:auto;text-align:right;white-space:nowrap}
+.social-score{text-align:right;white-space:nowrap}
+.friend-row{gap:6px;padding:11px 0}
+.friend-row .player-link{display:flex;align-items:center}
+.friend-row .friend-toggle{padding:6px 8px;min-height:32px;font-size:12px;line-height:1.1;white-space:nowrap}
+.public-identity{--face:clamp(70px,9vw,108px);display:flex;align-items:flex-start;gap:12px;margin:10px 0}
+.public-identity .avatar{margin:0;border:2px solid var(--acid)}
+.public-name{min-width:0;display:grid;justify-items:start;gap:9px}
+.public-name h1{margin:0;display:block;max-width:100%}
+@media(max-width:980px){.public-identity{--face:clamp(54px,12vw,76px);gap:10px}}
 .social-panel input{font-size:15px;width:100%;padding:12px;margin:12px 0 0}
 .friend-toggle,.social-more{flex:none;font-size:13px;font-weight:650;border:1px solid #889e52;color:var(--acid);background:#10170b;border-radius:5px;padding:9px 10px}
 .friend-toggle[aria-pressed=true]{color:white;border-color:var(--line)}
@@ -1196,6 +1203,8 @@ header .signup{padding-block:8px}
 .inbox-item time{grid-column:2;font-size:12px}
 .notice-detail{display:grid;gap:3px}
 .welcome-notice .notice-detail,.welcome-notice time{grid-column:1/-1}
+.inbox .invite-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.inbox .invite-actions button{margin:0;min-height:38px;padding:8px 14px;font-size:14px}
 .welcome-notice .create{justify-self:start;margin:8px 0;padding:9px 15px;font-size:14px}
 .inbox .welcome-notice+.notice-dismiss{margin-left:8px}
 .notice-title{color:var(--acid);font-size:13px;font-weight:700;line-height:1.35}

@@ -249,6 +249,9 @@ console.log('Keyset pagination, client merging, public summaries, isolation and 
  await value('members',active,{id,playerId:player});
  const next=await notice(admin);
  assert(next.id!==first.id);
+ assert.equal((await call('members',active,{id,playerId:player})).status,409);
+ assert.equal((await all('notifications',admin,1)).filter(n=>n.guide===id).length,1);
+ assert.match(next.id,/^invite-[a-f0-9]{32}$/);
  assert.equal((await reply(admin,first,'accept')).status,409);
  await value('notifications',admin,{id:next.id,seen:true});
  assert.equal((await reply(admin,next,'accept')).status,200);

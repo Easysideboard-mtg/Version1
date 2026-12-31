@@ -87,13 +87,16 @@
         if(request!==version||!host.isConnected)return;
         body.replaceChildren();
         if(!items.length)body.textContent='Todavía no tienes notificaciones.';
+        // Keep actionable invitations visible above routine activity.
+        const isInvite=item=>String(item.id).startsWith('invite-');
+        items.sort((a,b)=>Number(isInvite(b))-Number(isInvite(a)));
         for(const item of items){
           const welcome=item.id==='welcome';
-          const invitation=String(item.id).startsWith('invite-');
+          const invitation=isInvite(item);
           const row=welcome||invitation||item.suggestion?el('div','inbox-item welcome-notice'):link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
           const detail=el('span','notice-detail');
-          detail.append(el('span','notice-title',item.suggestion?'Sugerencia de cambios':invitation?'Invitación a editar':welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
+          detail.append(el('span','notice-title',item.suggestion?'Sugerencia de cambios':invitation?'Invitación a un side compartido':welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
           if(item.suggestion){
             const who=playerLink({name:item.name,id:item.playerId,avatar:item.avatar});
             const deck=link(item.guide,'source',item.title);
@@ -103,7 +106,7 @@
             const who=identify(el('strong','player-link',item.name),item.name,item.playerId,item.avatar);
             const deck=link(item.guide,'source',item.title);
             deck.onclick=close;
-            const actions=el('div','actions'),feedback=el('small','hint');
+            const actions=el('div','actions invite-actions'),feedback=el('small','hint');
             for(const [action,label] of [['accept','Aceptar'],['reject','Rechazar']]){
               actions.append(button(label,async()=>{
                 actions.inert=true;
@@ -119,7 +122,7 @@
                 }catch(e){actions.inert=false;feedback.textContent=e.message}
               },action==='accept'?'create':'list'));
             }
-            detail.append(who,el('span','','Te invita a editar este sideboard'),deck,actions,feedback);
+            detail.append(who,el('span','','Te invita a participar y editar este sideboard'),deck,actions,feedback);
           }else if(welcome){
             const create=link('crear','create','Crear mi primer Sideboard');
             create.onclick=close;
@@ -342,7 +345,9 @@
     return node;
   }
   function playerLink(player){
-    return identify(link(player.id===profileInfo.id?'perfil':'perfil/'+player.id,'player-link',player.name),player.name,player.id,player.avatar);
+    const profile=link(player.id===profileInfo.id?'perfil':'perfil/'+player.id,'player-link');
+    profile.append(el('span','player-name',player.name));
+    return identify(profile,player.name,player.id,player.avatar);
   }
   function avatarPicker(preview,onChange){
     const box=el('div','avatar-picker'),file=el('input'),status=el('p','avatar-status');
@@ -551,11 +556,13 @@
     showPosts();
     if(!ranking.length)top.append(el('p','hint','Aún no hay creadores.'));
     batch(top,ranking,({deck,count,votes,average},i)=>{
-      const row=el('div','creator-row'),body=el('div'),score=el('div','social-score');
-      body.append(authorLink(deck),el('small','',count+' sideboard'+(count===1?'':'s')));
+      const row=el('div','creator-row'),body=el('div','creator-info'),score=el('div','social-score');
+      const profile=link(deck.mine?'perfil':'perfil/'+deck.raw.authorId,'author',deck.author);
+      profile.title=deck.author;
+      body.append(profile,el('small','',count+' sideboard'+(count===1?'':'s')));
       score.append(el('b','',votes?'★ '+average.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'),
         el('small','',votes?votes+' voto'+(votes===1?'':'s'):'Sin votos'));
-      row.append(el('span','creator-rank',String(i).padStart(2,'0')),body,score);return row;
+      row.append(el('span','creator-rank',String(i).padStart(2,'0')),avatar(deck.author,deck.raw.authorId,deck.raw.avatar),body,score);return row;
     });
     if(!username){
       friends.append(el('p','hint','Inicia sesión para buscar jugadores y ver a quién sigues.'),link('login/social','list friends-login','Iniciar sesión'));return;
@@ -565,8 +572,9 @@
     search.setAttribute('aria-label',search.placeholder);
     friends.append(search,results,el('h3','','Usuarios que sigues'),following);
     function playerRow(player){
-      const row=el('div','friend-row');
-      row.append(playerLink(player),followPlayer(player,()=>{refresh();if(followedOnly)showPosts()}));return row;
+      const row=el('div','friend-row'),profile=playerLink(player);
+      profile.title=player.name;
+      row.append(profile,followPlayer(player,()=>{refresh();if(followedOnly)showPosts()}));return row;
     }
     let timer,sequence=0;
     async function refresh(){
@@ -615,8 +623,11 @@
     const banner=el('div','profile-banner'),image=el('img'),identity=el('div');
     image.alt='';image.src=player.cover?details(player.cover)[1]:author?.art||'art/45.webp';
     image.onerror=()=>{image.onerror=null;image.src='art/45.webp'};
-    identity.append(el('span','badge','Perfil público'),identify(el('h1','',player.name),player.name,id,player.avatar));
-    if(username&&profileInfo.id!==id)identity.append(followPlayer(player));
+    const detailsRow=el('div','public-identity'),nameBlock=el('div','public-name');
+    nameBlock.append(el('h1','',player.name));
+    if(username&&profileInfo.id!==id)nameBlock.append(followPlayer(player));
+    detailsRow.append(avatar(player.name,id,player.avatar),nameBlock);
+    identity.append(el('span','badge','Perfil público'),detailsRow);
     banner.append(image,identity);
     container.append(banner,lists.length?recentLists(lists,true):el('p','hint','Este jugador aún no ha publicado sideboards.'));
   }
@@ -1447,7 +1458,6 @@
       }
       if(!list.some(d=>!d.personal))return;
       if(selected==='Pioneer')results.append(el('small','hint','Listas de MTGDecks. Duplica una plantilla en tu perfil para definir los cambios de cada cruce.'));
-      else if(formats.includes(selected)&&list.length)results.append(el('small','hint','Metajuego del 24/12/2026 · Revisa cada plan antes de jugar.'));
     }
   }
   let refreshMetagame,refreshComparison,hideOpponent,metaTimer;
