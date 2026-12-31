@@ -64,9 +64,9 @@ const atPosition=(m,key)=>isSplit(m)?{...m,...m[key]}:m;
 const planSides=m=>isSplit(m)?positions.map(key=>m[key]):[m];
 function guide(g){
  const data=imported.find(d=>d.format===g.format)?.data;
- const cover=g.cover||g.deck.main[0].name;
+ const cover=g.cover||g.deck?.main[0].name;
  // The editor uses all rivals. An explicit empty plan means “Sin cambios”.
- const matchups=rivals(g).filter(r=>g.plans?.[r.id]).map(({name,id,meta,cover,source})=>{
+ const matchups=!g.deck?[]:rivals(g).filter(r=>g.plans?.[r.id]).map(({name,id,meta,cover,source})=>{
   const p=g.plans?.[id];
   return {name,id,meta,cover,source,...p,note:''};
  });
@@ -302,14 +302,10 @@ function deckTokens(deck){
  }
  return [...found.values()].sort((a,b)=>a.title.localeCompare(b.title)||a.stats.localeCompare(b.stats));
 }
-function decklistURL(d,fields={}){
+function decklistURL(d){
  const lines=cards=>cards.map(c=>c.quantity+' '+c.name).join('\n');
  const {main,sideboard}=d.data.deck;
  const params=new URLSearchParams({deckname:d.name,deckmain:lines(main),deckside:lines(sideboard)});
- for(const key of ['firstname','lastname','event','eventdate']){
-  const value=fields[key]?.trim();
-  if(value)params.set(key,value);
- }
  return 'https://decklist.org/?'+params;
 }
 

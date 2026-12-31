@@ -20,15 +20,17 @@ db.exec(readFileSync('drizzle/0013_portrait_notices.sql','utf8'));
 db.exec(readFileSync('drizzle/0014_welcome_notices.sql','utf8'));
 db.exec(readFileSync('drizzle/0015_notice_views.sql','utf8'));
 db.exec(readFileSync('drizzle/0016_decklist_names.sql','utf8'));
-const env={DB:{batch(stmts){
+db.exec(readFileSync('drizzle/0017_security.sql','utf8'));
+db.exec(readFileSync('drizzle/0018_collaboration.sql','utf8'));
+const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
 },prepare(q){return {bind(...v){return {all:()=>({results:db.prepare(q).all(...v)}),run:()=>db.prepare(q).run(...v)}}}}}};
 const port=process.env.PORT||Number(process.argv[process.argv.indexOf('--port')+1])||4173;
 http.createServer(async(req,res)=>{
- const parts=[];for await(const part of req)parts.push(part);
- const headers={...req.headers,'oai-authenticated-user-id':'local-demo'};
- const request=new Request('http://'+headers.host+req.url,{headers,method:req.method,body:parts.length?Buffer.concat(parts):undefined});
+
+ const headers={...req.headers,'cf-connecting-ip':'loopback','oai-authenticated-user-id':'local-demo'};
+ const request=new Request('http://'+headers.host+req.url,{headers,method:req.method,body:['GET','HEAD'].includes(req.method)?undefined:req,duplex:'half'});
  const out=await worker.fetch(request,env);
  res.writeHead(out.status,Object.fromEntries(out.headers));res.end(Buffer.from(await out.arrayBuffer()));
-}).listen(port,'0.0.0.0');
+}).listen(port,'127.0.0.1');

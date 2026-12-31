@@ -13,9 +13,31 @@ async function api(method='GET',payload,path='/api/guides'){
   const session=sessionStorage.getItem('Version1.session');
   if(session)opt.headers={...opt.headers,'X-Easy-Session':session};
  }
- const res=await fetch(pagesApi+path,opt);
+ let result,cursor;
+ const sessionAtStart=pagesApi&&sessionStorage.getItem('Version1.session');
+ do{
+ const suffix=cursor?(path.includes('?')?'&':'?')+'cursor='+cursor:'';
+ const res=await fetch(pagesApi+path+suffix,opt);
+ if(res.status===401&&path!=='/api/login'&&(!pagesApi||sessionAtStart===sessionStorage.getItem('Version1.session'))){
+  if(pagesApi)sessionStorage.removeItem('Version1.session');
+  if(typeof window.dispatchEvent==='function')window.dispatchEvent(new Event('easy-expired'));
+ }
  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'No se pudo completar la solicitud.');
- const result=await res.json();
+ const chunk=await res.json();
+ if(!cursor)result=chunk;
+ else if(Array.isArray(result))result.push(...chunk);
+ else if(result.guides)result.guides.push(...chunk.guides);
+ else result.rows.push(...chunk.rows);
+ cursor=res.headers.get('X-Next-Cursor');
+ }while(cursor);
+ if(path.split('?')[0]==='/api/admin/users'){
+  const users=new Map();
+  for(const user of result){
+   if(users.has(user.id))users.get(user.id).guides.push(...user.guides);
+   else users.set(user.id,user);
+  }
+  return [...users.values()];
+ }
  if(pagesApi){
   if(result.session){
    sessionStorage.setItem('Version1.session',result.session);
@@ -71,4 +93,18 @@ async function resolveCards(deck,report){
 function checkDeck(deck){
  const n=totalCards(deck.main),s=totalCards(deck.sideboard);
  if(n<60||n>250||s>15)throw Error('Hay '+n+' cartas principales y '+s+' de banquillo. Admite de 60 a 250 principales y hasta 15 de banquillo.');
+}
+
+// Local-only drafts. Retention is a reminder, never an unattended deletion.
+const draftPrefix=id=>'EasySideboard:draft:v1:'+id+':';
+function ownDraftKeys(id,storage=localStorage){
+ const keys=[];
+ if(id)for(let i=0;i<storage.length;i++){
+  const k=storage.key(i);
+  if(k?.startsWith(draftPrefix(id)))keys.push(k);
+ }
+ return keys;
+}
+function clearOwnDrafts(id,storage=localStorage){
+ for(const k of ownDraftKeys(id,storage))storage.removeItem(k);
 }

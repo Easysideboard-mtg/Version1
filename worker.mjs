@@ -4,28 +4,165 @@ const bytes=s=>new TextEncoder().encode(s);
 const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
 const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async s=>hex(await crypto.subtle.digest('SHA-256',bytes(s)));
-async function passwordHash(password,salt){
+const currentVersion=2;
+async function passwordHash(password,salt,version){
+ const iterations=version===1?100000:version===2?220000:0;
+ if(!iterations)throw Error('Unsupported verifier');
  const key=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveBits']);
- return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-512',salt:bytes(salt),iterations:100000},key,256));
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-512',salt:bytes(salt),iterations},key,256));
+}
+async function verifyPassword(a,password){
+ const hash=await passwordHash(password,a?.salt||random(),a?.verifier_version??currentVersion);
+ const actual=await digest(hash),expected=await digest(a?.verifier||random());
+ return !!a&&actual===expected;
+}
+async function makeVerifier(password){
+ const salt=random();
+ return {salt,verifier:await passwordHash(password,salt,currentVersion)};
+}
+// Restores and upgrades must not retroactively apply new-password rules.
+async function newVerifier(password){
+ if(typeof password!=='string'||password.length<12||password.length>256)
+  return fail('Elige una contraseña de 12 a 256 caracteres.');
+ if(typeof blockedPasswords==='undefined'||blockedPasswords.size<3000)
+  return fail('No se pudo verificar la contraseña. Inténtalo más tarde.',503);
+ if(blockedPasswords.has(await digest(password)))return fail('Contraseña frecuente o filtrada. Elige otra.');
+ return makeVerifier(password);
+}
+async function readBody(req,limit){
+ const length=req.headers.get('Content-Length');
+ const large=()=>fail('Solicitud demasiado grande.',413);
+ if(length!==null&&!/^\d+$/.test(length))return fail('Tamaño no válido.');
+ if(Number(length)>limit)return large();
+ const reader=req.body?.getReader();
+ if(!reader)return fail('Solicitud vacía.');
+ try{
+  let size=0,raw='';
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   if((size+=value.byteLength)>limit){reader.cancel().catch(()=>{});return large()}
+   raw+=decoder.decode(value,{stream:true});
+  }
+  const value=JSON.parse(raw+decoder.decode());
+  if(value&&typeof value==='object'&&!Array.isArray(value))return value;
+ }catch{}finally{reader.releaseLock()}
+ return fail('Solicitud no válida.');
+}
+const bodyLimit=path=>path==='admin/banner'?1250000:path==='guides'?225000:
+ ['avatar','register','profile'].includes(path)?90000:16384;
+const clock=env=>typeof env.clock==='function'?env.clock():Date.now();
+function securityEvents(env){
+ const correlation=crypto.randomUUID();
+ let actor;
+ return {
+  async identify(owner){if(owner)actor=(await digest('audit:'+owner)).slice(0,24)},
+  async emit(category,outcome,reason){
+   const event={utc:new Date(clock(env)).toISOString(),category,actor,outcome,reason,correlation};
+   try{if(env.audit)await env.audit(event);else console.info(JSON.stringify(event))}catch{/* Sink failures never affect authorization. */}
+  }
+ };
+}
+function sessionStore({env,st,one,now,pages,key,events}){
+ const ttl=pages?43200:1209600;
+ const transport=pages?'pages':'cookie';
+ const remove=()=>st('DELETE FROM sessions WHERE token=? AND transport=?',key,transport);
+ return {
+  remove,
+  touch:()=>st('UPDATE sessions SET last_activity=? WHERE token=? AND last_activity<? AND expires>?',now,key,now,now).run(),
+  async lookup(){
+   if(!key)return null;
+   const s=await one('SELECT owner,expires,last_activity FROM sessions WHERE token=? AND transport=?',key,transport);
+   if(!s)return null;
+   const admin=s.owner===env.ADMIN_OWNER;
+   const minutes=Number(admin?env.ADMIN_IDLE_MINUTES:env.IDLE_MINUTES);
+   const idle=(Number.isSafeInteger(minutes)&&minutes>0&&minutes<=20160?minutes:admin?30:120)*60000;
+   if(s.expires<=now||s.last_activity==null||s.last_activity<=now-idle){
+    await st('DELETE FROM sessions WHERE token=? AND last_activity IS ?',key,s.last_activity).run();
+    await events.identify(s.owner);
+    await events.emit('session','expired',s.expires<=now?'absolute':'idle');
+    return null;
+   }
+   return s;
+  },
+  async issue(id,data,expected,operations=[]){
+   const secret=random();
+   // Only issue against the exact authenticated verifier, in the same transaction.
+   const statements=[...operations];
+   if(key)statements.push(remove());
+   statements.push(st('INSERT INTO sessions(token,owner,expires,created_at,last_activity,transport) SELECT ?,owner,?,?,?,? FROM accounts WHERE owner=? AND verifier=?',
+    await digest(secret),now+ttl*1000,now,now,transport,id,expected));
+   const issued=(await env.DB.batch(statements)).at(-1);
+   if(!(issued.meta?.changes??issued.changes))return fail('La cuenta ha cambiado. Inicia sesión de nuevo.',409);
+   await events.identify(id);
+   await events.emit('session','success',key?'rotated':'issued');
+   return pages?json({...data,session:secret}):json(data,200,{'Set-Cookie':cookie(secret,ttl)});
+  }
+ };
 }
 const cookie=(token,age)=>'__Host-easy='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age;
 const usernameOK=s=>typeof s==='string'&&/^[\p{L}\p{N}_. -]{2,32}$/u.test(s);
-function validAvatar(jpeg){
-  if(typeof jpeg!=='string'||jpeg.length>86000||!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(jpeg)||jpeg.length%4!==0)return false;
-  const data=atob(jpeg);
-  // Only accept the small, square JPEG generated by the profile editor.
-  let offset=2,valid=false;
-  while(offset+10<data.length&&data.charCodeAt(offset)===255){
-   const marker=data.charCodeAt(offset+1),len=data.charCodeAt(offset+2)*256+data.charCodeAt(offset+3);
-   if(len<2||offset+len+2>=data.length)break;
-   if(marker===192||marker===194){
-    valid=data.slice(offset+4,offset+9)==='\x08\x00\xe0\x00\xe0';
-    break;
-   }
-   if(![224,225,226,219,196].includes(marker))break;
-   offset+=2+len;
+// Canvas exports baseline JPEG. Also accept progressive output from the image binding.
+// Drop APPn and COM segments, including EXIF, before decoding and before storage.
+function stripJPEG(value,banner){
+ const max=banner?1240000:86000;
+ if(typeof value!=='string'||value.length>max||value.length%4||!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value))return;
+ const data=atob(value),byte=i=>data.charCodeAt(i),word=i=>byte(i)*256+byte(i+1);
+ let i=2,frame=false,scans=0,quant=false,huffman=false;
+ const parts=[data.slice(0,2)];
+ for(let segments=0;segments<512&&i<data.length;segments++){
+  const start=i;
+  if(byte(i++)!==255)return;
+  while(byte(i)===255)i++;
+  const marker=byte(i++);
+  if(marker===217){
+   if(i!==data.length||!scans)return;
+   return btoa(parts.join('')+'\xff\xd9');
   }
-  return valid&&data.endsWith('\xff\xd9');
+  const len=word(i),end=i+len;
+  if(!(len>=2&&end<data.length))return;
+  if(marker===254||marker>=224&&marker<=239){i=end;continue}
+  if(marker===192||marker===194){
+   const channels=byte(i+7);
+   if(frame||byte(i+2)!==8||word(i+3)!==(banner?600:224)||word(i+5)!==(banner?1800:224)||
+      ![1,3].includes(channels)||len!==8+channels*3)return;
+   frame=true;
+  }else if(marker===219)quant=true;
+  else if(marker===196)huffman=true;
+  else if(marker===218){
+   if(!frame||!quant||!huffman||++scans>32||len!==6+2*byte(i+2))return;
+  }else if(marker!==221)return;
+  i=end;
+  if(marker===218){
+   while(i<data.length){
+    if(byte(i)!==255){i++;continue}
+    const next=byte(i+1);
+    if(next!==0&&(next<208||next>215))break;
+    i+=2;
+   }
+   if(i===end)return;
+  }
+  parts.push(data.slice(start,i));
+ }
+}
+async function normalizeJPEG(value,banner,env){
+ try{
+  const clean=stripJPEG(value,banner);
+  if(!clean)return;
+  if(!env.IMAGES)return env.REQUIRE_IMAGES==='enabled'?null:clean;
+  const bytes=Uint8Array.from(atob(clean),c=>c.charCodeAt(0));
+  const result=await env.IMAGES.input(new Response(bytes).body).output({format:'image/jpeg',quality:90});
+  const reader=result.response().body.getReader();
+  let output='';
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   if(output.length+value.length>(banner?930000:64500)){await reader.cancel();return}
+   for(let i=0;i<value.length;i+=8192)output+=String.fromCharCode(...value.subarray(i,i+8192));
+  }
+  return stripJPEG(btoa(output),banner);
+ }catch{return}
 }
 function cleanGuide(g){
  if(typeof g?.name!=='string'||!g.name.trim()||g.name.length>60||!['Modern','Modern15','Legacy','Standard','Pauper','Pioneer','Premodern'].includes(g.format))return;
@@ -75,8 +212,8 @@ function cleanGuide(g){
 }
 const madridDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'});
 const pagesOrigin='https://easysideboard-mtg.github.io';
-async function handle(req,db,url,pages,env){
- const path=url.pathname.slice(5),method=req.method,now=Date.now();
+async function handle(req,db,url,pages,env,events){
+ const path=url.pathname.slice(5),method=req.method,now=clock(env);
  const st=(q,...v)=>db.prepare(q).bind(...v);
  const one=async(...args)=>(await st(...args).all()).results[0];
  if(path==='avatar'&&method==='GET'){
@@ -93,21 +230,59 @@ async function handle(req,db,url,pages,env){
    'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'public, no-cache'
   }});
  }
+ // Keyset cursors are data, never SQL. Reapply identity scope on every page.
+ const summary=path==='community'&&url.searchParams.has('summary');
+ const full=path==='guides'||(path==='community'&&!summary);
+ const cap=full?8:80;
+ const size=Number(url.searchParams.get('limit')??cap);
+ if(!Number.isInteger(size)||size<1||size>cap)return fail('Página no válida.');
+ let cursor=null;
+ if(url.searchParams.has('cursor')){
+  try{
+   const raw=url.searchParams.get('cursor');
+   if(raw.length>1500)throw Error();
+   cursor=JSON.parse(raw);
+   const [a,b]=cursor;
+   if(cursor.length!==2||!Array.isArray(cursor)||typeof b!=='string'||b.length>300||
+    (['players','admin/users','admin/visits','coauthors'].includes(path)?typeof a!=='string'||a.length>128:!Number.isSafeInteger(a)))throw Error();
+  }catch{return fail('Cursor no válido.')}
+ }
+ function page(rows,key,render=x=>x){
+  const next=rows.length>size?encodeURIComponent(JSON.stringify(key(rows[size-1]))):null;
+  return json(render(rows.slice(0,size)),200,next?{'X-Next-Cursor':next}:{});
+ }
  let body={};
  if(method!=='GET'){
   if((!pages&&req.headers.get('Origin')!==url.origin)||req.headers.get('Content-Type')!=='application/json')return fail('Origen no válido.',403);
-  if(path==='admin/banner'&&Number(req.headers.get('Content-Length'))>1250000)return fail('Imagen demasiado grande.',413);
-  const raw=await req.text();
-  if(raw.length>(path==='admin/banner'?1250000:path==='guides'?225000:90000))return fail('Lista demasiado grande.',413);
-  try{body=JSON.parse(raw)||{}}catch{return fail('Solicitud no válida.')}
+  body=await readBody(req,bodyLimit(path));
+  if(body instanceof Response)return body;
  }
  // The Pages origin cannot use the site's cookies or platform identity.
  const token=pages?req.headers.get('X-Easy-Session')?.match(/^[a-f0-9]{64}$/)?.[0]:req.headers.get('Cookie')?.match(/(?:^|; *)__Host-easy=([a-f0-9]{64})\b/)?.[1];
  const key=token?await digest(token):null;
- const session=key&&await one('SELECT owner FROM sessions WHERE token=? AND expires>?',key,now);
- const native=pages?null:req.headers.get('oai-authenticated-user-id');
- const owner=session?.owner||native;
+ const sessions=sessionStore({env,st,one,now,pages,key,events});
+ const session=await sessions.lookup(false);
+ const native=!pages&&env.IDENTITY_MODE==='platform'?req.headers.get('oai-authenticated-user-id'):null;
+ const owner=session?.owner||(key?null:native);
+ if(method!=='GET'||path.startsWith('admin/'))await events.identify(owner);
  const profile=owner&&await one('SELECT name FROM profiles WHERE owner=?',owner);
+ const replacePassword=(id,a,result)=>[
+  st('UPDATE accounts SET salt=?,verifier=?,verifier_version=? WHERE owner=? AND verifier=? AND salt=?',result.salt,result.verifier,currentVersion,id,a.verifier,a.salt),
+  st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
+ ];
+ const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
+ if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','profile'].includes(path)){
+  const limit=['members','avatar','admin/banner','profile'].includes(path)?30:300;
+  const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
+  const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
+  if(rate.hits>limit)return fail('Demasiadas solicitudes. Espera un minuto.',429);
+  if(rate.hits===1)await st('DELETE FROM throttles WHERE bucket IN (SELECT bucket FROM throttles WHERE expires<? LIMIT 50)',now).run();
+ }
+ if(path==='activity'&&method==='POST'){
+  if(!owner)return fail('Sesión caducada.',401);
+  if(session)await sessions.touch();
+  return json({ok:true});
+ }
  const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
  if(path==='feedback'&&method==='POST'){
   if(!profile)return fail('Para enviar un mensaje tienes que registrarte o iniciar sesión.',401);
@@ -117,8 +292,7 @@ async function handle(req,db,url,pages,env){
   const bucket=await digest('feedback|'+sender+'|'+Math.floor(now/600000));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
   if(rate.hits>5)return fail('Has enviado varios mensajes. Vuelve a intentarlo en diez minutos.',429);
-  await db.batch([st('DELETE FROM throttles WHERE expires<?',now),
-   st('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)',owner,message,now)]);
+  await st('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)',owner,message,now).run();
   return json({ok:true},201);
  }
  if(path==='admin/feedback'&&method==='GET'){
@@ -136,8 +310,8 @@ async function handle(req,db,url,pages,env){
    await st('DELETE FROM avatars WHERE owner=?',owner).run();
    return json({version:null});
   }
-  const jpeg=body.jpeg;
-  if(method!=='PUT'||!validAvatar(jpeg))return fail('Foto no válida.');
+  const jpeg=method==='PUT'&&await normalizeJPEG(body.jpeg,false,env);
+  if(!jpeg)return fail('Foto no válida.');
   await st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET jpeg=excluded.jpeg,version=excluded.version',owner,jpeg,now).run();
   return json({version:now});
  }
@@ -149,10 +323,11 @@ async function handle(req,db,url,pages,env){
    FROM profiles p LEFT JOIN avatars a ON a.owner=p.owner
    WHERE p.public_id IS NOT NULL AND instr(p.name,'@')=0 AND `;
   if(id)return json(await one(fields+'p.public_id=?',owner||'',id)||null);
-  const {results}=await st(fields+(q?
-   'p.owner<>? AND instr(lower(p.name),lower(?))>0 ORDER BY p.name COLLATE NOCASE LIMIT 30':
-   'p.owner IN (SELECT followed FROM follows WHERE follower=?) ORDER BY p.name COLLATE NOCASE'),owner,owner,...(q?[q]:[])).all();
-  return json(results);
+  const filter=q?'p.owner<>? AND instr(lower(p.name),lower(?))>0':'p.owner IN (SELECT followed FROM follows WHERE follower=?)';
+  const after=cursor?' AND (p.name COLLATE NOCASE,p.public_id)>(?,?)':'';
+  const {results}=await st(fields+filter+after+' ORDER BY p.name COLLATE NOCASE,p.public_id LIMIT ?',
+   owner,owner,...(q?[q]:[]),...(cursor||[]),size+1).all();
+  return page(results,r=>[r.name,r.id]);
  }
  if(path==='visit'||path==='admin/visits'){
   const today=madridDay.format(now);
@@ -170,11 +345,21 @@ async function handle(req,db,url,pages,env){
   }
   if(path==='admin/visits'&&method==='GET'){
    if(!isAdmin)return fail('Solo para administradores.',403);
-   const {results}=await st(`SELECT v.day,p.name,p.public_id AS id,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,COUNT(*) AS visits
+   let after=[];
+   if(cursor){
+    try{
+     const [visits,name,id]=JSON.parse(cursor[1]);
+     if(!Number.isSafeInteger(visits)||typeof name!=='string'||typeof id!=='string')throw Error();
+     after=[cursor[0],-visits,name,id];
+    }catch{return fail('Cursor no válido.')}
+   }
+   const {results}=await st(`WITH totals AS (
+     SELECT v.day,p.name,p.public_id AS id,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,COUNT(*) AS visits
      FROM site_visits v LEFT JOIN profiles p ON p.owner=v.owner
-     WHERE v.day BETWEEN ? AND ? GROUP BY v.day,p.owner,p.name
-     ORDER BY v.day,visits DESC,p.name`,start,today).all();
-   return json({today,rows:results});
+     WHERE v.day BETWEEN ? AND ? GROUP BY v.day,p.public_id,p.name)
+     SELECT * FROM totals ${cursor?"WHERE (day,-visits,coalesce(name,''),coalesce(id,''))>(?,?,?,?)":''}
+     ORDER BY day,visits DESC,coalesce(name,''),coalesce(id,'') LIMIT ?`,start,today,...after,size+1).all();
+   return page(results,r=>[r.day,JSON.stringify([r.visits,r.name||'',r.id||''])],rows=>({today,rows}));
   }
   return fail('Método no válido.',405);
  }
@@ -185,9 +370,8 @@ async function handle(req,db,url,pages,env){
    return json({version:null});
   }
   if(method!=='PUT'||typeof body.jpeg!=='string')return fail('Selecciona una imagen.');
-  const jpeg=body.jpeg;
-  if(!jpeg.startsWith('/9j/')||!/^[A-Za-z0-9+/]+={0,2}$/.test(jpeg)||jpeg.length%4!==0||
-     !atob(jpeg).endsWith('\xff\xd9'))return fail('La imagen no es un JPEG válido.');
+  const jpeg=await normalizeJPEG(body.jpeg,true,env);
+  if(!jpeg)return fail('La imagen no es un JPEG válido.');
   await st('INSERT INTO site_banner(id,jpeg,version) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET jpeg=excluded.jpeg,version=excluded.version',jpeg,now).run();
   return json({version:now});
  }
@@ -197,13 +381,16 @@ async function handle(req,db,url,pages,env){
    const {results}=await st(`SELECT p.public_id AS id,p.name,p.owner=? AS self,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,
     g.id AS guideId,json_extract(g.payload,'$.name') AS title,json_extract(g.payload,'$.format') AS format
     FROM profiles p LEFT JOIN guides g ON g.owner=p.owner
-    ORDER BY p.name COLLATE NOCASE,g.created DESC`,owner).all();
+    ${cursor?"WHERE (p.public_id,coalesce(g.id,''))>(?,?)":''}
+    ORDER BY p.public_id,coalesce(g.id,'') LIMIT ?`,owner,...(cursor||[]),size+1).all();
+   return page(results,r=>[r.id,r.guideId||''],rows=>{
    const users=new Map();
-   for(const {id,name,self,avatar,guideId,title,format} of results){
+   for(const {id,name,self,avatar,guideId,title,format} of rows){
     if(!users.has(id))users.set(id,{id,name,self:!!self,avatar,guides:[]});
     if(guideId)users.get(id).guides.push({id:guideId,name:title,format});
    }
-   return json([...users.values()]);
+   return [...users.values()];
+   });
   }
   if(method!=='DELETE'||typeof body.userId!=='string')return fail('Solicitud no válida.');
   const target=await one('SELECT owner,name FROM profiles WHERE public_id=?',body.userId);
@@ -258,40 +445,42 @@ async function handle(req,db,url,pages,env){
   const bucket=await digest('password-change|'+owner+'|'+Math.floor(now/600000));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
   if(rate.hits>10)return fail('Demasiados intentos. Espera diez minutos.',429);
-  const a=await one('SELECT salt,verifier FROM accounts WHERE owner=?',owner);
-  if(!a||await digest(await passwordHash(currentPassword,a.salt))!==await digest(a.verifier))return fail('La contraseña actual es incorrecta.',403);
+  const a=await one('SELECT salt,verifier,verifier_version FROM accounts WHERE owner=?',owner);
+  if(!await verifyPassword(a,currentPassword))return fail('La contraseña actual es incorrecta.',403);
   if(isAdmin&&await digest(newPassword)===env.ADMIN_INITIAL_DIGEST)return fail('Elige otra contraseña.');
-  const salt=random(),verifier=await passwordHash(newPassword,salt);
-  const [changed]=await db.batch([
-   st('UPDATE accounts SET salt=?,verifier=? WHERE owner=? AND verifier=?',salt,verifier,owner,a.verifier),
-   st('DELETE FROM sessions WHERE owner=? AND token<>? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',owner,key,owner,salt)
-  ]);
-  if(!(changed.meta?.changes??changed.changes))return fail('Tu contraseña ha cambiado. Vuelve a iniciar sesión.',409);
-  return json({ok:true});
+  const result=await newVerifier(newPassword);
+  if(result instanceof Response)return result;
+  return sessions.issue(owner,{ok:true},result.verifier,replacePassword(owner,a,result));
  }
  if(path==='logout'&&method==='POST'){
-  if(key)await st('DELETE FROM sessions WHERE token=?',key).run();
+  if(key)await sessions.remove().run();
   if(pages)return json({platform:false});
   return json({platform:!!native},200,{'Set-Cookie':cookie('',0)});
  }
  if((path==='register'||path==='login')&&method==='POST'){
   const login=String(path==='register'?body.name||'':body.login||'').trim().toLowerCase(),password=body.password;
   if(!login||login.length>254||typeof password!=='string'||password.length>256)return fail('Revisa tus datos.');
-  const ip=req.headers.get('CF-Connecting-IP')||'dev';
+  const ip=client;
   const bucket=await digest(ip+'|'+Math.floor(now/600000));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+600000);
   if(rate.hits>25)return fail('Demasiados intentos. Espera diez minutos.',429);
-  let id,name;
+  let id,name,expected,activation=false,operations=[];
   if(path==='register'){
    name=String(body.name||'').trim();
    if(!usernameOK(name)||password.length<12)return fail('Usa un nombre de 2 a 32 caracteres y una contraseña de al menos 12 caracteres.');
-   if(body.jpeg!==undefined&&!validAvatar(body.jpeg))return fail('Foto no válida.');
-   const salt=random(),hash=await passwordHash(password,salt);
+   if(body.jpeg!==undefined){
+    body.jpeg=await normalizeJPEG(body.jpeg,false,env);
+    if(!body.jpeg)return fail('Foto no válida.');
+   }
+   const result=await newVerifier(password);
+   if(result instanceof Response)return result;
+   const {salt,verifier:hash}=result;
+   expected=hash;
    id='user-'+crypto.randomUUID();
    // Legacy schema requires a unique email column. This internal key is never a login.
    const accountKey='no-email:'+id;
    try{
-    const inserts=[st('INSERT INTO accounts VALUES(?,?,?,?,?)',id,accountKey,login,salt,hash),st('INSERT INTO profiles(owner,name,created,public_id) VALUES(?,?,?,lower(hex(randomblob(16))))',id,name,now)];
+    const inserts=[st('INSERT INTO accounts(owner,email,handle,salt,verifier,verifier_version) VALUES(?,?,?,?,?,?)',id,accountKey,login,salt,hash,currentVersion),st('INSERT INTO profiles(owner,name,created,public_id) VALUES(?,?,?,lower(hex(randomblob(16))))',id,name,now)];
     if(body.jpeg)inserts.push(st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?)',id,body.jpeg,now));
     await db.batch(inserts);
    }catch(e){if(/unique/i.test(e.message))return fail('Ese nombre de usuario ya está registrado.',409);throw e}
@@ -299,24 +488,33 @@ async function handle(req,db,url,pages,env){
    const a=login.includes('@')
     ?await one('SELECT * FROM accounts WHERE email=?',login)
     :await one('SELECT * FROM accounts WHERE handle=?',login);
-   const hash=await passwordHash(password,a?.salt||random());
-   if(!a||await digest(hash)!==await digest(a.verifier))return fail('Usuario o contraseña incorrectos.',401);
+   if(!await verifyPassword(a,password))return fail('Usuario o contraseña incorrectos.',401);
    id=a.owner;
+   expected=a.verifier;
+   await events.identify(id);
    if(id===env.ADMIN_OWNER&&await digest(password)===env.ADMIN_INITIAL_DIGEST){
-    if(!body.newPassword)return json({changeRequired:true});
+    if(!body.newPassword)return json({changeRequired:true},200,{'X-Activation':'required'});
+    activation=true;
     const next=body.newPassword;
     if(typeof next!=='string'||next.length<12||next.length>256||next===password)return fail('Elige una contraseña distinta de 12 a 256 caracteres.');
-    const salt=random(),verifier=await passwordHash(next,salt);
-    const changed=await one('UPDATE accounts SET salt=?,verifier=? WHERE owner=? AND verifier=? RETURNING owner',salt,verifier,id,a.verifier);
-    if(!changed)return fail('La clave inicial ya se ha utilizado.',409);
-    await st('DELETE FROM sessions WHERE owner=?',id).run();
+    const result=await newVerifier(next);
+    if(result instanceof Response)return result;
+    operations=replacePassword(id,a,result);
+    expected=result.verifier;
+   }else if(a.verifier_version<currentVersion){
+    const upgraded=await makeVerifier(password);
+    expected=upgraded.verifier;
+    operations.push(st('UPDATE accounts SET salt=?,verifier=?,verifier_version=? WHERE owner=? AND salt=? AND verifier=? AND verifier_version=?',
+     upgraded.salt,expected,currentVersion,id,a.salt,a.verifier,a.verifier_version));
    }
    name=(await one('SELECT name FROM profiles WHERE owner=?',id)).name;
   }
-  const secret=random(),ttl=pages?12*3600:14*86400;
-  await db.batch([st('DELETE FROM sessions WHERE expires<?',now),st('DELETE FROM throttles WHERE expires<?',now),st('INSERT INTO sessions VALUES(?,?,?)',await digest(secret),id,now+ttl*1000)]);
-  if(pages)return json({name,session:secret});
-  return json({name},200,{'Set-Cookie':cookie(secret,ttl)});
+  operations.push(st('DELETE FROM sessions WHERE token IN (SELECT token FROM sessions WHERE expires<=? LIMIT 50)',now),
+   st('DELETE FROM throttles WHERE bucket IN (SELECT bucket FROM throttles WHERE expires<? LIMIT 50)',now));
+  const response=await sessions.issue(id,{name},expected,operations);
+  if(activation)
+   await events.emit('admin/activation',response.ok?'success':'denied','http_'+response.status);
+  return response;
  }
  if(path==='profile'&&method==='POST'&&owner){
   if(profile&&Object.hasOwn(body,'name')&&body.name!==profile.name)return fail('El nombre de usuario no se puede cambiar.',403);
@@ -328,7 +526,10 @@ async function handle(req,db,url,pages,env){
   if(profile){
    if(changeCover)await st('UPDATE profiles SET cover=? WHERE owner=?',cover,owner).run();
   }else{
-   if(body.jpeg!==undefined&&!validAvatar(body.jpeg))return fail('Foto no válida.');
+   if(body.jpeg!==undefined){
+    body.jpeg=await normalizeJPEG(body.jpeg,false,env);
+    if(!body.jpeg)return fail('Foto no válida.');
+   }
    const inserts=[st('INSERT INTO profiles(owner,name,created,cover,public_id) VALUES(?,?,?,?,lower(hex(randomblob(16))))',owner,name,now,cover)];
    if(body.jpeg)inserts.push(st('INSERT INTO avatars(owner,jpeg,version) VALUES(?,?,?)',owner,body.jpeg,now));
    await db.batch(inserts);
@@ -336,17 +537,34 @@ async function handle(req,db,url,pages,env){
   return json({name});
  }
  const id=url.searchParams.get('id')||body.id;
+ if(path==='coauthors'&&method==='GET'){
+  const {results}=await st(`SELECT m.guide,p.public_id AS id,CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END AS name,a.version AS avatar
+    FROM guide_members m JOIN profiles p ON p.owner=m.recipient LEFT JOIN avatars a ON a.owner=p.owner
+    WHERE m.accepted=1 ${cursor?'AND (m.guide,p.public_id)>(?,?)':''}
+    ORDER BY m.guide,p.public_id LIMIT ?`,...(cursor||[]),size+1).all();
+  return page(results,r=>[r.guide,r.id]);
+ }
  if(path==='community'&&method==='GET'){
-  const {results}=await st(`SELECT g.id, g.payload, g.created, g.views, p.name AS author,p.public_id AS authorId,p.cover AS authorCover,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,g.owner=? AS mine,
+  const detail=url.searchParams.get('id');
+  const select=summary?`json_extract(g.payload,'$.name') AS name,json_extract(g.payload,'$.format') AS format,
+   json_extract(g.payload,'$.cover') AS cover,json_extract(g.payload,'$.date') AS date,
+   json_extract(g.payload,'$.savedAt') AS savedAt,
+   json_extract(g.payload,'$.edited') AS edited,
+   (SELECT count(*) FROM json_each(g.payload,'$.plans')) AS planCount`:'g.payload';
+  const {results}=await st(`SELECT g.id, ${select}, g.created, g.views, p.name AS author,p.public_id AS authorId,p.cover AS authorCover,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,g.owner=? AS mine,
    EXISTS(SELECT 1 FROM follows WHERE follower=? AND followed=g.owner) AS following,
+   EXISTS(SELECT 1 FROM guide_members WHERE guide=g.id AND recipient=? AND accepted=1) AS shared,
    EXISTS(SELECT 1 FROM favorites WHERE owner=? AND guide=g.id) AS favorite,
    (SELECT avg(score) FROM ratings WHERE guide=g.id) AS rating,
    (SELECT count(*) FROM ratings WHERE guide=g.id) AS ratingCount,
    (SELECT score FROM ratings WHERE guide=g.id AND voter=?) AS myRating
-   FROM guides g JOIN profiles p ON p.owner=g.owner ORDER BY rating DESC,ratingCount DESC,g.views DESC,g.created DESC`,owner||'',owner||'',owner||'',owner||'').all();
-  const guides=results.map(({payload,created,...publicInfo})=>{
-   const {name,format,cover,deck,plans,customRivals,rivalOrder,date,savedAt,edited}=JSON.parse(payload);
-   if(publicInfo.mine){
+   FROM guides g JOIN profiles p ON p.owner=g.owner
+   ${detail?'WHERE g.id=?':cursor?'WHERE (g.created,g.id)<(?,?)':''}
+   ORDER BY g.created DESC,g.id DESC LIMIT ?`,...Array(5).fill(owner||''),...(detail?[detail]:cursor||[]),size+1).all();
+  const guides=results.map(({payload,created,savedAt:stamp,edited:changed,...publicInfo})=>{
+   const {name,format,cover,deck,plans,customRivals,rivalOrder,date,savedAt,edited}=summary?
+    {...publicInfo,savedAt:stamp,edited:changed==null?null:!!changed}:JSON.parse(payload);
+   if(publicInfo.mine||publicInfo.shared){
     // Older lists recorded edits by UTC day only.
     publicInfo.savedAt=savedAt||Math.max(created,Date.parse(date)||0);
     publicInfo.edited=edited??(Date.parse(date)>created?true:null);
@@ -354,11 +572,13 @@ async function handle(req,db,url,pages,env){
    const author=publicInfo.author.includes('@')?'Jugador':publicInfo.author;
    return {...publicInfo,publishedAt:created,author,name,format,cover,deck,plans,customRivals,rivalOrder,date};
   });
-  if(!url.searchParams.has('catalog'))return json(guides);
+  const next=r=>[r.publishedAt,r.id];
+  if(!url.searchParams.has('catalog'))return page(guides,next);
+  if(cursor)return page(guides,next,rows=>({guides:rows}));
   const stats=await st(`SELECT ids.id,coalesce(v.views,0) AS views,avg(r.score) AS rating,count(r.score) AS ratingCount
    FROM (SELECT id FROM catalog_views UNION SELECT guide FROM ratings WHERE guide NOT LIKE 'u-%') ids
    LEFT JOIN catalog_views v ON v.id=ids.id LEFT JOIN ratings r ON r.guide=ids.id GROUP BY ids.id`).all();
-  return json({guides,stats:stats.results});
+  return page(guides,next,rows=>({guides:rows,stats:stats.results}));
  }
  const catalog=typeof id==='string'&&id!=='mod-d09'&&/^(rakdos|(mod|leg|sta|pau|pio)-d(0[1-9]|10))$/.test(id);
  if(path==='rating'&&(method==='GET'||method==='POST')){
@@ -379,18 +599,50 @@ async function handle(req,db,url,pages,env){
  }
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);
+ const cutoff=now-48*3600000;
+ if(path==='members'){
+  if(method==='POST'&&['accept','reject'].includes(body.action)){
+   if(typeof body.invitation!=='string')return fail('Invitación no válida.');
+   const operation=body.action==='accept'?'UPDATE guide_members SET accepted=1':'DELETE FROM guide_members';
+   const result=await one(operation+' WHERE recipient=? AND invitation=? AND accepted=0 AND (seen_at IS NULL OR seen_at>?) RETURNING guide',owner,body.invitation,cutoff);
+   return result?json(result):fail('Esta invitación ya no está disponible.',409);
+  }
+  if(typeof id!=='string'||!await one('SELECT id FROM guides WHERE id=? AND owner=?',id,owner))return fail('Solo el creador puede gestionar el acceso.',403);
+  if(method==='GET'){
+   const {results}=await st(`SELECT p.public_id AS id,p.name,a.version AS avatar,m.accepted,m.invitation
+    FROM guide_members m JOIN profiles p ON p.owner=m.recipient LEFT JOIN avatars a ON a.owner=p.owner
+    WHERE m.guide=? AND (m.accepted=1 OR m.seen_at IS NULL OR m.seen_at>?)
+    ${cursor?'AND m.invitation>?':''} ORDER BY m.invitation LIMIT ?`,id,cutoff,...(cursor?[cursor[1]]:[]),size+1).all();
+   return page(results,r=>[0,r.invitation]);
+  }
+  if(method==='DELETE'&&typeof body.invitation==='string'){
+   await st('DELETE FROM guide_members WHERE guide=? AND invitation=? AND EXISTS(SELECT 1 FROM guides WHERE id=? AND owner=?)',id,body.invitation,id,owner).run();
+   return json({ok:true});
+  }
+  if(method==='POST'&&typeof body.playerId==='string'){
+   const member=await one(`INSERT INTO guide_members(invitation,guide,recipient,created)
+    SELECT 'invite-'||lower(hex(randomblob(16))),g.id,p.owner,? FROM guides g
+    JOIN follows f ON f.follower=g.owner JOIN profiles p ON p.owner=f.followed
+    WHERE g.id=? AND g.owner=? AND p.public_id=? AND g.owner<>p.owner
+    ON CONFLICT(guide,recipient) DO UPDATE SET invitation=excluded.invitation,created=excluded.created,seen_at=NULL
+    WHERE accepted=0 AND seen_at<=? RETURNING invitation`,now,id,owner,body.playerId,cutoff);
+   return member?json(member,201):fail('Sigue a este jugador y comprueba que no esté invitado.',409);
+  }
+  return fail('Solicitud no válida.');
+ }
  if(path==='notifications'&&method==='GET'){
-  // Sweep all inboxes, including inactive accounts, on bell refresh.
-  const cutoff=now-48*60*60*1000;
-  await db.batch([
-   st('DELETE FROM notifications WHERE seen_at<=? OR unread=0',cutoff),
-   st('DELETE FROM portrait_notices WHERE seen_at<=? OR unread=0',cutoff),
-   st('DELETE FROM welcome_notices WHERE seen_at<=?',cutoff)
+  if(cursor&&!/^(welcome|invite-[a-f0-9]{32}|[0-9]{1,15})$/.test(cursor[1]))return fail('Cursor no válido.');
+
+  if(url.searchParams.has('count'))return json(await one(`SELECT (SELECT count(*) FROM notifications WHERE recipient=? AND unread=1 AND (seen_at IS NULL OR seen_at>?))
+    + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1 AND (seen_at IS NULL OR seen_at>?))
+    + (SELECT count(*) FROM welcome_notices WHERE owner=? AND (seen_at IS NULL OR seen_at>?))
+    + (SELECT count(*) FROM guide_members WHERE recipient=? AND accepted=0 AND (seen_at IS NULL OR seen_at>?)) AS unread`,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff));
+  if(!cursor)await db.batch([
+   st('DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE recipient=? AND (seen_at<=? OR unread=0) LIMIT 80)',owner,cutoff),
+   st('DELETE FROM portrait_notices WHERE owner=? AND (seen_at<=? OR unread=0)',owner,cutoff),
+   st('DELETE FROM welcome_notices WHERE owner=? AND seen_at<=?',owner,cutoff)
   ]);
-  if(url.searchParams.has('count'))return json(await one(`SELECT (SELECT count(*) FROM notifications WHERE recipient=? AND unread=1)
-    + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1)
-    + (SELECT count(*) FROM welcome_notices WHERE owner=?) AS unread`,owner,owner,owner));
-  const {results}=await st(`SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
+  const {results}=await st(`SELECT * FROM (SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
     CASE WHEN n.guide IS NULL THEN p.public_id END AS playerId,
     CASE WHEN n.guide IS NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
     CASE WHEN n.guide IS NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt
@@ -401,14 +653,21 @@ async function handle(req,db,url,pages,env){
     FROM portrait_notices WHERE owner=?
     UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at
     FROM welcome_notices WHERE owner=?
-    ORDER BY created DESC,id DESC`,owner,owner,owner).all();
-  return json(results.map(({seenAt,...item})=>({...item,expiresIn:seenAt==null?null:seenAt-cutoff})));
+    UNION ALL SELECT m.invitation,m.created,1,m.guide,NULL,json_extract(g.payload,'$.name'),p.public_id,
+     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at
+     FROM guide_members m JOIN guides g ON g.id=m.guide JOIN profiles p ON p.owner=g.owner
+     LEFT JOIN avatars a ON a.owner=p.owner WHERE m.recipient=? AND m.accepted=0)
+    WHERE unread=1 AND (seenAt IS NULL OR seenAt>?)
+    ${cursor?'AND (created,id)<(?,?)':''} ORDER BY created DESC,id DESC LIMIT ?`,
+    owner,owner,owner,owner,cutoff,...(cursor?[cursor[0],/^\d+$/.test(cursor[1])?Number(cursor[1]):cursor[1]]:[]),size+1).all();
+  return page(results,r=>[r.created,String(r.id)],rows=>rows.map(({seenAt,...item})=>({...item,expiresIn:seenAt==null?null:seenAt-cutoff})));
  }
  if(path==='notifications'&&method==='POST'){
   if(body.seen===true){
    const update=' SET seen_at=COALESCE(seen_at,?) WHERE ';
    let row;
    if(body.id==='welcome')row=await one('UPDATE welcome_notices'+update+'owner=? RETURNING seen_at',now,owner);
+   else if(typeof body.id==='string'&&body.id.startsWith('invite-'))row=await one('UPDATE guide_members'+update+'recipient=? AND invitation=? AND accepted=0 RETURNING seen_at',now,owner,body.id);
    else if(body.id===0)row=await one('UPDATE portrait_notices'+update+'owner=? RETURNING seen_at',now,owner);
    else if(Number.isSafeInteger(body.id)&&body.id>0)row=await one('UPDATE notifications'+update+'recipient=? AND id=? RETURNING seen_at',now,owner,body.id);
    else return fail('Aviso no válido.');
@@ -436,45 +695,86 @@ async function handle(req,db,url,pages,env){
   if(target.owner===owner)return fail('No puedes seguirte a ti mismo.');
   await st(body.follow?'INSERT OR IGNORE INTO follows(follower,followed) VALUES(?,?)':
    'DELETE FROM follows WHERE follower=? AND followed=?',owner,target.owner).run();
-  const {results}=await st('SELECT id FROM guides WHERE owner=?',target.owner).all();
+  // Older clients consume ids. Current clients match the public author id locally.
+  const {results}=await st('SELECT id FROM guides WHERE owner=? ORDER BY created DESC,id DESC LIMIT 80',target.owner).all();
   return json({following:body.follow,ids:results.map(g=>g.id)});
  }
  if(path==='guides'){
   if(method==='GET'){
-   const {results}=await st('SELECT id,payload FROM guides WHERE owner=? ORDER BY created DESC',owner).all();
-   return json(results.map(r=>({...JSON.parse(r.payload),id:r.id})));
+   const {results}=await st(`SELECT id,payload,created FROM guides WHERE owner=? ${cursor?'AND (created,id)<(?,?)':''}
+    ORDER BY created DESC,id DESC LIMIT ?`,owner,...(cursor||[]),size+1).all();
+   return page(results,r=>[r.created,r.id],rows=>rows.map(r=>({...JSON.parse(r.payload),id:r.id})));
   }
   if(method==='DELETE'&&typeof id==='string'){
-   await st('DELETE FROM guides WHERE owner=? AND id=?',owner,id).run();return json({ok:true});
+   if(!await one('DELETE FROM guides WHERE owner=? AND id=? RETURNING id',owner,id))return fail('No puedes borrar este Sideboard.',403);
+   return json({ok:true});
   }
   if(method==='POST'||method==='PUT'){
    const g=cleanGuide(body);
    if(!g)return fail('Revisa la lista, la portada y las cantidades In y Out de cada rival.');
    g.savedAt=now;g.edited=method==='PUT';
    if(method==='PUT'){
-    if(typeof id!=='string'||!await one('UPDATE guides SET payload=? WHERE owner=? AND id=? RETURNING id',JSON.stringify(g),owner,id))return fail('No puedes editar este Sideboard.',403);
+    if(typeof id!=='string')return fail('Identificador no válido.');
+    // The editor sends the server timestamp it loaded. Older clients omit it.
+    const expected=body.expectedSavedAt;
+    if(expected!==undefined&&(!Number.isSafeInteger(expected)||expected<0))return fail('Versión no válida.');
+    const access='(owner=? OR EXISTS(SELECT 1 FROM guide_members WHERE guide=guides.id AND recipient=? AND accepted=1))';
+    const previous=await one('SELECT payload,created,owner FROM guides WHERE id=? AND '+access,id,owner,owner);
+    if(!previous)return fail('No puedes editar este Sideboard.',403);
+    if(previous.owner!==owner&&expected===undefined)return fail('Recarga el Sideboard antes de editar.',409);
+    const old=JSON.parse(previous.payload);
+    const version=old.savedAt||Math.max(previous.created,Date.parse(old.date)||0);
+    g.savedAt=Math.max(now,version+1);
+    if((expected!==undefined&&expected!==version)||!await one(
+     'UPDATE guides SET payload=? WHERE id=? AND payload=? AND '+access+' RETURNING id',
+     JSON.stringify(g),id,previous.payload,owner,owner))
+     return fail('El Sideboard ha cambiado. Recarga para revisar tu borrador antes de guardar.',409);
     return json({id});
    }
    const newId='u-'+crypto.randomUUID();
-   await st('INSERT INTO guides(owner,id,payload,created) VALUES(?,?,?,?)',owner,newId,JSON.stringify(g),now).run();
+   const invites=body.invites??[];
+   if(!Array.isArray(invites)||invites.length>30||!invites.every(x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x)))return fail('Invitaciones no válidas.');
+   const create=st('INSERT INTO guides(owner,id,payload,created) VALUES(?,?,?,?)',owner,newId,JSON.stringify(g),now);
+   if(invites.length){
+    const [,sent]=await db.batch([create,st(`INSERT INTO guide_members(invitation,guide,recipient,created)
+     SELECT 'invite-'||lower(hex(randomblob(16))),?,p.owner,? FROM follows f JOIN profiles p ON p.owner=f.followed
+     WHERE f.follower=? AND p.public_id IN (SELECT value FROM json_each(?))`,newId,now,owner,JSON.stringify(invites))]);
+    return json({id:newId,sent:sent.meta?.changes??sent.changes},201);
+   }
+   await create.run();
    return json({id:newId},201);
   }
  }
  return fail('Ruta no encontrada.',404);
 }
-export default {
- async fetch(req,env){
+async function audited(req,env,url,pages){
+ const events=securityEvents(env),path=url.pathname.slice(5);
+ const admin=['admin/users','admin/guides','admin/visits','admin/banner','admin/feedback'].includes(path);
+ const category=admin?path+':'+(req.method==='GET'?'read':req.method==='DELETE'?'delete':'write'):
+  ['login','register','profile/password','logout','members'].includes(path)?path:null;
+ let response;
+ try{response=await handle(req,env.DB,url,pages,env,events)}
+ catch{response=fail('No se pudo completar la solicitud.',500)}
+ const status=response.status;
+ if(category||[401,403,429,500].includes(status)){
+  await events.emit(category||'request',response.headers.has('X-Activation')?'pending':response.ok?'success':'denied','http_'+status);
+  if(status===401||status===403)await events.emit('authorization','denied','http_'+status);
+  if(status===429)await events.emit('rate_limit','denied','quota');
+ }
+ return response;
+}
+async function serve(req,env){
   const url=new URL(req.url);
   if(url.pathname.startsWith('/api/')){
    const pages=req.headers.get('Origin')===pagesOrigin;
-   const cors={'Access-Control-Allow-Origin':pagesOrigin,'Vary':'Origin'};
+   const cors={'Access-Control-Expose-Headers':'X-Next-Cursor','Access-Control-Allow-Origin':pagesOrigin,'Vary':'Origin'};
    if(pages&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{
     ...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE',
     'Access-Control-Allow-Headers':'Content-Type, X-Easy-Session','Access-Control-Max-Age':'600'
    }});
    const result=req.method==='GET'&&url.pathname.startsWith('/api/challenges/')?
      await challengeResponse(url):req.method==='GET'&&url.pathname.startsWith('/api/metagame/')?
-     await metagameResponse(url):await handle(req,env.DB,url,pages,env);
+     await metagameResponse(url):await audited(req,env,url,pages);
    if(!pages)return result;
    const response=new Response(result.body,result);
    for(const [k,v] of Object.entries(cors))response.headers.set(k,v);
@@ -484,6 +784,20 @@ export default {
   if(!Object.hasOwn(files,key))return new Response('Not found',{status:404});
   const [type,body]=files[key];
   return new Response(['image/webp','font/ttf'].includes(type)?Uint8Array.from(atob(body),c=>c.charCodeAt(0)):body,{headers:{'Content-Type':type,'Cache-Control':type==='image/webp'?'private,max-age=86400':'no-cache','X-Content-Type-Options':'nosniff'}});
+ }
+export default {
+ async fetch(req,env){
+  const result=await serve(req,env);
+  const out=new Response(result.body,result);
+  const h=out.headers;
+  h.set('X-Content-Type-Options','nosniff');
+  h.set('Referrer-Policy','no-referrer');
+  h.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  h.set('X-Frame-Options','SAMEORIGIN');
+  if(env.HSTS==='enabled'&&req.url.startsWith('https:'))h.set('Strict-Transport-Security','max-age=31536000');
+  if(h.get('Content-Type')?.startsWith('text/html'))h.set('Content-Security-Policy-Report-Only',
+   "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://api.scryfall.com https://cards.scryfall.io https://raw.githubusercontent.com https://rakdos-sideboard-guide.cosmic-melon-1707.chatgpt.site; worker-src 'self' blob:; frame-src 'self' blob:");
+  return out;
  }
 };
 const metagameFormats=['Modern','Legacy','Standard','Pauper','Pioneer','Premodern'];

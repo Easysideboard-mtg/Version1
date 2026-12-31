@@ -22,7 +22,9 @@ db.exec(read('drizzle/0013_portrait_notices.sql','utf8'));
 db.exec(read('drizzle/0014_welcome_notices.sql','utf8'));
 db.exec(read('drizzle/0015_notice_views.sql','utf8'));
 db.exec(read('drizzle/0016_decklist_names.sql','utf8'));
-const env={DB:{batch(stmts){
+db.exec(read('drizzle/0017_security.sql','utf8'));
+db.exec(read('drizzle/0018_collaboration.sql','utf8'));
+const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
 },prepare(q){return {bind(...v){return {all:()=>({results:db.prepare(q).all(...v)}),run:()=>db.prepare(q).run(...v)}}}}}};
@@ -67,7 +69,7 @@ function checkTxt(deck,ownerId){
  const raw=decodeURIComponent(link.href.split(',')[1]);
  assert.deepEqual(parseDeckText(raw),deck);
 }
-function visit(hash){nodes=[];location.hash='#'+hash;onhashchange()}
+function visit(hash){nodes=[];location.hash='#'+hash;return onhashchange()}
 const profile=(u,name)=>request(u,name?'POST':'GET',name?{name}:undefined,undefined,'/api/profile');
 assert.equal((await profile('')).status,200);
 assert.equal((await (await profile('pre-migration')).json()).created,null);
@@ -145,7 +147,20 @@ assert.equal((await api('GET',null,'/api/profile')).cover,'Lightning Bolt');
 assert.equal((await (await profile('pre-migration')).json()).cover,null);
 await assert.rejects(api('POST',{name:'Alicia',cover:42},'/api/profile'));
 const prior=cookie;
-await api('POST',{},'/api/logout');
+{
+ const own=draftPrefix(firstProfile.id)+'new',other=draftPrefix('other')+'new';
+ const memory=new Map([[own,'draft'],[other,'draft'],['unrelated','data']]);
+ global.localStorage={get length(){return memory.size},key:i=>[...memory.keys()][i],removeItem:key=>memory.delete(key)};
+ location.replace=()=>{};
+ global.confirm=()=>true;
+ await visit('perfil');
+ assert(by('button').some(b=>b.textContent==='Borrar mis borradores'));
+ await by('button').find(b=>b.textContent==='Cerrar sesión').onclick();
+ assert.deepEqual([...memory.keys()],[other,'unrelated']);
+ delete global.localStorage;
+ delete global.confirm;
+ delete location.replace;
+}
 assert.equal((await (await request('','GET',undefined,undefined,'/api/profile',prior)).json()).name,null);
 await assert.rejects(api('POST',{login:'Alicia',password:'incorrect-password'},'/api/login'));
 await api('POST',{login:'Alicia',password:'local-test-password'},'/api/login');
@@ -307,6 +322,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
 }
 function createSide(){
  visit('crear');
+ assert(by('button').some(b=>b.textContent==='+ Compartir side'));
  const next=by('button').find(b=>b.textContent==='Siguiente');
  const cards=by('button').filter(b=>b.className==='format-card');
  assert.deepEqual(cards.map(b=>b.value),formats);
@@ -510,10 +526,10 @@ assert.equal(rivals(saved[0]).length,21);
 assert.deepEqual(guide(saved[0]).data.matchups.map(m=>m.id),[custom.id,'mod-p01']);
 assert.equal(guide({...saved[0],plans:{}}).data.matchups.length,0);
 assert.deepEqual(guide({...saved[0],plans:{'mod-p02':{in:[],out:[]}}}).data.matchups.map(m=>m.id),['mod-p02']);
-visit(id+'/mod-p02');
+await visit(id+'/mod-p02');
 assert.equal(by('a').filter(a=>a.className==='match').length,2);
 assert(!by('h1')[0].c.some(n=>n.textContent===' VS '));
-visit(id);
+await visit(id);
 assert(by('a').some(a=>a.href==='#editar/'+id));
 const download=btn('Descargar');
 assert.equal(by('button').filter(b=>b.className==='pdf-download').length,1);
@@ -523,17 +539,31 @@ assert.equal(downloads.c[1].textContent,'Exportar lista a decklist.org');
 const sample=guide(saved[0]);
 assert.equal(decklistURL(sample,{firstname:'  ',event:''}),decklistURL(sample));
 const params=new URL(decklistURL(sample,{firstname:' Ana ',lastname:'Pérez',event:'RCQ & Open',eventdate:'2027-02-01'})).searchParams;
-assert.deepEqual(['firstname','lastname','event','eventdate'].map(k=>params.get(k)),['Ana','Pérez','RCQ & Open','2027-02-01']);
+assert.deepEqual(['firstname','lastname','event','eventdate'].map(k=>params.get(k)),[null,null,null,null]);
 assert.deepEqual(by('button').filter(b=>b.className==='pdf-option').map(b=>b.textContent),['A4 para imprimir','PDF interactivo para el móvil']);
 btn('Cancelar').onclick();
+{
+ const before=await api('GET',null,'/api/profile');
+ downloads.c[1].onclick();
+ const fields=by('input').slice(-4);
+ fields.forEach(input=>{input.value=crypto.randomUUID()});
+ let url;
+ const previous=window.open;
+ window.open=target=>{url=new URL(target)};
+ by('form').at(-1).onsubmit({preventDefault(){}});
+ window.open=previous;
+ assert.deepEqual([...url.searchParams.keys()],['deckname','deckmain','deckside']);
+ assert.deepEqual(await api('GET',null,'/api/profile'),before);
+}
 assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Ver lista']);
 assert.deepEqual(by('div').find(n=>n.className==='stars').c.map(b=>b.title),['1 estrella','2 estrellas','3 estrellas','4 estrellas','5 estrellas']);
 assert.equal(by('a').find(a=>a.className==='author').href,'#perfil');
+assert(by('span').some(n=>n.textContent==='Creado por'));
 const direct=by('a').find(a=>a.textContent==='Editar emparejamientos');
 assert.equal(root.c[root.c.indexOf(direct)+1].placeholder,'Buscar rival…');
 assert.equal(direct.className,'create edit-matchups');
 assert.equal(direct.href,'#editar/'+id+'/emparejamientos');
-visit(direct.href.slice(1));
+await visit(direct.href.slice(1));
 assert.equal(by('input').length,0);
 const navigation=by('div').find(d=>d.className==='actions edit-navigation');
 assert.equal(navigation.c[1].textContent,'Editar lista');
@@ -550,24 +580,24 @@ global.confirm=()=>false;
 let prevented=false;
 backToDeck.onclick({preventDefault(){prevented=true}});
 assert(prevented);
-visit(backToDeck.href.slice(1));
+await visit(backToDeck.href.slice(1));
 assert.equal(by('h1')[0].textContent,'Personal');
 for(const m of guide(saved[0]).data.matchups){
- visit(id+'/'+m.id);
+ await visit(id+'/'+m.id);
  if(m.id===custom.id)assert.equal(by('img')[1].src,details(custom.cover)[1]);
  assert.equal(by('h1')[0].c.map(n=>n.textContent).join(''),'Personal VS '+m.name);
  const edit=by('a').find(a=>a.textContent==='Editar emparejamiento');
  assert.equal(edit.className,'create edit-matchups');
  assert.equal(edit.href,direct.href+'/'+m.id);
- visit(edit.href.slice(1));
+ await visit(edit.href.slice(1));
  assert.equal(by('div').find(d=>d.className==='match-toolbar').c[0].textContent,m.name);
  assert.equal(drops()[0].c[0].textContent,'↑ Out · '+totalCards(m.out));
 }
-visit('editar/'+id+'/emparejamientos/missing');
+await visit('editar/'+id+'/emparejamientos/missing');
 assert(!by('div').some(d=>d.className==='match-toolbar'));
-visit(id+'/lista');checkTxt(saved[0].deck,id);
+await visit(id+'/lista');checkTxt(saved[0].deck,id);
 assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
-visit('editar/'+id);
+await visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
 const directSave=btn('Guardar cambios');
 by('input')[0].value='';await directSave.onclick();
@@ -581,12 +611,12 @@ assert.equal(updated.name,'Personal editado');
 assert.equal(totalCards(updated.deck.main),totalCards(saved[0].deck.main)+1);
 assert.deepEqual(updated.plans,saved[0].plans);
 assert.deepEqual(updated.customRivals,saved[0].customRivals);
-visit('editar/'+id);
+await visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal editado');
 by('input')[0].value='Personal';
 btn('−').onclick();
 await btn('Guardar cambios').onclick();
-visit('editar/'+id);
+await visit('editar/'+id);
 assert.equal(btn('Editar emparejamientos').className,'create edit-matchups next-matchups');
 assert.equal(btn('Editar emparejamientos').c[0].tag,'svg');
 btn('Editar emparejamientos').onclick();
@@ -615,15 +645,15 @@ assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'�
  visit('crear');
  assert.equal(by('input')[0].value,'');
  assert.equal(memory.size,0);
- visit('editar/'+id);
+ await visit('editar/'+id);
  const field=by('input')[0];
  field.value='Borrador privado';field.oninput();
  assert.equal(memory.size,1);
- visit('editar/'+id);
+ await visit('editar/'+id);
  assert.equal(by('input')[0].value,'Borrador privado');
  btn('Editar emparejamientos').onclick();
  btn('Restablecer este rival').onclick();
- visit('editar/'+id+'/emparejamientos');
+ await visit('editar/'+id+'/emparejamientos');
  assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'Test Burn');
  assert.equal((await api())[0].name,'Personal');
  global.confirm=()=>true;
@@ -725,7 +755,7 @@ assert.equal(mixed.guides[0].id,id);
 assert(mixed.stats.some(row=>row.id==='rakdos'&&row.views>0&&row.rating===3));
 visit('comunidad');assert(by('a').some(a=>a.href==='#'+id));
 assert(by('div').some(n=>n.className==='poster'));
-visit(id);
+await visit(id);
 assert(!btn('Seguir'));
 {
  const star=(user,favorite,guide=id)=>request(user,'POST',{id:guide,favorite},undefined,'/api/favorite');
@@ -795,9 +825,9 @@ assert.deepEqual(by('div').filter(n=>n.className==='recent-date').map(n=>n.c[0].
 await api('PUT',{...saved[0],savedAt:1,edited:false});
 const recent=(await api('GET',null,'/api/community')).find(g=>g.id===id);
 assert(recent.savedAt>copy.savedAt&&recent.edited);
-visit('comparar/'+id);
+await visit('comparar/'+id);
 assert.deepEqual(by('a').filter(a=>a.className==='compare-choice').map(a=>a.href),['#comparar/'+id+'/'+copy.id]);
-visit('comparar/'+id+'/'+copy.id);
+await visit('comparar/'+id+'/'+copy.id);
 assert.equal(by('article').length,2);
 assert.equal(by('small').filter(n=>n.className==='state-same').length,2);
 assert.equal(by('small').filter(n=>n.className==='state-missing').length,0);
@@ -1031,8 +1061,12 @@ assert.equal((await pagesRequest('login','POST',{login:'legacy@example.org',pass
  assert.equal((await change({},'')).status,401);
  assert.equal((await change({confirmation:'different'})).status,400);
  assert.equal((await change({currentPassword:'wrong'})).status,403);
- assert.equal((await change()).status,200);
- assert.equal((await readProfile(renewed)).name,'PagesDemo');
+ const changed=await change();
+ assert.equal(changed.status,200);
+ const rotated=(await changed.json()).session;
+ assert(rotated&&rotated!==renewed);
+ assert.equal((await readProfile(renewed)).name,null);
+ assert.equal((await readProfile(rotated)).name,'PagesDemo');
  assert.equal((await readProfile(other)).name,null);
  assert.equal((await pagesRequest('login','POST',{login:'pagesdemo',password})).status,401);
  assert.equal((await pagesRequest('login','POST',{login:'pagesdemo',password:newPassword})).status,200);
@@ -1164,3 +1198,4 @@ console.log('Admin directory, deletion and access checks OK');
  assert(by('a').some(a=>a.className==='compare-choice'&&a.href==='#mod-d03'));
  assert(by('h2').some(n=>n.textContent==='Más sideboards de Dimir'));
 }
+await import('./security.test.mjs');

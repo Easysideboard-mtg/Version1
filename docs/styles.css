@@ -1343,3 +1343,18 @@ header .signup{padding-block:8px}
 .saved-names dt{font-size:14px;color:var(--muted)}
 .saved-names dd{margin:4px 0 0;font:800 22px/1.25 var(--display);overflow-wrap:anywhere}
 .saved-names dd+dt{margin-top:20px}
+
+/* Edición compartida */
+.share-side{margin:8px 0 16px;color:var(--acid);border-color:#536537}
+.share-dialog{width:min(440px,94vw);max-height:85dvh;padding:22px;border-radius:20px;background:#101510;color:white;border:1px solid #354230}
+.share-dialog::backdrop{background:#000b}
+.share-players{max-height:46dvh;overflow:auto}
+.share-person{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #30382d}
+.share-person>div{display:grid;min-width:0;gap:5px;overflow-wrap:anywhere}
+.share-person button{flex:none;padding:9px 13px}
+.sideboard-actions{flex-wrap:wrap}
+.sideboard-actions .suggest-changes:disabled{color:#a6afa1;border-color:#40473d;cursor:default}
+@media(max-width:700px){.suggest-changes{grid-column:1/-1}}
+.side-credits{display:inline-flex;align-items:center;vertical-align:middle;flex-wrap:wrap;gap:4px 10px;max-width:100%}
+.side-credits .author{margin:0;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.library .side-credits{display:flex;margin-top:3px}
