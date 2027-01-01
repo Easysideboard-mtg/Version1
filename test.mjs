@@ -627,6 +627,15 @@ btn('Cancelar').onclick();
  by('form').at(-1).onsubmit({preventDefault(){}});
  window.open=previous;
  assert.deepEqual([...url.searchParams.keys()],['deckname','deckmain','deckside']);
+ for(const withData of [true,false]){
+  downloads.c[1].onclick();
+  const values=[' Ana María ','Pérez + Díaz','RCQ & Open #1','2027-02-01'];
+  by('input').slice(-4).forEach((input,i)=>input.value=values[i]);
+  window.open=target=>{url=new URL(target)};
+  by('form').at(-1).onsubmit({preventDefault(){},submitter:by('button').filter(n=>n.textContent===(withData?'Exportar con datos':'Solo mazo')).at(-1)});
+  window.open=previous;
+  assert.deepEqual(['firstname','lastname','event','eventdate'].map(k=>url.searchParams.get(k)),withData?values.map(v=>v.trim()):[null,null,null,null]);
+ }
  assert.deepEqual(await api('GET',null,'/api/profile'),before);
 }
 assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.flatMap(n=>n.className==='list-links'?n.c:[n]).map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Añadir amigos al side','Ver lista','Editar lista']);

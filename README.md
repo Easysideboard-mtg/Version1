@@ -38,7 +38,7 @@ La web comprueba el JSON al abrir cada pestaña y cada 30 minutos mientras está
 
 El índice de fichas se genera desde Oracle Cards de Scryfall. Para regenerarlo, descargar el archivo JSONL comprimido que indica `jsonl_download_uri` en https://api.scryfall.com/bulk-data/oracle-cards y ejecutar `python3 build-tokens.py /ruta/oracle.jsonl.gz`. El script consulta las impresiones relacionadas que faltan mediante la API de colecciones. El desplegable muestra tipos de ficha, sin estimar cantidades de juego.
 
-La exportación a Decklist.org usa su enlace directo con los parámetros deckname, deckmain y deckside. Solo se abre al pulsar la opción de exportación.
+La exportación a Decklist.org usa su enlace directo con los parámetros deckname, deckmain y deckside. «Exportar con datos» añade los campos opcionales no vacíos firstname, lastname, event y eventdate a la URL. «Solo mazo» los omite.
 
 ### Visitas a la web
 

@@ -126,10 +126,14 @@ section h2 b{background:#ffffff10;padding:2px 9px;border-radius:3px}
 .list-actions{display:flex;gap:8px;align-items:stretch;margin-top:12px}
 .list-actions .pdf-download{margin-top:0}
 .list-actions a{display:grid;place-items:center;text-align:center}
-.list-display{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin:16px 0}
-.list-display .deck-summary{flex:1 1 540px;min-width:0;margin:0}
-.list-display .deck-view{--first:46%;width:152px;margin-left:auto}
-@media(max-width:720px){.list-display .deck-view{order:-1}.list-display .deck-summary{flex-basis:100%}}
+.list-display{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 18px;margin:16px 0}
+.list-display .deck-summary{display:contents}
+.list-display .deck-total{grid-area:1/2;justify-self:end}
+.list-display .deck-view{grid-area:2/2;justify-self:end;--first:46%;width:152px}
+@media(max-width:440px){
+ .list-display{grid-template-columns:minmax(0,1fr)}
+ .list-display .deck-total,.list-display .deck-view{grid-area:auto;justify-self:end}
+}
 @media(max-width:480px){
  .list-actions>*{flex:1;padding:12px 8px;font-size:11px;letter-spacing:.03em}
 }
@@ -1410,6 +1414,8 @@ button.favorite-star:hover::before{transform:scale(1.12)}
 .decklist-dialog label{margin-top:12px;font-size:14px}
 .decklist-dialog input{background:#080b07;border-radius:10px;font-size:16px;min-width:0;min-height:44px;padding:10px 12px}
 .decklist-dialog .actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:22px}
+.decklist-dialog .export-options{display:grid;grid-template-columns:auto auto 1fr;gap:6px}
+.decklist-dialog .export-options button{padding-inline:7px;line-height:1.2}
 .decklist-dialog button{margin:0;padding:12px;font-size:13px;letter-spacing:0;text-transform:none}
 @media(max-width:680px){
  .list-actions{display:grid;grid-template-columns: minmax(0,2fr) minmax(0,3fr)}

@@ -3568,13 +3568,22 @@
       }
     }
     const actions=el('div','actions');
-    const submit=el('button','create','Exportar lista');
-    submit.type='submit';
-    actions.append(dialogClose(dialog,'Cancelar','pdf-cancel'),submit);
+    actions.classList.add('export-options');
+    const deckOnly=el('button','list','Solo mazo');
+    const withData=el('button','create','Exportar con datos');
+    deckOnly.type=withData.type='submit';
+    actions.append(dialogClose(dialog,'Cancelar','pdf-cancel'),deckOnly,withData);
     form.append(actions);
     form.onsubmit=e=>{
       e.preventDefault();
-      window.open(decklistURL(d),'_blank','noopener,noreferrer');
+      const url=new URL(decklistURL(d));
+      if(e.submitter===withData){
+        for(const [key,input] of Object.entries(fields)){
+          const value=input.value.trim();
+          if(value)url.searchParams.set(key,value);
+        }
+      }
+      window.open(url.href,'_blank','noopener,noreferrer');
       dialog.close();
     };
     const note=el('p','hint');
@@ -3585,7 +3594,7 @@
       try{await navigator.clipboard.writeText(text);note.textContent='Datos copiados. Pégalos en Decklist.org.'}
       catch{note.textContent='Copia los campos manualmente.'}
     }),note);
-    dialog.append(title,el('p','','Solo se envían el nombre del mazo y sus cartas mediante el enlace. Los datos opcionales no se envían. Puedes copiarlos al portapapeles de este dispositivo y pegarlos en Decklist.org.'),form);
+    dialog.append(title,el('p','','Todos los campos son opcionales. «Exportar con datos» incluye lo que rellenes en el enlace a Decklist.org, que puede quedar en el historial y los registros del sitio. «Solo mazo» envía únicamente la lista y su título.'),form);
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
