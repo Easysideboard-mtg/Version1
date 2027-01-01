@@ -247,9 +247,9 @@
     if(result.size<12)for(const [key,n] of cardSearch)if(key.includes(q)){result.add(n);if(result.size>=12)break}
     return [...result];
   }
-  function cardInput(){
+  function cardInput(placeholder='Busca una carta en inglés'){
     const search=el('input');
-    search.placeholder='Busca una carta en inglés';search.autocomplete='off';
+    search.placeholder=placeholder;search.autocomplete='off';
     search.setAttribute('aria-label',search.placeholder);
     return search;
   }
@@ -265,16 +265,20 @@
   }
   function deckSearch(zones,add){
     const tools=el('div','add-card'),targets=el('div','card-targets'),field=el('div','card-search');
-    const search=cardInput(),options=el('div','card-suggestions');
+    const search=cardInput('Add a card'),options=el('div','card-suggestions');
+    const toggle=el('div','board-toggle');
+    toggle.setAttribute('role','group');
+    toggle.setAttribute('aria-label','Añadir cartas a');
+    targets.append(el('span','','Add to'),toggle);
     let destination='main',active=-1,rows=[];
     const buttons=zones.map(([zone,title])=>{
-      const choice=button('+ '+title,()=>{
+      const choice=button(zone==='main'?'Main':title,()=>{
         destination=zone;
         buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===choice)));
         search.focus();
-      },'list');
+      },'board-choice');
       choice.setAttribute('aria-pressed',String(zone===destination));
-      targets.append(choice);
+      toggle.append(choice);
       return choice;
     });
     options.id='deck-suggestions';
@@ -1187,7 +1191,7 @@
   }
   function posterDescription(tag){
     const copy=el(tag,'','Descárgala directamente en PDF interactivo para tu móvil o para imprimir.');
-    copy.append(el('br'),el('span','','Crea sides en conjunto con amigos o comparte los tuyos con la comunidad.'));
+    copy.append(el('br'),el('span','poster-divider','Crea sides en conjunto'),' con amigos o comparte los tuyos con la comunidad.');
     return copy;
   }
   function renderProfile(message){
@@ -2326,9 +2330,10 @@
         toggle.setAttribute('aria-expanded',String(!!revealed.size));
       }
       heading.append(el('h1','',original?'Editar lista':'Crear Sideboard'),toggle);
-      const header=original?el('div','row edit-head'):back();
-      if(original)header.append(back());
-      app.append(header,heading,sharing(),notice);
+      const header=el('div','row edit-head'),actions=el('div','actions edit-navigation');
+      actions.append(back());
+      header.append(actions);
+      app.append(header,heading,notice);
       const fields=el('div','edit-fields');
       const name=el('input'),format=el('select');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
@@ -2463,7 +2468,6 @@
         checkDeck(g.deck);
         if(!g.cover){updateOptions();cover.focus();throw Error('Selecciona una carta de portada.')}
       }
-      const actions=el('div','actions');
       const next=button(original?'Editar emparejamientos':'Siguiente - Editar emparejamientos',()=>{
         try{
           validateList();
@@ -2472,11 +2476,13 @@
       },'create edit-matchups next-matchups');
       next.prepend(document.querySelector('.brand svg').cloneNode(true));
       actions.append(next);
+      if(!original||original.mine)actions.append(sharing());
+      else app.append(sharing());
       if(original)header.append(saveButton(msg,validateList));
       metadata.append(fields,coverRow);
       app.append(metadata,tools);
       imports.append(templates,paste);
-      app.append(imports,msg,actions,columns,tokens.box);
+      app.append(imports,msg,columns,tokens.box);
       paint();
     }
     function planStep(){
@@ -2496,6 +2502,7 @@
         navigation.append(backToDeck);
       }
       navigation.append(button('Editar lista',listStep));
+      if(!original||original.mine)navigation.append(sharing());
       head.append(navigation,save);
       if(g.format==='Modern15'&&app.isConnected){
         fetch('https://raw.githubusercontent.com/Easysideboard-mtg/Version1/metagame-data/Modern15.json')
@@ -2521,7 +2528,9 @@
       }
       strip.append(slide(-1),picker,slide(1));
       workspace.append(strip,right);
-      app.append(head,el('h1','',g.name),sharing(),notice,msg,workspace);
+      app.append(head,el('h1','',g.name));
+      if(original&&!original.mine)app.append(sharing());
+      app.append(notice,msg,workspace);
       // Keep selection and plans attached to rival IDs, including when a tile crosses the selection.
       let dragged=-1,marker,scrollTimer;
       function clearDrag(){
