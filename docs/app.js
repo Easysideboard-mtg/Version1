@@ -1309,7 +1309,7 @@
     let hasDrafts=false;
     try{hasDrafts=ownDraftKeys(id).length>0}catch{}
     if(hasDrafts){
-      box.append(el('p','hint','Los borradores se conservan en este navegador, incluso al cerrar sesión.'),
+      box.append(el('p','hint','El autoguardado local se conserva al cerrar sesión. Borrarlo no afecta a los borradores privados de Mis sideboards.'),
         button('Borrar mis borradores',()=>{
           if(!confirm('¿Eliminar todos tus borradores locales de este navegador?'))return;
           try{clearOwnDrafts(id);route()}catch{msg.textContent='No se pudieron eliminar los borradores.'}
@@ -1415,6 +1415,31 @@
     };
   }
   const baseDeckCount=decks.length;
+  async function showPrivateDrafts(box,query,empty){
+    const user=profileInfo.id;
+    try{
+      const rows=await api('GET',null,'/api/drafts');
+      if(!box.isConnected||user!==profileInfo.id)return;
+      for(const row of rows){
+        if(!normalize(row.name).includes(query))continue;
+        const card=el('article','private-draft'),open=link('crear/'+row.id,'draft-open');
+        open.append(el('small','','Borrador privado · '+formatLabel(row.format)),el('strong','',row.name));
+        const remove=button('Eliminar',async()=>{
+          if(!confirm('¿Eliminar el borrador privado de «'+row.name+'»?'))return;
+          remove.disabled=true;
+          try{
+            await api('DELETE',{id:row.id,updated:row.updated},'/api/drafts');
+            try{localStorage.removeItem(draftPrefix(user)+row.id)}catch{}
+            card.remove();
+            if(empty&&!box.childElementCount)empty.hidden=false;
+          }catch(e){remove.disabled=false;alert(e.message)}
+        },'remove-draft');
+        remove.setAttribute('aria-label','Eliminar borrador de '+row.name);
+        card.append(open,remove);box.append(card);
+        if(empty)empty.hidden=true;
+      }
+    }catch(e){if(box.isConnected)box.append(el('p','feedback','No se pudieron cargar los borradores. '+e.message))}
+  }
   function home(){
     const filters=el('div',username?'filters signed':'filters');
     const tabs=new Map(),results=el('div','deck-results');
@@ -1525,7 +1550,12 @@
       }
       const list=decks.filter(d=>(selected===mine?canEdit(d):
         d.format===selected&&(!favorites||d.raw?.favorite)&&(!followed||(d.personal&&d.raw.following)))&&normalize(d.name).includes(query));
-      if(selected===mine)results.append(link('crear','create new-sideboard','Crear sideboard +'));
+      if(selected===mine){
+        const drafts=el('div','private-drafts'),empty=list.length?null:el('p','hint',query?'No se encontraron mazos para esta búsqueda.':'Aquí aparecerán tus Sideboards.');
+        results.append(link('crear','create new-sideboard','Crear sideboard +'),drafts);
+        if(empty)results.append(empty);
+        showPrivateDrafts(drafts,query,empty);
+      }
       else{
         if(favorites&&!username){
           results.append(link('login/favoritos/'+selected.toLowerCase(),'source','Inicia sesión para ver tus favoritos.'));
@@ -1542,7 +1572,7 @@
             y.ratingCount-x.ratingCount||y.views-x.views;
         });
       }
-      if(!list.length)results.append(el('p','hint',query?'No se encontraron mazos para esta búsqueda.':selected===mine?'Aquí aparecerán tus Sideboards.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
+      if(!list.length&&selected!==mine)results.append(el('p','hint',query?'No se encontraron mazos para esta búsqueda.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
         'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
       for(const d of list){
@@ -2232,19 +2262,19 @@
     return open;
   }
 
-  function editor(original,startPlans=false,rivalId){
-    const g=original?structuredClone(original.raw):{name:'',format:'',deck:{main:[],sideboard:[]},plans:{}};
+  function editor(original,startPlans=false,rivalId,privateDraft){
+    const g=privateDraft?structuredClone(privateDraft):original?structuredClone(original.raw):{name:'',format:'',deck:{main:[],sideboard:[]},plans:{}};
     g.plans??={};g.customRivals??=[];
     const selectedPositions=new Map();
-    const invited=new Set();
+    const invited=new Set(privateDraft?.invites);
     const sharing=()=>shareAccess(original,invited,autosave);
     // Keep only editable data here. Never restore an id, owner or rating from storage.
     g.cover??='';
     const fieldsOf=({name,format,cover,deck,plans,customRivals,rivalOrder})=>({name,format,cover,deck,plans,customRivals,rivalOrder});
     let initial=JSON.stringify(fieldsOf(g)),saveControl;
     const editorId=profileInfo.id;
-    const key=draftPrefix(editorId)+(original?.id||'new');
-    const notice=el('div','draft-notice'),status=el('span'),discard=button('Descartar borrador',()=>{
+    const key=draftPrefix(editorId)+(privateDraft?.id||original?.id||'new');
+    const notice=el('div','draft-notice'),status=el('span'),discard=button(privateDraft?'Descartar cambios':'Descartar borrador',()=>{
       if(!confirm('¿Descartar los cambios locales y volver a empezar desde la última versión guardada?'))return;
       try{
         if(localStorage.getItem(key)!==last)throw Error();
@@ -2256,14 +2286,32 @@
     discard.hidden=true;
     notice.hidden=true;
     notice.append(status);
+    function savePrivate(){
+      const control=button('Guardar borrador',async()=>{
+        if(!g.name.trim()||!formats.includes(g.format)||(!g.deck.main.length&&!g.deck.sideboard.length)){
+          alert('Indica el nombre, el formato y añade al menos una carta antes de guardar el borrador.');return;
+        }
+        if(original&&!confirm('Se creará una copia privada independiente. El Sideboard original seguirá publicado. ¿Continuar?'))return;
+        const submitted=last,routeAtSave=location.hash;
+        app.inert=true;control.disabled=true;
+        try{
+          await api(privateDraft?'PUT':'POST',{...fieldsOf(g),id:privateDraft?.id,updated:privateDraft?.updated,inPlans,invites:[...invited]},'/api/drafts');
+          try{if(submitted&&localStorage.getItem(key)===submitted)localStorage.removeItem(key)}catch{}
+          if(location.hash===routeAtSave)location.hash='mis-guias';
+        }catch(e){alert(e.message)}
+        finally{control.disabled=false;app.inert=false}
+      },'save-private');
+      return control;
+    }
     function saveActions(save){
       const actions=el('div','save-actions');
       if(save)actions.append(save);
       actions.append(discard);
+      if(inPlans)actions.append(savePrivate());
       return actions;
     }
     let last=null,recovered=false,inPlans=startPlans;
-    let base=original?.raw.savedAt||0;
+    let base=privateDraft?.updated||original?.raw.savedAt||0;
     function reflectChanges(snapshot){
       const pending=!original||snapshot!==initial;
       discard.hidden=!pending||!last;
@@ -2293,12 +2341,12 @@
           localStorage.removeItem(key);last=null;return;
         }
         if(draft.base!==base){
-          if(!confirm('La versión publicada ha cambiado. ¿Recuperar tu borrador local? Si cancelas, se descartará el borrador.')){
+          if(!confirm('La versión guardada ha cambiado. ¿Recuperar tu borrador local? Si cancelas, se descartará el borrador.')){
             localStorage.removeItem(key);last=null;return;
           }
         }
         Object.assign(g,fieldsOf(draft.data));
-        if(!original&&Array.isArray(draft.invites))for(const id of draft.invites)invited.add(id);
+        if(!original&&Array.isArray(draft.invites)){invited.clear();for(const id of draft.invites)invited.add(id)}
         if(!rivalId)for(const [id,pos] of draft.positions)selectedPositions.set(id,pos);
         if(!original)startPlans=draft.inPlans;
         if(!rivalId&&startPlans)rivalId=draft.rival;
@@ -2326,7 +2374,7 @@
           status.textContent='El borrador cambió en otra pestaña. Recarga antes de continuar.';
           notice.hidden=false;return;
         }
-        if(emptyNewList(data.deck)||snapshot===initial){
+        if(emptyNewList(data.deck)||(snapshot===initial&&(!privateDraft||JSON.stringify([...invited])===JSON.stringify(privateDraft.invites)))){
           if(last)localStorage.removeItem(key);
           last=null;discard.hidden=notice.hidden=true;return;
         }
@@ -2360,7 +2408,7 @@
         const submitted=last,snapshot=JSON.stringify(fieldsOf(g));
         app.inert=true;
         try{
-          const res=await api(original?'PUT':'POST',{id:g.id,invites:original?undefined:[...invited],expectedSavedAt:original?base:undefined,name:g.name,format:g.format,cover:g.cover,customRivals:g.customRivals,rivalOrder:g.rivalOrder,plans:g.plans,deck:g.deck});
+          const res=await api(original?'PUT':'POST',{id:original?.id,draftId:privateDraft?.id,updated:privateDraft?.updated,invites:original?undefined:[...invited],expectedSavedAt:original?base:undefined,name:g.name,format:g.format,cover:g.cover,customRivals:g.customRivals,rivalOrder:g.rivalOrder,plans:g.plans,deck:g.deck});
           try{if(submitted&&localStorage.getItem(key)===submitted)localStorage.removeItem(key)}catch{}
           if(res.sent!=null&&res.sent<invited.size)alert('Sideboard publicado. Algún jugador ya no está entre tus seguidos. Revisa los accesos en Añadir amigos al side.');
           if(original&&Number.isSafeInteger(res.savedAt)){
@@ -2688,6 +2736,7 @@
       actions.append(next);
       if(!original||original.mine)actions.append(sharing());
       else app.append(sharing());
+      actions.append(savePrivate());
       header.append(saveActions(original?saveButton(msg,validateList):null));
       app.append(drawer,tools);
       imports.append(templates,paste);
@@ -2703,6 +2752,7 @@
       const save=saveButton(msg);
       const head=el('div','row edit-head');
       const navigation=el('div','actions edit-navigation');
+      if(privateDraft)navigation.append(back());
       if(original){
         const backToDeck=link(original.id,'back','← Volver al Sideboard');
         backToDeck.onclick=e=>{
@@ -3057,10 +3107,10 @@
         picker.scrollTop+=rect.top-box.top+(rect.height-picker.clientHeight)/2;
       }
     }
-    if(startPlans&&recovered){
+    if(startPlans&&(recovered||privateDraft)){
       try{checkDeck(g.deck);if(!g.name.trim()||!g.cover)startPlans=false}catch{startPlans=false}
     }
-    if(startPlans)planStep();else if(!original&&!recovered)setupStep();else listStep();
+    if(startPlans)planStep();else if(!original&&!recovered&&!privateDraft)setupStep();else listStep();
   }
   const signature = {
   "boros-energy": "Guide of Souls",
@@ -4149,6 +4199,16 @@
       sortBy=step==='favoritos'?'favorites':step==='seguidos'||part==='seguidos'?'following':step==='visitas'?'views':'rating';
     }
     else if(restoring!==true&&!id){selected='Modern';sortBy='rating'}
+    if(id==='crear'&&part?.startsWith('draft-')){
+      const pending=el('p','hint','Abriendo borrador privado…');app.append(pending);
+      try{
+        const draft=await api('GET',null,'/api/drafts?id='+encodeURIComponent(part));
+        if(revision!==navigation)return;
+        editor(null,draft.inPlans,undefined,draft);
+        document.title='Borrador privado | EasySideboard';window.scrollTo(0,0);
+      }catch(e){if(revision===navigation)pending.replaceWith(link('mis-guias','back','← Mis Sideboards'),el('p','feedback',e.message))}
+      return;
+    }
     if(id==='crear'||id==='editar'){
       const original=decks.find(d=>canEdit(d)&&d.id===part);
       if(id==='editar'&&!original){app.append(link('mis-guias','back','← Mis Sideboards'),el('p','','No puedes editar este Sideboard.'));return}

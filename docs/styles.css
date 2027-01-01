@@ -1633,3 +1633,30 @@ button.favorite-star:hover::before{transform:scale(1.12)}
  dialog button[data-dialog-close]::before{content:'';width:16px;height:16px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2 2l12 12M14 2L2 14'/%3E%3C/svg%3E") center/contain no-repeat}
  dialog button[data-dialog-close]:focus-visible{outline:2px solid var(--acid)}
 }
+
+.private-drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin:12px 0}
+.private-drafts:empty{display:none}
+.private-draft{display:flex;align-items:center;padding:10px 14px;gap:12px;background:#111610;border:1px dashed #64784b;border-radius:var(--button-radius)}
+.draft-open{flex:1;min-width:0;display:grid;gap:6px;overflow-wrap:anywhere}
+.draft-open small,.save-private{color:var(--acid)}
+.draft-open strong{font:22px Anton,system-ui}
+.remove-draft{color:#ff9797;padding:10px 0}
+.edit-head .save-private{font:600 12px/20px system-ui;letter-spacing:0;padding:1px 0;background:none;border:0;text-transform:none;text-decoration:underline;text-underline-offset:3px}
+.save-actions .save-private{grid-row:2}
+.save-actions .draft-discard{grid-row:3}
+html:has(.edit-head .draft-discard:not([hidden])){--editor-bar:100px}
+@media(min-width:901px){
+ .edit-head .edit-navigation:has(.next-matchups){display:grid;grid-template-columns:auto auto auto;gap:2px 10px}
+ .edit-navigation .save-private{grid-area:2/2}
+ .edit-navigation .next-matchups{grid-area:1/2}
+ html:has(.edit-navigation .save-private){--editor-bar:82px}
+}
+@media(max-width:900px){
+ html:has(.edit-head .save-private){--editor-bar:104px}
+ html:has(.edit-head .save-actions .save-private):has(.draft-discard:not([hidden])){--editor-bar:128px}
+ .edit-head .edit-navigation button.save-private{grid-area:3/1;height:22px;padding:0;min-height:0}
+ .edit-head:not(:has(.save-actions>.create))>.save-actions{grid-area:3/1/4/-1;min-width:max-content}
+ .edit-head:not(:has(.save-actions>.create)) .edit-navigation button.save-private{justify-self:start;width:auto;z-index:1}
+ .edit-head:not(:has(.save-actions>.create))>.save-actions .draft-discard{grid-row:1;white-space:nowrap}
+ .edit-head:has(.save-private) .save-private{font-size:clamp(10px,2.7vw,12px);white-space:nowrap}
+}

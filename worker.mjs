@@ -60,7 +60,7 @@ async function readBody(req,limit){
  }catch{}finally{reader.releaseLock()}
  return fail('Solicitud no válida.');
 }
-const bodyLimit=path=>path==='admin/banner'?1250000:path==='guides'?225000:
+const bodyLimit=path=>path==='admin/banner'?1250000:['guides','drafts'].includes(path)?225000:
  ['avatar','register','profile'].includes(path)?90000:16384;
 const clock=env=>typeof env.clock==='function'?env.clock():Date.now();
 function securityEvents(env){
@@ -174,7 +174,8 @@ async function normalizeJPEG(value,banner,env){
   return stripJPEG(btoa(output),banner);
  }catch{return}
 }
-function cleanGuide(g){
+const validInvites=ids=>Array.isArray(ids)&&ids.length<=30&&ids.every(x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x));
+function cleanGuide(g,draft=false){
  if(typeof g?.name!=='string'||!g.name.trim()||g.name.length>60||!['Modern','Modern15','Legacy','Standard','Pauper','Pioneer','Premodern'].includes(g.format))return;
  const deck={},plans={};
  function cards(rows,source){
@@ -197,8 +198,11 @@ function cleanGuide(g){
  const sum=rows=>rows.reduce((s,c)=>s+c.quantity,0);
  try{
   for(const z of ['main','sideboard'])deck[z]=cards(g.deck[z]);
-  if(sum(deck.main)<60||sum(deck.main)>250||sum(deck.sideboard)>15)return;
-  if(![...deck.main,...deck.sideboard].some(c=>c.name===g.cover))return;
+  if((draft?!deck.main.length&&!deck.sideboard.length:sum(deck.main)<60)||sum(deck.main)>250||sum(deck.sideboard)>15)return;
+  if(![...deck.main,...deck.sideboard].some(c=>c.name===g.cover)){
+   if(!draft)return;
+   g.cover='';
+  }
   const ids=new Set();
   const customRivals=(g.customRivals??[]).map(({id,name,cover})=>{
    if(typeof id!=='string'||!/^custom-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||ids.has(id))throw Error();
@@ -207,10 +211,11 @@ function cleanGuide(g){
    return {id,name:name.trim(),cover:cover.trim()};
   });
   function changes(p){
+   if(draft&&p===null)return null;
    if('play' in p||'draw' in p)throw Error();
-   const incoming=cards(p.in,deck.sideboard),out=cards(p.out,deck.main);
+   const incoming=cards(p.in,draft?null:deck.sideboard),out=cards(p.out,draft?null:deck.main);
    const delta=sum(incoming)-sum(out);
-   if(sum(deck.main)+delta<60||sum(deck.sideboard)-delta>15)throw Error();
+   if(!draft&&(sum(deck.main)+delta<60||sum(deck.sideboard)-delta>15))throw Error();
    return {in:incoming,out};
   }
   const standardId=new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$');
@@ -294,7 +299,7 @@ async function handle(req,db,url,pages,env,events){
   st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
  ];
  const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
- if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/feedback','profile'].includes(path)){
+ if(method!=='GET'&&['members','guides','drafts','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/feedback','profile'].includes(path)){
   const limit=['members','avatar','admin/banner','feedback/thread','admin/feedback','profile'].includes(path)?30:300;
   const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
@@ -470,6 +475,7 @@ async function handle(req,db,url,pages,env,events){
    st('DELETE FROM votes WHERE voter=?',user),
    st('DELETE FROM ratings WHERE voter=?',user),
    st('DELETE FROM follows WHERE follower=? OR followed=?',user,user),
+   st('DELETE FROM private_drafts WHERE owner=?',user),
    st('DELETE FROM guides WHERE owner=?',user),
    st('DELETE FROM accounts WHERE owner=?',user),
    st('UPDATE site_visits SET owner=NULL WHERE owner=?',user),
@@ -780,6 +786,35 @@ async function handle(req,db,url,pages,env,events){
   const {results}=await st('SELECT id FROM guides WHERE owner=? ORDER BY created DESC,id DESC LIMIT 80',target.owner).all();
   return json({following:body.follow,ids:results.map(g=>g.id)});
  }
+ if(path==='drafts'){
+  const stale=()=>fail('El borrador ha cambiado o ya no está disponible. Vuelve a Mis sideboards.',409);
+  if(method==='GET'){
+   if(id){
+    const row=await one('SELECT payload,updated FROM private_drafts WHERE owner=? AND id=?',owner,id);
+    return row?json({...JSON.parse(row.payload),id,updated:row.updated}):fail('Borrador no encontrado.',404);
+   }
+   const rows=await st("SELECT id,updated,json_extract(payload,'$.name') AS name,json_extract(payload,'$.format') AS format FROM private_drafts WHERE owner=? ORDER BY updated DESC,id",owner).all();
+   return json(rows.results);
+  }
+  if(method!=='POST'&&(typeof id!=='string'||!Number.isSafeInteger(body.updated)))return fail('Versión no válida.');
+  if(method==='DELETE'){
+   return await one('DELETE FROM private_drafts WHERE owner=? AND id=? AND updated=? RETURNING id',owner,id,body.updated)?json({ok:true}):stale();
+  }
+  if(method==='POST'||method==='PUT'){
+   const data=cleanGuide(body,true),invites=body.invites??[];
+   if(!data||!validInvites(invites))return fail('Revisa el nombre, formato y cartas del borrador.');
+   const payload=JSON.stringify({...data,invites,inPlans:body.inPlans===true});
+   if(method==='PUT'){
+    const updated=Math.max(now,body.updated+1);
+    return await one('UPDATE private_drafts SET payload=?,updated=? WHERE owner=? AND id=? AND updated=? RETURNING id',payload,updated,owner,id,body.updated)?json({id,updated}):stale();
+   }
+   // Quota and insert are one SQLite write, including simultaneous saves from different devices.
+   const created=await one(`INSERT INTO private_drafts(owner,id,payload,updated)
+    SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM private_drafts WHERE owner=?)<2 RETURNING id,updated`,
+    owner,'draft-'+crypto.randomUUID(),payload,now,owner);
+   return created?json(created,201):fail('Ya tienes 2 borradores. Borra uno en Mis sideboards para guardar otro.',409);
+  }
+ }
  if(path==='guides'){
   if(method==='GET'){
    const {results}=await st(`SELECT id,payload,created FROM guides WHERE owner=? ${cursor?'AND (created,id)<(?,?)':''}
@@ -816,16 +851,22 @@ async function handle(req,db,url,pages,env,events){
    }
    const newId='u-'+crypto.randomUUID();
    const invites=body.invites??[];
-   if(!Array.isArray(invites)||invites.length>30||!invites.every(x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x)))return fail('Invitaciones no válidas.');
-   const create=st('INSERT INTO guides(owner,id,payload,created) VALUES(?,?,?,?)',owner,newId,JSON.stringify(g),now);
-   if(invites.length){
-    const [,sent]=await db.batch([create,st(`INSERT INTO guide_members(invitation,guide,recipient,created)
-     SELECT 'invite-'||lower(hex(randomblob(16))),?,p.owner,? FROM follows f JOIN profiles p ON p.owner=f.followed
-     WHERE f.follower=? AND p.public_id IN (SELECT value FROM json_each(?))`,newId,now,owner,JSON.stringify(invites))]);
-    return json({id:newId,sent:sent.meta?.changes??sent.changes},201);
-   }
-   await create.run();
-   return json({id:newId},201);
+   if(!validInvites(invites))return fail('Invitaciones no válidas.');
+   const publishing=body.draftId!==undefined;
+   if(publishing&&(typeof body.draftId!=='string'||!Number.isSafeInteger(body.updated)))return fail('Borrador no válido.');
+   const ops=[publishing?st(`INSERT INTO guides(owner,id,payload,created)
+     SELECT owner,?,?,? FROM private_drafts WHERE owner=? AND id=? AND updated=?`,
+     newId,JSON.stringify(g),now,owner,body.draftId,body.updated):
+     st('INSERT INTO guides(owner,id,payload,created) VALUES(?,?,?,?)',owner,newId,JSON.stringify(g),now)];
+   if(invites.length)ops.push(st(`INSERT INTO guide_members(invitation,guide,recipient,created)
+     SELECT 'invite-'||lower(hex(randomblob(16))),g.id,p.owner,? FROM follows f JOIN profiles p ON p.owner=f.followed
+     JOIN guides g ON g.id=? AND g.owner=f.follower
+     WHERE f.follower=? AND p.public_id IN (SELECT value FROM json_each(?))`,now,newId,owner,JSON.stringify(invites)));
+   if(publishing)ops.push(st('DELETE FROM private_drafts WHERE owner=? AND id=? AND updated=?',owner,body.draftId,body.updated));
+   if(ops.length===1){await ops[0].run();return json({id:newId},201)}
+   const [created,sent]=await db.batch(ops);
+   if(!(created.meta?.changes??created.changes))return fail('El borrador ha cambiado o ya se ha publicado. Revisa Mis sideboards.',409);
+   return json({id:newId,sent:invites.length?(sent.meta?.changes??sent.changes):0},201);
   }
  }
  return fail('Ruta no encontrada.',404);

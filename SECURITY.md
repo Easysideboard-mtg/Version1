@@ -63,3 +63,9 @@ El límite de Web Crypto del proveedor puede diferir del de workerd local. Ante 
 ## Ediciones de cartas
 
 El selector consulta Scryfall con el nombre de la carta. Solo se guardan el identificador de impresión, la colección y el número de coleccionista como parte del mazo público. La aplicación construye las rutas de imágenes y enlaces con dominios fijos.
+
+## Borradores privados de cuenta
+
+Aplicar 0023_private_drafts antes de activar la API y el cliente. La tabla es independiente de guides. Si se revierte la aplicación, conservar la tabla para recuperar el trabajo. Antes de reactivar una versión anterior, revisar el borrado de cuentas para evitar datos huérfanos.
+
+Los borradores guardados a petición del usuario son privados, hasta dos por cuenta. Se conservan hasta que su propietario los elimina, los publica o se elimina la cuenta. Las invitaciones nuevas se envían únicamente al publicar. La publicación y la eliminación del borrador se confirman en la misma transacción. La recuperación automática de cambios locales es independiente y mantiene la política de ES-07.

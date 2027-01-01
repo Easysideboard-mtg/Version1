@@ -28,6 +28,7 @@ db.exec(read('drizzle/0019_suggestions.sql','utf8'));
 db.exec(read('drizzle/0020_post_likes.sql','utf8'));
 db.exec(read('drizzle/0021_feedback_replies.sql','utf8'));
 db.exec(read('drizzle/0022_feedback_threads.sql','utf8'));
+db.exec(read('drizzle/0023_private_drafts.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -706,7 +707,7 @@ assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
 await visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
 const directSave=btn('Guardar cambios');
-assert.deepEqual(by('div').find(n=>n.className==='actions edit-navigation').c.slice(1).map(n=>n.textContent),['Editar emparejamientos','Añadir amigos al side']);
+assert.deepEqual(by('div').find(n=>n.className==='actions edit-navigation').c.slice(1).map(n=>n.textContent),['Editar emparejamientos','Añadir amigos al side','Guardar borrador']);
 assert.equal(root.c.find(n=>n.className==='row edit-head').c.at(-1).c[0],directSave);
 by('input')[0].value='';await directSave.onclick();
 assert(!directSave.disabled);

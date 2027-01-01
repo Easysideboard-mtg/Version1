@@ -130,6 +130,36 @@ assert.equal(image.headers.get('X-Content-Type-Options'),'nosniff');
 console.log('Body boundaries, malformed input, JPEG limits and binding adapter OK');
 
 const g={name:'Local',format:'Modern',cover:'Forest',plans:{},deck:{main:[{name:'Forest',quantity:60}],sideboard:[]}};
+{
+ const partial={...g,cover:'',deck:{main:[{name:'Forest',quantity:1}],sideboard:[]},plans:{'mod-p01':{play:null,draw:{in:[],out:[]},note:'Privado'}}};
+ assert.equal((await call('drafts')).status,401);
+ const first=await value('drafts',active,partial);
+ const race=await Promise.all([call('drafts',active,g),call('drafts',active,g)]);
+ assert.deepEqual(race.map(r=>r.status).sort(),[201,409]);
+ const second=await race.find(r=>r.ok).json();
+ assert.equal((await value('drafts',active)).length,2);
+ assert.equal((await value('drafts?id='+first.id,active)).plans['mod-p01'].note,'Privado');
+ assert.deepEqual(await value('drafts',admin),[]);
+ assert.equal((await call('drafts?id='+first.id,admin)).status,404);
+ for(const method of ['PUT','DELETE'])assert.equal((await call('drafts',admin,{...g,...first},method)).status,409);
+ assert.equal((await value('guides',active)).length,0);
+ assert(!(await value('community')).some(d=>d.name===g.name));
+ const edit=await value('drafts',active,{...g,...first},'PUT');
+ assert.equal((await call('drafts',active,{...g,...first},'PUT')).status,409);
+ assert.equal((await call('guides',active,{...partial,draftId:first.id,updated:edit.updated})).status,400);
+ const publish={...g,draftId:edit.id,updated:edit.updated};
+ assert.equal((await call('guides',admin,publish)).status,409);
+ assert.equal((await call('guides',active,{...publish,updated:first.updated})).status,409);
+ assert.equal((await value('drafts',active)).length,2);
+ const published=await value('guides',active,publish);
+ assert.equal((await call('guides',active,publish)).status,409);
+ assert.equal((await value('guides',active)).length,1);
+ assert.equal((await value('drafts',active)).length,1);
+ await value('guides',active,{id:published.id},'DELETE');
+ await value('drafts',active,second,'DELETE');
+ assert.deepEqual(await value('drafts',active),[]);
+ console.log('Private drafts: quota, isolation, unfinished plans, conflict checks, delete and atomic publish OK');
+}
 for(let i=0;i<11;i++)await value('guides',active,{...g,name:'Local '+i});
 await value('guides',admin,{...g,name:'Other'});
 const privateName=randomUUID();
