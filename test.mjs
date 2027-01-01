@@ -629,7 +629,7 @@ btn('Cancelar').onclick();
  assert.deepEqual([...url.searchParams.keys()],['deckname','deckmain','deckside']);
  assert.deepEqual(await api('GET',null,'/api/profile'),before);
 }
-assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Añadir amigos al side','Ver lista']);
+assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.flatMap(n=>n.className==='list-links'?n.c:[n]).map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Añadir amigos al side','Ver lista','Editar lista']);
 {
  const savedFetch=global.fetch;
  try{

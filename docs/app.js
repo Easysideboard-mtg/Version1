@@ -22,6 +22,12 @@
   function button(label,fn,cls='list'){
     const b=el('button',cls,label);b.type='button';b.onclick=fn;return b;
   }
+  function dialogClose(dialog,label,cls){
+    const close=button(label,()=>dialog.close(),cls);
+    close.setAttribute('aria-label','Cerrar');
+    close.setAttribute('data-dialog-close','');
+    return close;
+  }
   function external(a){
     a.target='_blank';a.rel='noopener noreferrer';return a;
   }
@@ -451,7 +457,7 @@
       }
     }
     const actions=el('div','actions');
-    actions.append(button('Cancelar',()=>dialog.close()),remove,save);
+    actions.append(dialogClose(dialog,'Cancelar'),remove,save);
     dialog.setAttribute('aria-label','Foto de perfil');
     dialog.append(el('h2','','Foto de perfil'),el('p','hint','Tu foto será pública. JPG, PNG o WebP de hasta 30 MB.'),picker,msg,actions);
     dialog.onclose=()=>dialog.remove();
@@ -811,7 +817,7 @@
     const dialog=el('dialog','rival-dialog feedback-dialog'),form=el('form');
     const title=el('h2','',side?'Sugerir cambios':'Feedback y errores'),label=el('label','','Tu mensaje'),input=el('textarea');
     const status=el('p','hint'),actions=el('div','actions');
-    const cancel=button('Cancelar',()=>dialog.close()),send=el('button','create','Enviar');
+    const cancel=dialogClose(dialog,'Cancelar'),send=el('button','create','Enviar');
     dialog.setAttribute('aria-label',title.textContent);
     input.placeholder=side?'¿Qué cambiarías en la lista o en sus emparejamientos?':'¿Qué mejorarías? Si encontraste un error, cuéntanos qué pasó y en qué pantalla.';
     input.required=!!username;input.maxLength=2000;input.rows=5;input.value=side?'':pendingFeedback;if(!side)pendingFeedback='';
@@ -1059,7 +1065,7 @@
         '¿Borrar «'+guide.name+'» de '+user.name+'? La cuenta y sus demás Sideboards se conservarán.':
         'Se eliminarán la cuenta de '+user.name+', todos sus Sideboards ('+user.guides.length+'), sus valoraciones y sus seguimientos.'),
         el('p','hint','Esta acción es irreversible.'));
-      const actions=el('div','actions'),cancel=button('Cancelar',()=>dialog.close()),submit=el('button','admin-delete',heading);
+      const actions=el('div','actions'),cancel=dialogClose(dialog,'Cancelar'),submit=el('button','admin-delete',heading);
       const error=el('p','feedback');
       error.setAttribute('role','alert');
       let input;
@@ -1127,7 +1133,7 @@
     const dialog=el('dialog','decklist-dialog');
     dialog.setAttribute('aria-label','Opción no disponible');
     dialog.append(el('p','','Esta opción no está disponible en la fase beta. dispondremos de esta opción en el futuro, gracias por tu paciencia'),
-      button('Entendido',()=>dialog.close(),'create'));
+      dialogClose(dialog,'Entendido','create'));
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
@@ -1275,7 +1281,7 @@
         if(!preview.hidden)showArt(preview,choice);
       };
       const actions=el('div','actions'),save=el('button','create','Guardar cambios');
-      const cancel=button('Cancelar',()=>dialog.close());
+      const cancel=dialogClose(dialog,'Cancelar');
       actions.append(cancel,save);
       form.append(el('h2','',edit.title),label,options,preview,error,actions);
       form.onsubmit=async e=>{
@@ -2166,7 +2172,7 @@
       dialog.setAttribute('aria-label','Añadir amigos al side');
       message.setAttribute('role','status');
       dialog.append(title,el('p','hint',original?'Quienes acepten podrán editar la lista y los emparejamientos.':'Las invitaciones se enviarán al publicar. Quienes acepten podrán editar la lista y los emparejamientos.'),
-        search,content,message,button('Listo',()=>dialog.close(),'create'));
+        search,content,message,dialogClose(dialog,'Listo','create'));
       dialog.onclose=()=>dialog.remove();
       document.body.append(dialog);dialog.showModal();
       try{
@@ -2444,7 +2450,7 @@
         const cards=coverNames(),dialog=el('dialog','print-dialog cover-dialog');
         const bar=el('div','print-heading'),grid=el('div','print-grid');
         dialog.setAttribute('aria-label','Elegir portada del mazo');
-        bar.append(el('h2','','Elige la portada'),button('Cerrar ×',()=>dialog.close(),'list'));
+        bar.append(el('h2','','Elige la portada'),dialogClose(dialog,'Cerrar ×','list'));
         dialog.append(bar,grid);
         if(!cards.length)dialog.append(el('p','hint','Añade cartas a la lista para elegir una portada.'));
         for(const n of cards){
@@ -2545,7 +2551,7 @@
         controls.append(step(-1),count,plus,button('Elegir versión',()=>{
           dialog.close();editPrint(c.name,printing);
         }));
-        dialog.append(button('Cerrar ×',()=>dialog.close(),'stack-close'),fullCard(c.name,printing),controls);
+        dialog.append(dialogClose(dialog,'Cerrar ×','stack-close'),fullCard(c.name,printing),controls);
         dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
         dialog.onclose=()=>dialog.remove();
         document.body.append(dialog);dialog.showModal();
@@ -2698,7 +2704,7 @@
       const head=el('div','row edit-head');
       const navigation=el('div','actions edit-navigation');
       if(original){
-        const backToDeck=link(original.id,'list','← Volver al Sideboard');
+        const backToDeck=link(original.id,'back','← Volver al Sideboard');
         backToDeck.onclick=e=>{
           if(!last&&JSON.stringify(fieldsOf(g))!==initial&&!confirm("No se pudo guardar el borrador. ¿Salir y perder los cambios?"))e.preventDefault();
         };
@@ -2806,7 +2812,7 @@
         };
         card.oninput();
         const actions=el('div','actions');
-        actions.append(button('Cancelar',()=>dialog.close()),el('button','create',existing?'Guardar rival':'Añadir rival'));
+        actions.append(dialogClose(dialog,'Cancelar'),el('button','create',existing?'Guardar rival':'Añadir rival'));
         form.append(el('h2','',title),nameLabel,cardLabel,preview,error,actions);
         form.onsubmit=e=>{
           e.preventDefault();
@@ -2931,8 +2937,8 @@
           showChallenge(challengeSnapshot[g.format]||[]);
           challengeData.then(showChallenge);
         }
-        toolbar.append(heading,buttons);
-        right.append(toolbar,notes,selector);
+        toolbar.append(heading,buttons,selector,notes);
+        right.append(toolbar);
         if(g.customRivals.includes(enemy)){
           const actions=el('div','actions');
           actions.append(button('Editar rival',()=>rivalDialog(enemy)),button('Eliminar rival',()=>{
@@ -3178,7 +3184,7 @@
     hideCard();
     const modal=el('dialog','print-dialog'),top=el('div','print-heading');
     const status=el('p','hint'),grid=el('div','print-grid'),controller=new AbortController();
-    const close=button('Cerrar ×',()=>modal.close(),'list');
+    const close=dialogClose(modal,'Cerrar ×','list');
     const reset=button('Usar versión predeterminada',()=>{modal.close();apply(null)},'list');
     const more=button('Ver más versiones',load,'list');
     const search=el('input','print-search'),options=[];
@@ -3296,7 +3302,7 @@
     label.append(name);
     const actions=el('div','actions'),save=el('button','create','Guardar copia'),msg=el('p','feedback');
     msg.setAttribute('role','status');
-    actions.append(button('Cancelar',()=>dialog.close()),save);
+    actions.append(dialogClose(dialog,'Cancelar'),save);
     form.append(el('h2','',title),label,el('p','hint','La copia será pública con tu alias. Los cambios que hagas no afectarán al original.'),msg,actions);
     form.onsubmit=async e=>{
       e.preventDefault();
@@ -3564,7 +3570,7 @@
     const actions=el('div','actions');
     const submit=el('button','create','Exportar lista');
     submit.type='submit';
-    actions.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'),submit);
+    actions.append(dialogClose(dialog,'Cancelar','pdf-cancel'),submit);
     form.append(actions);
     form.onsubmit=e=>{
       e.preventDefault();
@@ -3611,7 +3617,7 @@
       },'pdf-option');
       dialog.append(option);
     }
-    dialog.append(button('Cancelar',()=>dialog.close(),'pdf-cancel'));
+    dialog.append(dialogClose(dialog,'Cancelar','pdf-cancel'));
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);dialog.showModal();
   }
@@ -3819,7 +3825,6 @@
     }
     title.append(ratingBox(d));
     row.append(title);
-    if(canEdit(d))row.append(link('editar/'+d.id,'create','Editar lista'));
     const input=el('input');
     input.type='search';
     input.placeholder='Buscar rival…';
@@ -3830,6 +3835,8 @@
     pair.append(shareButton(d,true),sideIcon(link('comparar/'+d.id,'list compare-action','Comparar'),'compare'),
       sideIcon(button('Duplicar en mi perfil',()=>duplicateSideboard(d)),'duplicate'));
     const viewList=link(d.id+'/lista','list','Ver lista');
+    const listLinks=canEdit(d)?el('div','list-links'):viewList;
+    if(listLinks!==viewList)listLinks.append(viewList,link('editar/'+d.id,'create','Editar lista'));
     if(d.personal&&!d.mine){
       const error=el('small','favorite-error');
       error.setAttribute('role','status');
@@ -3854,7 +3861,7 @@
       }
       paintFavorite();
       const suggest=button('Sugerir cambios',()=>feedbackDialog(d),'list suggest-changes');
-      pair.append(star,viewList,suggest,error);
+      pair.append(star,listLinks,suggest,error);
     }else{
       if(d.mine){
         pair.append(shareAccess(d,new Set(),null,true));
@@ -3866,7 +3873,7 @@
           pair.append(saved);
         }
       }
-      pair.append(viewList);
+      pair.append(listLinks);
     }
     if(!visited.has(d.id)){
       visited.add(d.id);
@@ -3998,8 +4005,7 @@
       if(!touch&&matchMedia('(any-hover: hover)').matches)return;
       e.preventDefault();
       const dialog=el('dialog','card-dialog');
-      const close=el('button','','Cerrar ×');
-      close.onclick=()=>dialog.close();
+      const close=dialogClose(dialog,'Cerrar ×','');
       dialog.append(close,fullCard(c.name,c.printing),cardLink(c.name,'source','Ver en Scryfall ↗',c.printing));
       dialog.onclick=ev=>{if(ev.target===dialog)dialog.close()};
       dialog.onclose=()=>dialog.remove();
