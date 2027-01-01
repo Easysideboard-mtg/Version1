@@ -1634,13 +1634,7 @@ button.favorite-star:hover::before{transform:scale(1.12)}
  dialog button[data-dialog-close]:focus-visible{outline:2px solid var(--acid)}
 }
 
-.private-drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin:12px 0}
-.private-drafts:empty{display:none}
-.private-draft{display:flex;align-items:center;padding:10px 14px;gap:12px;background:#111610;border:1px dashed #64784b;border-radius:var(--button-radius)}
-.draft-open{flex:1;min-width:0;display:grid;gap:6px;overflow-wrap:anywhere}
-.draft-open small,.save-private{color:var(--acid)}
-.draft-open strong{font:22px Anton,system-ui}
-.remove-draft{color:#ff9797;padding:10px 0}
+.save-private{color:var(--acid)}
 .edit-head .save-private{font:600 12px/20px system-ui;letter-spacing:0;padding:1px 0;background:none;border:0;text-transform:none;text-decoration:underline;text-underline-offset:3px}
 .save-actions .save-private{grid-row:2}
 .save-actions .draft-discard{grid-row:3}

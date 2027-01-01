@@ -793,8 +793,13 @@ async function handle(req,db,url,pages,env,events){
     const row=await one('SELECT payload,updated FROM private_drafts WHERE owner=? AND id=?',owner,id);
     return row?json({...JSON.parse(row.payload),id,updated:row.updated}):fail('Borrador no encontrado.',404);
    }
-   const rows=await st("SELECT id,updated,json_extract(payload,'$.name') AS name,json_extract(payload,'$.format') AS format FROM private_drafts WHERE owner=? ORDER BY updated DESC,id",owner).all();
-   return json(rows.results);
+   const rows=await st('SELECT id,updated,payload FROM private_drafts WHERE owner=? ORDER BY updated DESC,id LIMIT 2',owner).all();
+   return json(rows.results.map(({id,updated,payload})=>{
+    const draft=JSON.parse(payload),{main,sideboard}=draft.deck;
+    const cover=draft.cover||main[0]?.name||sideboard[0]?.name;
+    const coverPrint=[...main,...sideboard].find(c=>c.name===cover&&c.printing)?.printing.id;
+    return {id,updated,name:draft.name,format:draft.format,cover,coverPrint,planCount:Object.keys(draft.plans).length};
+   }));
   }
   if(method!=='POST'&&(typeof id!=='string'||!Number.isSafeInteger(body.updated)))return fail('Versión no válida.');
   if(method==='DELETE'){

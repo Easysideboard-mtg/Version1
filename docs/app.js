@@ -1415,30 +1415,58 @@
     };
   }
   const baseDeckCount=decks.length;
-  async function showPrivateDrafts(box,query,empty){
+  function draftSide(row){
+    const raw={...row,mine:true,author:username,authorId:profileInfo.id,avatar:profileInfo.avatar};
+    if(raw.deck&&!raw.cover)raw.cover=raw.deck.main[0]?.name||raw.deck.sideboard[0]?.name;
+    const d=guide(raw);
+    d.privateDraft=true;
+    // A work in progress can have just one of the two positions filled.
+    for(const m of d.data.matchups)if(isSplit(m)){
+      for(const key of positions)m[key]??={pending:true,in:[],out:[]};
+    }
+    return d;
+  }
+  function libraryCard(d){
+    const a=d.personal?el('article','hero'):link(d.id,'hero');
+    if(d.personal){
+      const open=link(d.id,'open-guide');
+      open.setAttribute('aria-label',d.name);a.append(open);
+    }
+    const illustration=el('span','preview-art');
+    illustration.style.backgroundImage='url("'+d.art+'")';
+    const box=el('div');
+    if(d.personal)box.append(el('span','badge',formatLabel(d.format)+(d.privateDraft?' · Borrador privado':d.raw?.shared?' · Compartido':'')));
+    box.append(el('h2','',templateTitle(d)));
+    if(d.personal){
+      const byline=el('p','','Creado por ');
+      byline.append(credits(d));
+      box.append(byline,d.privateDraft?el('p','preview-summary',d.raw.planCount===1?'1 emparejamiento':d.raw.planCount+' emparejamientos'):deckSummary(d.raw));
+    }
+    else{
+      const stats=deckStats(d);
+      box.append(el('p','',total(d.data.deck.main)+' mainboard · '+total(d.data.deck.sideboard)+' sideboard'));
+      box.append(deckSummary(stats));
+    }
+    a.append(box,illustration);return a;
+  }
+  async function showPrivateDrafts(grid,query,empty){
     const user=profileInfo.id;
     try{
       const rows=await api('GET',null,'/api/drafts');
-      if(!box.isConnected||user!==profileInfo.id)return;
-      for(const row of rows){
-        if(!normalize(row.name).includes(query))continue;
-        const card=el('article','private-draft'),open=link('crear/'+row.id,'draft-open');
-        open.append(el('small','','Borrador privado · '+formatLabel(row.format)),el('strong','',row.name));
-        const remove=button('Eliminar',async()=>{
-          if(!confirm('¿Eliminar el borrador privado de «'+row.name+'»?'))return;
-          remove.disabled=true;
-          try{
-            await api('DELETE',{id:row.id,updated:row.updated},'/api/drafts');
-            try{localStorage.removeItem(draftPrefix(user)+row.id)}catch{}
-            card.remove();
-            if(empty&&!box.childElementCount)empty.hidden=false;
-          }catch(e){remove.disabled=false;alert(e.message)}
-        },'remove-draft');
-        remove.setAttribute('aria-label','Eliminar borrador de '+row.name);
-        card.append(open,remove);box.append(card);
-        if(empty)empty.hidden=true;
-      }
-    }catch(e){if(box.isConnected)box.append(el('p','feedback','No se pudieron cargar los borradores. '+e.message))}
+      if(!grid.isConnected||user!==profileInfo.id)return;
+      const cards=rows.filter(row=>normalize(row.name).includes(query)).map(row=>libraryCard(draftSide(row)));
+      grid.prepend(...cards);
+      if(empty&&cards.length)empty.hidden=true;
+    }catch(e){if(grid.isConnected)grid.prepend(el('p','feedback','No se pudieron cargar los borradores. '+e.message))}
+  }
+  async function deleteDraft(d){
+    if(!confirm('¿Eliminar el borrador privado de «'+d.name+'»?'))return;
+    const key=draftPrefix(profileInfo.id)+d.id;
+    try{
+      await api('DELETE',{id:d.id,updated:d.raw.updated},'/api/drafts');
+      try{localStorage.removeItem(key)}catch{}
+      location.hash='mis-guias';
+    }catch(e){alert(e.message)}
   }
   function home(){
     const filters=el('div',username?'filters signed':'filters');
@@ -1551,10 +1579,10 @@
       const list=decks.filter(d=>(selected===mine?canEdit(d):
         d.format===selected&&(!favorites||d.raw?.favorite)&&(!followed||(d.personal&&d.raw.following)))&&normalize(d.name).includes(query));
       if(selected===mine){
-        const drafts=el('div','private-drafts'),empty=list.length?null:el('p','hint',query?'No se encontraron mazos para esta búsqueda.':'Aquí aparecerán tus Sideboards.');
-        results.append(link('crear','create new-sideboard','Crear sideboard +'),drafts);
+        const empty=list.length?null:el('p','hint',query?'No se encontraron mazos para esta búsqueda.':'Aquí aparecerán tus Sideboards.');
+        results.append(link('crear','create new-sideboard','Crear sideboard +'));
         if(empty)results.append(empty);
-        showPrivateDrafts(drafts,query,empty);
+        showPrivateDrafts(grid,query,empty);
       }
       else{
         if(favorites&&!username){
@@ -1575,29 +1603,7 @@
       if(!list.length&&selected!==mine)results.append(el('p','hint',query?'No se encontraron mazos para esta búsqueda.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
         'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
-      for(const d of list){
-        const a=d.personal?el('article','hero'):link(d.id,'hero');
-        if(d.personal){
-          const open=link(d.id,'open-guide');
-          open.setAttribute('aria-label',d.name);a.append(open);
-        }
-        const illustration=el('span','preview-art');
-        illustration.style.backgroundImage='url("'+d.art+'")';
-        const box=el('div');
-        if(d.personal)box.append(el('span','badge',formatLabel(d.format)+(d.raw?.shared?' · Compartido':'')));
-        box.append(el('h2','',templateTitle(d)));
-        if(d.personal){
-          const byline=el('p','','Creado por ');
-          byline.append(credits(d));
-          box.append(byline,deckSummary(d.raw));
-        }
-        else{
-          const stats=deckStats(d);
-          box.append(el('p','',total(d.data.deck.main)+' mainboard · '+total(d.data.deck.sideboard)+' sideboard'));
-          box.append(deckSummary(stats));
-        }
-        a.append(box,illustration);grid.append(a);
-      }
+      for(const d of list)grid.append(libraryCard(d));
     }
   }
   let refreshMetagame,refreshComparison,hideOpponent,metaTimer;
@@ -1681,7 +1687,7 @@
     loading=false;showUser();trackVisit(true);
     app.querySelector('.poster')?.style.setProperty('--site-banner',bannerImage());
     await loadGuides(catalog);
-    if(!location.hash||/^#(u-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar|conversaciones)/.test(location.hash))route(true);
+    if(!location.hash||/^#(u-|draft-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar|conversaciones)/.test(location.hash))route(true);
   }
   function metagame(part,step,encodedName,previousTab){
     const view=['tournaments','winrates'].includes(step)?step:'meta';
@@ -3843,7 +3849,7 @@
     const columns=el('div','stat-columns');
     columns.append(ranking(stats.incoming,'Cartas que entran','IN'),ranking(stats.outgoing,'Cartas que salen','OUT'));
     container.append(columns,ranking(stats.opponents,'Cartas que entran por rival','IN',false));
-    showCommunityStats(d,stats.opponents,position,container);
+    if(!d.privateDraft)showCommunityStats(d,stats.opponents,position,container);
   }
   function opponents(d,statsOpen,previousSection){
     const banner=el('div','hero deck-banner');
@@ -3854,7 +3860,7 @@
     const row=el('div','row');
     banner.append(row);
     const title=el('div');
-    title.append(el('span','badge',formatLabel(d.format)+(d.raw?.shared?' · Compartido':'')),el('h1','',templateTitle(d)));
+    title.append(el('span','badge',formatLabel(d.format)+(d.privateDraft?' · Borrador privado':d.raw?.shared?' · Compartido':'')),el('h1','',templateTitle(d)));
     const authorActions=el('div','author-actions');
     if(d.personal){
       const author=el('div','author-line');
@@ -3882,7 +3888,7 @@
       }
       title.append(author);
     }
-    title.append(ratingBox(d));
+    if(!d.privateDraft)title.append(ratingBox(d));
     row.append(title);
     const input=el('input');
     input.type='search';
@@ -3891,7 +3897,7 @@
     input.value=d.query||'';
     const grid=el('div','grid');
     const pair=el('div','sideboard-actions');
-    pair.append(shareButton(d,true),sideIcon(link('comparar/'+d.id,'list compare-action','Comparar'),'compare'),
+    if(!d.privateDraft)pair.append(shareButton(d,true),sideIcon(link('comparar/'+d.id,'list compare-action','Comparar'),'compare'),
       sideIcon(button('Duplicar en mi perfil',()=>duplicateSideboard(d)),'duplicate'));
     const viewList=link(d.id+'/lista','list','Ver lista');
     const listLinks=canEdit(d)?el('div','list-links'):viewList;
@@ -3922,7 +3928,7 @@
       const suggest=button('Sugerir cambios',()=>feedbackDialog(d),'list suggest-changes');
       pair.append(star,listLinks,suggest,error);
     }else{
-      if(d.mine){
+      if(d.mine&&!d.privateDraft){
         pair.append(shareAccess(d,new Set(),null,true));
         if(d.raw.favoriteCount){
           const saved=el('span','favorite-star');
@@ -3934,12 +3940,12 @@
       }
       pair.append(listLinks);
     }
-    if(!visited.has(d.id)){
+    if(!d.privateDraft&&!visited.has(d.id)){
       visited.add(d.id);
       api('POST',{id:d.id},'/api/view').then(r=>{deckStats(d).views=r.views}).catch(()=>visited.delete(d.id));
     }
     app.append(banner,pair);
-    if(data.deck.main.length)app.append(downloadActions(d));
+    if(!d.privateDraft&&data.deck.main.length)app.append(downloadActions(d));
     if(d.template)app.append(el('p','hint','Plantilla de Deck. Duplica la lista para elegir tus In y Out.'));
     if(!d.template){
       const tabs=el('nav','filters side-tabs');
@@ -3970,7 +3976,8 @@
     }
     input.oninput=filter;
     filter();
-    if(d.mine){
+    if(d.privateDraft)app.append(button('Eliminar borrador',()=>deleteDraft(d),'remove'));
+    else if(d.mine){
       const remove=el('button','remove','Eliminar mi Sideboard');
       remove.onclick=async()=>{
         if(!confirm('¿Eliminar este Sideboard de tu cuenta?'))return;
@@ -4115,7 +4122,7 @@
     const previousTab=id==='metagame'?app.querySelector('.meta-tab[aria-pressed=true]')?.style.getPropertyValue('--slide-at'):null;
     const tabs=app.querySelector('.side-tabs');
     const switching=tabs && !loadingCommunity && !step && (!part||part==='stats') &&
-      tabs.firstElementChild?.hash==='#'+id && decks.some(d=>d.id===id);
+      tabs.firstElementChild?.hash==='#'+id && (id.startsWith('draft-')||decks.some(d=>d.id===id));
     // Keep the current view in place while Stats loads comparable lists.
     if(!switching){
       app.style.minHeight='';
@@ -4127,7 +4134,7 @@
     if(id==='metagame'){
       metagame(part,step,rivalId,previousTab);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
-    if(loadingCommunity&&/^(u-|social|crear|editar|mis-guias|login|perfil|registro|comparar|conversaciones)/.test(id)){app.append(el('p','','Cargando…'));return}
+    if(loadingCommunity&&/^(u-|draft-|social|crear|editar|mis-guias|login|perfil|registro|comparar|conversaciones)/.test(id)){app.append(el('p','','Cargando…'));return}
     const targetId=['comparar','editar'].includes(id)?part:id;
     let target=decks.find(d=>d.id===targetId);
     // Shared links still work when a summary page was unavailable or just went stale.
@@ -4199,15 +4206,26 @@
       sortBy=step==='favoritos'?'favorites':step==='seguidos'||part==='seguidos'?'following':step==='visitas'?'views':'rating';
     }
     else if(restoring!==true&&!id){selected='Modern';sortBy='rating'}
-    if(id==='crear'&&part?.startsWith('draft-')){
-      const pending=el('p','hint','Abriendo borrador privado…');app.append(pending);
+    let privateSide;
+    const draftEditor=(id==='crear'||id==='editar')&&part?.startsWith('draft-');
+    if(draftEditor||id.startsWith('draft-')){
+      const user=profileInfo.id;
+      if(!username||!user){app.replaceChildren(link('login','back','Inicia sesión para ver tus borradores'));return}
+      if(!switching)app.append(el('p','hint','Abriendo borrador privado…'));
       try{
-        const draft=await api('GET',null,'/api/drafts?id='+encodeURIComponent(part));
-        if(revision!==navigation)return;
-        editor(null,draft.inPlans,undefined,draft);
-        document.title='Borrador privado | EasySideboard';window.scrollTo(0,0);
-      }catch(e){if(revision===navigation)pending.replaceWith(link('mis-guias','back','← Mis Sideboards'),el('p','feedback',e.message))}
-      return;
+        const draft=await api('GET',null,'/api/drafts?id='+encodeURIComponent(draftEditor?part:id));
+        if(revision!==navigation||user!==profileInfo.id)return;
+        if(!switching)app.replaceChildren();
+        if(draftEditor){
+          editor(null,id==='crear'?draft.inPlans:step==='emparejamientos',rivalId,draft);
+          document.title='Borrador privado | EasySideboard';window.scrollTo(0,0);return;
+        }
+        privateSide=draftSide(draft);
+        selected=mine;
+      }catch(e){
+        if(revision===navigation)app.replaceChildren(link('mis-guias','back','← Mis Sideboards'),el('p','feedback',e.message));
+        return;
+      }
     }
     if(id==='crear'||id==='editar'){
       const original=decks.find(d=>canEdit(d)&&d.id===part);
@@ -4220,7 +4238,7 @@
       app.style.minHeight=Math.ceil(window.innerHeight-app.getBoundingClientRect().top)+'px';
       app.replaceChildren();
     }
-    let d=decks.find(x=>x.id===id);
+    let d=privateSide||decks.find(x=>x.id===id);
     if(!d&&id.startsWith('u-')){app.append(link('','back','← Sideboards'),el('p','',account||'Este Sideboard no está disponible.'));return}
     if(!d && decks[0].data.matchups.some(m=>m.id===id)){
       part=id; d=decks[0];
@@ -4238,7 +4256,7 @@
           app.append(bar);
         }else app.append(back);
         opponents(d,part==='stats',switching&&(tabs.firstElementChild.hasAttribute('aria-current')?'0%':'100%'));
-        if(part==='duplicar'){
+        if(!d.privateDraft&&part==='duplicar'){
           history.replaceState(null,'','#'+d.id);
           duplicateSideboard(d);
         }
@@ -4247,7 +4265,7 @@
         if(list){
           const title=el('h1','list-title');
           title.append(el('span','',templateTitle(d)));
-          const actions=downloadActions(d,true);
+          const actions=d.privateDraft?el('div','list-actions'):downloadActions(d,true);
           if(canEdit(d))actions.append(link('editar/'+d.id,'create','Editar lista'));
           app.append(title,actions);
         }else{
@@ -4279,7 +4297,7 @@
           for(const key of positions){
             const side=m[key],column=el('div','position-column');
             column.append(el('h2','',positionNames[key]));
-            if(!side.in.length&&!side.out.length)column.append(el('p','hint','Sin cambios'));
+            if(!side.in.length&&!side.out.length)column.append(el('p','hint',side.pending?'Pendiente':'Sin cambios'));
             else{
               const stacks=el('div','plans swaps');
               swapStacks(stacks,side);

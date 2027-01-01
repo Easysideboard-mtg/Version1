@@ -137,7 +137,12 @@ const g={name:'Local',format:'Modern',cover:'Forest',plans:{},deck:{main:[{name:
  const race=await Promise.all([call('drafts',active,g),call('drafts',active,g)]);
  assert.deepEqual(race.map(r=>r.status).sort(),[201,409]);
  const second=await race.find(r=>r.ok).json();
- assert.equal((await value('drafts',active)).length,2);
+ const summaries=await value('drafts',active);
+ assert.equal(summaries.length,2);
+ const preview=summaries.find(row=>row.id===first.id);
+ assert.equal(preview.cover,'Forest');
+ assert.equal(preview.planCount,1);
+ assert(!('deck' in preview||'plans' in preview||'invites' in preview));
  assert.equal((await value('drafts?id='+first.id,active)).plans['mod-p01'].note,'Privado');
  assert.deepEqual(await value('drafts',admin),[]);
  assert.equal((await call('drafts?id='+first.id,admin)).status,404);
