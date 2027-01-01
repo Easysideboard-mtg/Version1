@@ -29,6 +29,7 @@ db.exec(read('drizzle/0020_post_likes.sql','utf8'));
 db.exec(read('drizzle/0021_feedback_replies.sql','utf8'));
 db.exec(read('drizzle/0022_feedback_threads.sql','utf8'));
 db.exec(read('drizzle/0023_private_drafts.sql','utf8'));
+db.exec(read('drizzle/0024_active_minutes.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -1433,11 +1434,36 @@ assert.equal((await removeAdmin('users',{userId:me.id,confirmName:'Admin'})).sta
 for(const g of pioneerLists.slice(0,2))assert.equal((await adminRequest('guides',g,normal.session)).status,201);
 const target=(await directory()).find(u=>u.name==='RegularAccount');
 assert.equal(target.guides.length,2);
-assert.deepEqual(Object.keys(target).sort(),['avatar','guides','id','name','self']);
+assert.deepEqual(Object.keys(target).sort(),['avatar','guides','id','minutes','name','self']);
 const userId=target.id,guideId=target.guides[0].id;
+{
+ const active=async()=> (await adminRequest('admin/online',undefined,activated.session)).json();
+ assert.equal((await adminRequest('admin/online')).status,403);
+ assert.equal((await adminRequest('admin/online',undefined,normal.session)).status,403);
+ const start=Date.now();
+ admEnv.clock=()=>start;
+ assert((await active()).some(r=>r.id===userId&&r.minutes===0));
+ assert((await active()).some(r=>r.id===me.id));
+ admEnv.clock=()=>start+300001;
+ assert(!(await active()).some(r=>r.id===userId));
+ assert.equal((await adminRequest('activity',{},normal.session)).status,200);
+ assert.equal((await adminRequest('activity',{minutes:900},normal.session)).status,200);
+ assert.deepEqual((await active()).filter(r=>r.id===userId),[{id:userId,minutes:1}]);
+ admEnv.clock=()=>start+900001;
+ assert.equal((await directory()).find(u=>u.id===userId).minutes,1);
+ assert.equal((await adminRequest('activity',{},normal.session)).status,200);
+ assert.equal((await directory()).find(u=>u.id===userId).minutes,2);
+ assert.equal((await directory()).find(u=>u.self).minutes,0);
+ assert(!(await (await adminRequest('players',undefined,normal.session)).json()).some(r=>'minutes' in r));
+ delete admEnv.clock;
+}
 assert.equal((await removeAdmin('guides',{userId,guideId},normal.session)).status,403);
-assert.equal((await removeAdmin('guides',{userId:me.id,guideId})).status,404);
-assert.equal((await removeAdmin('guides',{userId,guideId})).status,200);
+const confirmedGuide={userId,guideId,confirmName:target.guides[0].name};
+assert.equal((await removeAdmin('guides',{...confirmedGuide,userId:me.id})).status,404);
+assert.equal((await removeAdmin('guides',{userId,guideId})).status,400);
+assert.equal((await removeAdmin('guides',{...confirmedGuide,confirmName:'wrong'})).status,400);
+assert.equal((await directory()).find(u=>u.id===userId).guides.length,2);
+assert.equal((await removeAdmin('guides',confirmedGuide)).status,200);
 assert.equal((await directory()).find(u=>u.id===userId).guides.length,1);
 const victim={userId,confirmName:target.name};
 assert.equal((await removeAdmin('users',victim,normal.session)).status,403);

@@ -27,6 +27,7 @@ db.exec(readFileSync('drizzle/0020_post_likes.sql','utf8'));
 db.exec(readFileSync('drizzle/0021_feedback_replies.sql','utf8'));
 db.exec(readFileSync('drizzle/0022_feedback_threads.sql','utf8'));
 db.exec(readFileSync('drizzle/0023_private_drafts.sql','utf8'));
+db.exec(readFileSync('drizzle/0024_active_minutes.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}

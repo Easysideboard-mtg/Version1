@@ -759,14 +759,23 @@ main > .edit-matchups{margin-inline:auto}
 .admin-user summary::-webkit-details-marker{display:none}
 .admin-user summary::before{content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
 .admin-user[open] summary::before{transform:rotate(45deg)}
+.admin-user .online-dot{flex:none;width:9px;height:9px;margin-left:8px;border-radius:50%;background:#48ed77;box-shadow:0 0 6px #48ed7766}
 .admin-user summary strong{display:flex;align-items:center;min-width:0}
 .admin-user summary>span{margin-left:auto;white-space:nowrap;color:var(--muted);font-size:13px}
+.admin-user summary>.active-minutes{display:flex;align-items:center;gap:8px;margin-left:4px;color:var(--acid);font-variant-numeric:tabular-nums}
+.minute-track{width:clamp(72px,12vw,160px);height:6px;border-radius:4px;background:var(--line);overflow:hidden}
+.minute-track>span{display:block;height:100%;border-radius:inherit;background:var(--acid)}
+@media(max-width:620px){
+ .admin-user summary{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px}
+ .admin-user summary>.active-minutes{grid-area:2/2/3/4;margin:0}
+ .admin-user .minute-track{flex:1}
+}
 .admin-user[open]{padding-bottom:12px}
 .admin-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .admin-guide a{overflow-wrap:anywhere;font-weight:600}
 .admin-guide a:hover{color:var(--acid)}
 .admin-guide small{display:block;color:var(--muted)}
-.admin-delete{padding:10px 14px;border:1px solid #94484d;border-radius:4px;color:#ff9797;background:#200e10;font-weight:650}
+.admin-delete{display:inline-flex;align-items:center;justify-content:center;flex:none;width:auto;min-height:36px;padding:7px 12px;font-size:14px;white-space:nowrap;border:1px solid #94484d;border-radius:4px;color:#ff9797;background:#200e10;font-weight:650}
 .admin-delete:hover:not(:disabled){background:#571c22;color:white}
 .admin-user>.admin-delete{margin-top:12px}
 .admin-confirm .actions{margin-top:12px}

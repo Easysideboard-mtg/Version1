@@ -74,6 +74,10 @@ function securityEvents(env){
   }
  };
 }
+function idleMs(env,admin){
+ const minutes=Number(admin?env.ADMIN_IDLE_MINUTES:env.IDLE_MINUTES);
+ return (Number.isSafeInteger(minutes)&&minutes>0&&minutes<=20160?minutes:admin?30:120)*60000;
+}
 function sessionStore({env,st,one,now,pages,key,events}){
  const ttl=pages?43200:1209600;
  const transport=pages?'pages':'cookie';
@@ -86,8 +90,7 @@ function sessionStore({env,st,one,now,pages,key,events}){
    const s=await one('SELECT owner,expires,last_activity FROM sessions WHERE token=? AND transport=?',key,transport);
    if(!s)return null;
    const admin=s.owner===env.ADMIN_OWNER;
-   const minutes=Number(admin?env.ADMIN_IDLE_MINUTES:env.IDLE_MINUTES);
-   const idle=(Number.isSafeInteger(minutes)&&minutes>0&&minutes<=20160?minutes:admin?30:120)*60000;
+   const idle=idleMs(env,admin);
    if(s.expires<=now||s.last_activity==null||s.last_activity<=now-idle){
     await st('DELETE FROM sessions WHERE token=? AND last_activity IS ?',key,s.last_activity).run();
     await events.identify(s.owner);
@@ -272,7 +275,7 @@ async function handle(req,db,url,pages,env,events){
    cursor=JSON.parse(raw);
    const [a,b]=cursor;
    if(cursor.length!==2||!Array.isArray(cursor)||typeof b!=='string'||b.length>300||
-    (['players','admin/users','admin/visits','coauthors'].includes(path)?typeof a!=='string'||a.length>128:!Number.isSafeInteger(a)))throw Error();
+    (['players','admin/users','admin/online','admin/visits','coauthors'].includes(path)?typeof a!=='string'||a.length>128:!Number.isSafeInteger(a)))throw Error();
   }catch{return fail('Cursor no válido.')}
  }
  function page(rows,key,render=x=>x){
@@ -309,6 +312,9 @@ async function handle(req,db,url,pages,env,events){
  if(path==='activity'&&method==='POST'){
   if(!owner)return fail('Sesión caducada.',401);
   if(session)await sessions.touch();
+  // One increment per account and server minute, even across concurrent tabs.
+  const minute=Math.floor(now/60000);
+  await st('UPDATE profiles SET active_minutes=active_minutes+1,last_active_minute=? WHERE owner=? AND last_active_minute<?',minute,owner,minute).run();
   return json({ok:true});
  }
  const isAdmin=!!(session&&profile&&owner===env.ADMIN_OWNER);
@@ -441,18 +447,27 @@ async function handle(req,db,url,pages,env,events){
   await st('INSERT INTO site_banner(id,jpeg,version) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET jpeg=excluded.jpeg,version=excluded.version',jpeg,now).run();
   return json({version:now});
  }
+ if(path==='admin/online'&&method==='GET'){
+  if(!isAdmin)return fail('Solo para administradores.',403);
+  const cutoff=admin=>now-Math.min(300000,idleMs(env,admin));
+  const {results}=await st(`SELECT p.public_id AS id,p.active_minutes AS minutes FROM profiles p
+   WHERE p.public_id>? AND EXISTS(SELECT 1 FROM sessions s WHERE s.owner=p.owner
+    AND s.expires>? AND s.last_activity>CASE WHEN p.owner=? THEN ? ELSE ? END)
+   ORDER BY p.public_id LIMIT ?`,cursor?.[0]??'',now,owner,cutoff(true),cutoff(false),size+1).all();
+  return page(results,r=>[r.id,'']);
+ }
  if(path==='admin/users'||path==='admin/guides'){
   if(!isAdmin)return fail('Solo para administradores.',403);
   if(path==='admin/users'&&method==='GET'){
-   const {results}=await st(`SELECT p.public_id AS id,p.name,p.owner=? AS self,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,
+   const {results}=await st(`SELECT p.public_id AS id,p.name,p.active_minutes AS minutes,p.owner=? AS self,(SELECT version FROM avatars WHERE owner=p.owner) AS avatar,
     g.id AS guideId,json_extract(g.payload,'$.name') AS title,json_extract(g.payload,'$.format') AS format
     FROM profiles p LEFT JOIN guides g ON g.owner=p.owner
     ${cursor?"WHERE (p.public_id,coalesce(g.id,''))>(?,?)":''}
     ORDER BY p.public_id,coalesce(g.id,'') LIMIT ?`,owner,...(cursor||[]),size+1).all();
    return page(results,r=>[r.id,r.guideId||''],rows=>{
    const users=new Map();
-   for(const {id,name,self,avatar,guideId,title,format} of rows){
-    if(!users.has(id))users.set(id,{id,name,self:!!self,avatar,guides:[]});
+   for(const {id,name,self,avatar,minutes,guideId,title,format} of rows){
+    if(!users.has(id))users.set(id,{id,name,self:!!self,avatar,minutes,guides:[]});
     if(guideId)users.get(id).guides.push({id:guideId,name:title,format});
    }
    return [...users.values()];
@@ -463,8 +478,11 @@ async function handle(req,db,url,pages,env,events){
   if(!target)return fail('El usuario ya no existe.',404);
   if(path==='admin/guides'){
    if(typeof body.guideId!=='string')return fail('Elige un Sideboard.');
-   const deleted=await one('DELETE FROM guides WHERE owner=? AND id=? RETURNING id',target.owner,body.guideId);
-   return deleted?json({ok:true}):fail('El Sideboard no pertenece a esta cuenta o ya no existe.',404);
+   if(typeof body.confirmName!=='string'||!body.confirmName.trim())return fail('Escribe el nombre del Sideboard para confirmar.');
+   const deleted=await one(`DELETE FROM guides WHERE owner=? AND id=? AND json_extract(payload,'$.name')=? RETURNING id`,target.owner,body.guideId,body.confirmName);
+   if(deleted)return json({ok:true});
+   const exists=await one('SELECT 1 FROM guides WHERE owner=? AND id=?',target.owner,body.guideId);
+   return exists?fail('El nombre del Sideboard no coincide.'):fail('El Sideboard no pertenece a esta cuenta o ya no existe.',404);
   }
   if(target.owner===owner)return fail('No puedes borrar la cuenta de administrador.',403);
   if(body.confirmName!==target.name)return fail('El nombre de usuario no coincide.');
@@ -878,7 +896,7 @@ async function handle(req,db,url,pages,env,events){
 }
 async function audited(req,env,url,pages){
  const events=securityEvents(env),path=url.pathname.slice(5);
- const admin=['admin/users','admin/guides','admin/visits','admin/banner','admin/feedback'].includes(path);
+ const admin=['admin/online','admin/users','admin/guides','admin/visits','admin/banner','admin/feedback'].includes(path);
  const category=admin?path+':'+(req.method==='GET'?'read':req.method==='DELETE'?'delete':'write'):
   ['login','register','profile/password','logout','members'].includes(path)?path:null;
  let response;

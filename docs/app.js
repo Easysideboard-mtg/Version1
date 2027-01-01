@@ -217,12 +217,14 @@
       document.removeEventListener('visibilitychange',refresh);
     };
   }
-  let stopBell,lastActivity=0;
+  let stopBell,lastActivity;
   // Passive refresh, page visibility and notification reads never renew sessions.
   for(const type of ['pointerdown','keydown','wheel','touchstart']){
     document.addEventListener?.(type,event=>{
-      if(!event.isTrusted||document.hidden||!username||Date.now()-lastActivity<60000)return;
-      lastActivity=Date.now();
+      if(!event.isTrusted||document.hidden||!username)return;
+      const bucket=username+':'+Math.floor(Date.now()/60000);
+      if(lastActivity===bucket)return;
+      lastActivity=bucket;
       api('POST',{},'/api/activity').catch(()=>{});
     },{passive:true,capture:true});
   }
@@ -1026,14 +1028,51 @@
     load();
     return panel;
   }
+  let stopPresence;
   function adminDirectory(){
     const panel=el('section','admin-directory'),search=el('input'),list=el('div'),status=el('p','hint','Cargando usuarios…');
     search.type='search';search.placeholder='Buscar usuario o Sideboard';
     search.setAttribute('aria-label',search.placeholder);
     status.setAttribute('role','status');
     panel.append(search,status,list);app.append(panel);
-    let users=[];
+    let users=[],online=new Set(),pending=false;
+    const dots=new Map(),meters=new Map(),recent=new Map();
+    function updateMinutes(){
+      let max=1;
+      for(const user of users){
+        user.minutes=Math.max(user.minutes||0,recent.get(user.id)||0);
+        max=Math.max(max,user.minutes);
+      }
+      for(const user of users){
+        const meter=meters.get(user.id);
+        if(!meter)continue;
+        meter.fill.style.width=(100*user.minutes/max)+'%';
+        meter.label.textContent=user.minutes.toLocaleString('es-ES')+' min';
+      }
+    }
+    async function refreshPresence(){
+      if(document.hidden||pending||!panel.isConnected)return;
+      pending=true;
+      try{
+        const rows=await api('GET',null,'/api/admin/online');
+        online=new Set(rows.map(r=>r.id));
+        for(const row of rows)recent.set(row.id,row.minutes);
+        updateMinutes();
+      }
+      catch{online.clear()}
+      finally{pending=false}
+      for(const [id,dot] of dots)dot.hidden=!online.has(id);
+    }
+    const timer=setInterval(refreshPresence,60000);
+    document.addEventListener?.('visibilitychange',refreshPresence);
+    stopPresence=()=>{
+      clearInterval(timer);
+      document.removeEventListener?.('visibilitychange',refreshPresence);
+      stopPresence=null;
+    };
+    refreshPresence();
     function render(){
+      dots.clear();meters.clear();
       const query=search.value.trim().toLowerCase();
       list.replaceChildren();
       for(const user of users){
@@ -1041,7 +1080,20 @@
         const guides=user.guides.filter(g=>byName||g.name.toLowerCase().includes(query));
         if(!byName&&!guides.length)continue;
         const row=el('details','admin-user'),title=el('summary');
-        title.append(identify(el('strong','',user.name),user.name,user.id,user.avatar),el('span','',user.guides.length+' Sideboard'+(user.guides.length===1?'':'s')));
+        const name=identify(el('strong','',user.name),user.name,user.id,user.avatar);
+        const dot=el('span','online-dot');
+        dot.title='En línea · Actividad en los últimos 5 minutos';
+        dot.setAttribute('role','img');
+        dot.setAttribute('aria-label',dot.title);
+        dot.hidden=!online.has(user.id);
+        dots.set(user.id,dot);
+        name.append(dot);
+        const meter=el('span','active-minutes'),track=el('span','minute-track'),fill=el('span'),label=el('span');
+        meter.title='Tiempo activo aproximado · Barra relativa al usuario con más minutos';
+        track.setAttribute('aria-hidden','true');
+        track.append(fill);meter.append(track,label);
+        meters.set(user.id,{fill,label});
+        title.append(name,meter,el('span','',user.guides.length+' Sideboard'+(user.guides.length===1?'':'s')));
         row.append(title);
         row.open=!!query;
         for(const guide of guides){
@@ -1055,6 +1107,7 @@
         if(!user.self)row.append(button('Borrar usuario',()=>confirmRemoval(user),'admin-delete'));
         list.append(row);
       }
+      updateMinutes();
       status.textContent=list.childElementCount?'':'No hay coincidencias.';
     }
     function confirmRemoval(user,guide){
@@ -1068,26 +1121,26 @@
       const actions=el('div','actions'),cancel=dialogClose(dialog,'Cancelar'),submit=el('button','admin-delete',heading);
       const error=el('p','feedback');
       error.setAttribute('role','alert');
-      let input;
-      if(!guide){
-        const label=el('label','','Escribe «'+user.name+'» para confirmar');
-        input=el('input');input.autocomplete='off';input.required=true;
-        submit.disabled=true;
-        input.oninput=()=>{submit.disabled=input.value!==user.name};
-        label.append(input);form.append(label);
-      }
+      const expected=guide?guide.name:user.name;
+      const label=el('label','','Escribe «'+expected+'» para confirmar');
+      const input=el('input');
+      input.autocomplete='off';input.required=true;input.spellcheck=false;
+      input.setAttribute('autocapitalize','none');
+      submit.disabled=true;
+      input.oninput=()=>{submit.disabled=input.value!==expected};
+      label.append(input);form.append(label);
       actions.append(cancel,submit);form.append(error,actions);dialog.append(form);
       form.onsubmit=async e=>{
         e.preventDefault();
-        if(submit.disabled)return;
+        if(submit.disabled||input.value!==expected)return;
         submit.disabled=cancel.disabled=true;
-        if(input)input.disabled=true;
+        input.disabled=true;
         try{
-          if(guide)await api('DELETE',{userId:user.id,guideId:guide.id},'/api/admin/guides');
+          if(guide)await api('DELETE',{userId:user.id,guideId:guide.id,confirmName:input.value},'/api/admin/guides');
           else await api('DELETE',{userId:user.id,confirmName:input.value},'/api/admin/users');
         }catch(err){
           error.textContent=err.message;submit.disabled=cancel.disabled=false;
-          if(input)input.disabled=false;
+          input.disabled=false;
           return;
         }
         dialog.close();
@@ -1095,7 +1148,7 @@
       };
       dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault()};
       dialog.onclose=()=>dialog.remove();
-      document.body.append(dialog);dialog.showModal();(input||cancel).focus();
+      document.body.append(dialog);dialog.showModal();input.focus();
     }
     search.oninput=render;
     api('GET',null,'/api/admin/users').then(data=>{users=data.sort((a,b)=>b.guides.length-a.guides.length||a.name.localeCompare(b.name,'es',{sensitivity:'base'}));render()}).catch(err=>{status.textContent=err.message});
@@ -4115,6 +4168,7 @@
     const revision=++navigation;
     hideOpponent?.();
     clearInterval(metaTimer);
+    stopPresence?.();
     refreshMetagame=undefined;
     refreshComparison=undefined;
     hideCard();
