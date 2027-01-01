@@ -3505,6 +3505,7 @@
   function downloadActions(d,list=false){
     const actions=el('div','list-actions');
     const download=button('Descargar',()=>chooseDownload(d,list),'pdf-download');
+    if(!list)sideIcon(download,'download');
     const send=button('Exportar a decklist.org',()=>exportDecklist(d),'decklist-export');
     for(const action of [download,send])action.setAttribute('aria-haspopup','dialog');
     actions.append(download,send);
