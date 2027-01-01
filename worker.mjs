@@ -290,8 +290,8 @@ async function handle(req,db,url,pages,env,events){
   st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
  ];
  const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
- if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','admin/feedback','profile'].includes(path)){
-  const limit=['members','avatar','admin/banner','admin/feedback','profile'].includes(path)?30:300;
+ if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/feedback','profile'].includes(path)){
+  const limit=['members','avatar','admin/banner','feedback/thread','admin/feedback','profile'].includes(path)?30:300;
   const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
   if(rate.hits>limit)return fail('Demasiadas solicitudes. Espera un minuto.',429);
@@ -320,25 +320,46 @@ async function handle(req,db,url,pages,env,events){
   await st('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)',owner,message,now).run();
   return json({ok:true},201);
  }
- if(path==='admin/feedback'&&method==='POST'){
-  if(!isAdmin)return fail('Solo para administradores.',403);
-  const message=typeof body.message==='string'?body.message.trim():'';
-  if(!Number.isSafeInteger(body.entry)||body.entry<1)return fail('Mensaje no válido.');
-  if(!message||message.length>2000||message.includes('\0'))return fail('Escribe una respuesta de hasta 2000 caracteres.');
-  // Derive the recipient from the original message in the same statement.
-  const sent=await one(`INSERT INTO feedback_replies(id,entry,recipient,message,created)
-    SELECT 'reply-'||lower(hex(randomblob(16))),f.id,p.owner,?,?
-    FROM feedback f JOIN profiles p ON p.owner=f.owner WHERE f.id=? RETURNING created`,message,now,body.entry);
-  return sent?json({repliedAt:sent.created},201):fail('El mensaje o la cuenta ya no está disponible.',404);
- }
- if(path==='admin/feedback'&&method==='GET'){
-  if(!isAdmin)return fail('Solo para administradores.',403);
-  const before=Number(url.searchParams.get('before')??Number.MAX_SAFE_INTEGER);
-  if(!Number.isSafeInteger(before)||before<1)return fail('Página no válida.');
-  const {results}=await st(`SELECT f.id AS entry,f.created,f.replied_at AS repliedAt,f.message,p.name,p.public_id AS id,a.version AS avatar
+ if(path==='admin/feedback'||path==='feedback/thread'){
+  const adminView=path==='admin/feedback';
+  if(adminView&&!isAdmin)return fail('Solo para administradores.',403);
+  if(!profile)return fail('Inicia sesión.',401);
+  if(method==='POST'){
+   const message=typeof body.message==='string'?body.message.trim():'';
+   if(!Number.isSafeInteger(body.entry)||body.entry<1)return fail('Mensaje no válido.');
+   if(!message||message.length>2000||message.includes('\0'))return fail('Escribe una respuesta de hasta 2000 caracteres.');
+   if(!adminView&&!env.ADMIN_OWNER)return fail('No se puede contactar con el administrador ahora.',503);
+   // The original owner and the configured admin are the only participants.
+   const sent=await one(`INSERT INTO feedback_replies(id,entry,recipient,message,created,from_user)
+     SELECT 'reply-'||lower(hex(randomblob(16))),f.id,p.owner,?,?,?
+     FROM feedback f JOIN profiles p ON p.owner=${adminView?'f.owner':'?'}
+     WHERE f.id=? ${adminView?'':'AND f.owner=? AND f.replied_at IS NOT NULL'}
+     RETURNING id,message,created,from_user AS fromUser`,message,now,Number(!adminView),
+     ...(adminView?[body.entry]:[env.ADMIN_OWNER,body.entry,owner]));
+   return sent?json({repliedAt:sent.created,reply:sent},201):fail('La conversación no está disponible.',404);
+  }
+  if(method==='GET'){
+   const before=Number(url.searchParams.get('before')??Number.MAX_SAFE_INTEGER);
+   const entry=Number(url.searchParams.get('entry')??0);
+   const earlier=url.searchParams.get('earlier');
+   if(!Number.isSafeInteger(before)||before<1||!Number.isSafeInteger(entry)||entry<0||
+    (earlier!==null&&(!entry||!/^reply-[a-f0-9]{32}$/.test(earlier))))return fail('Página no válida.');
+   const {results}=await st(`SELECT f.id AS entry,f.created,f.replied_at AS repliedAt,f.message,p.name,p.public_id AS id,a.version AS avatar,
+    (SELECT json_group_array(json_object('id',id,'message',message,'created',created,'fromUser',from_user))
+     FROM (SELECT id,message,created,from_user FROM feedback_replies WHERE entry=f.id
+       ${earlier?'AND rowid<(SELECT rowid FROM feedback_replies WHERE id=? AND entry=f.id)':''}
+       ORDER BY rowid DESC LIMIT 11)) AS history
     FROM feedback f LEFT JOIN profiles p ON p.owner=f.owner LEFT JOIN avatars a ON a.owner=f.owner
-    WHERE f.id<? ORDER BY f.id DESC LIMIT 11`,before).all();
-  return json({rows:results.slice(0,10),next:results.length>10?results[9].entry:null});
+    WHERE f.id${entry?'=':'<'}? ${adminView?'':'AND f.owner=?'} ORDER BY f.id DESC LIMIT 11`,
+    ...(earlier?[earlier]:[]),entry||before,...(adminView?[]:[owner])).all();
+   if(entry&&!results.length)return fail('La conversación no está disponible.',404);
+   const rows=results.slice(0,10).map(({history,...row})=>{
+    const messages=JSON.parse(history);
+    return {...row,replies:messages.slice(0,10).reverse(),earlier:messages.length>10?messages[9].id:null};
+   });
+   return json({rows,next:results.length>10?rows[9].entry:null});
+  }
+  return fail('Método no válido.',405);
  }
  if(path==='avatar'){
   if(!profile)return fail('Inicia sesión.',401);
@@ -676,10 +697,9 @@ async function handle(req,db,url,pages,env,events){
     + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1 AND (seen_at IS NULL OR seen_at>?))
     + (SELECT count(*) FROM welcome_notices WHERE owner=? AND (seen_at IS NULL OR seen_at>?))
     + (SELECT count(*) FROM guide_members WHERE recipient=? AND accepted=0 AND (seen_at IS NULL OR seen_at>?))
-    + (SELECT count(*) FROM feedback_replies WHERE recipient=? AND (seen_at IS NULL OR seen_at>?)) AS unread`,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff));
+    + (SELECT count(*) FROM feedback_replies WHERE recipient=? AND dismissed=0 AND (from_user=0 OR ?=1) AND (seen_at IS NULL OR seen_at>?)) AS unread`,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff,owner,Number(isAdmin),cutoff));
   if(!cursor)await db.batch([
    st('DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE recipient=? AND (seen_at<=? OR unread=0) LIMIT 80)',owner,cutoff),
-   st('DELETE FROM feedback_replies WHERE id IN (SELECT id FROM feedback_replies WHERE recipient=? AND seen_at<=? LIMIT 80)',owner,cutoff),
    st('DELETE FROM portrait_notices WHERE owner=? AND (seen_at<=? OR unread=0)',owner,cutoff),
    st('DELETE FROM welcome_notices WHERE owner=? AND seen_at<=?',owner,cutoff)
   ]);
@@ -698,12 +718,14 @@ async function handle(req,db,url,pages,env,events){
      CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at,NULL,NULL
      FROM guide_members m JOIN guides g ON g.id=m.guide JOIN profiles p ON p.owner=g.owner
      LEFT JOIN avatars a ON a.owner=p.owner WHERE m.recipient=? AND m.accepted=0
-    UNION ALL SELECT r.id,r.created,1,NULL,NULL,substr(f.message,1,120),NULL,NULL,NULL,0,r.seen_at,NULL,r.message
-     FROM feedback_replies r JOIN feedback f ON f.id=r.entry AND f.owner=r.recipient WHERE r.recipient=?)
+    UNION ALL SELECT r.id,r.created,1,NULL,NULL,substr(f.message,1,120),NULL,NULL,NULL,0,r.seen_at,NULL,
+     json_object('reply',r.message,'entry',r.entry,'fromUser',r.from_user)
+     FROM feedback_replies r JOIN feedback f ON f.id=r.entry WHERE r.recipient=? AND r.dismissed=0
+     AND ((r.from_user=0 AND f.owner=r.recipient) OR (r.from_user=1 AND ?=1)))
     WHERE unread=1 AND (seenAt IS NULL OR seenAt>?)
     ${cursor?'AND (created,id)<(?,?)':''} ORDER BY created DESC,id DESC LIMIT ?`,
-    owner,owner,owner,owner,owner,cutoff,...(cursor?[cursor[0],/^\d+$/.test(cursor[1])?Number(cursor[1]):cursor[1]]:[]),size+1).all();
-  return page(results,r=>[r.created,String(r.id)],rows=>rows.map(({seenAt,...item})=>({...item,expiresIn:seenAt==null?null:seenAt-cutoff})));
+    owner,owner,owner,owner,owner,Number(isAdmin),cutoff,...(cursor?[cursor[0],/^\d+$/.test(cursor[1])?Number(cursor[1]):cursor[1]]:[]),size+1).all();
+  return page(results,r=>[r.created,String(r.id)],rows=>rows.map(({seenAt,...item})=>({...item,...(item.reply?JSON.parse(item.reply):{}),expiresIn:seenAt==null?null:seenAt-cutoff})));
  }
  if(path==='notifications'&&method==='POST'){
   if(body.seen===true){
@@ -711,14 +733,14 @@ async function handle(req,db,url,pages,env,events){
    let row;
    if(body.id==='welcome')row=await one('UPDATE welcome_notices'+update+'owner=? RETURNING seen_at',now,owner);
    else if(typeof body.id==='string'&&body.id.startsWith('invite-'))row=await one('UPDATE guide_members'+update+'recipient=? AND invitation=? AND accepted=0 RETURNING seen_at',now,owner,body.id);
-   else if(typeof body.id==='string'&&/^reply-[a-f0-9]{32}$/.test(body.id))row=await one('UPDATE feedback_replies'+update+'recipient=? AND id=? RETURNING seen_at',now,owner,body.id);
+   else if(typeof body.id==='string'&&/^reply-[a-f0-9]{32}$/.test(body.id))row=await one('UPDATE feedback_replies'+update+'recipient=? AND id=? AND (from_user=0 OR ?=1) RETURNING seen_at',now,owner,body.id,Number(isAdmin));
    else if(body.id===0)row=await one('UPDATE portrait_notices'+update+'owner=? RETURNING seen_at',now,owner);
    else if(Number.isSafeInteger(body.id)&&body.id>0)row=await one('UPDATE notifications'+update+'recipient=? AND id=? RETURNING seen_at',now,owner,body.id);
    else return fail('Aviso no válido.');
    return json({expiresIn:row?Math.max(0,row.seen_at+48*60*60*1000-now):0});
   }
   if(body.id==='welcome')await st('DELETE FROM welcome_notices WHERE owner=?',owner).run();
-  else if(typeof body.id==='string'&&/^reply-[a-f0-9]{32}$/.test(body.id))await st('DELETE FROM feedback_replies WHERE recipient=? AND id=?',owner,body.id).run();
+  else if(typeof body.id==='string'&&/^reply-[a-f0-9]{32}$/.test(body.id))await st('UPDATE feedback_replies SET dismissed=1 WHERE recipient=? AND id=? AND (from_user=0 OR ?=1)',owner,body.id,Number(isAdmin)).run();
   else if(!Number.isSafeInteger(body.id)||body.id<0)return fail('Aviso no válido.');
   else if(body.id===0)await st('DELETE FROM portrait_notices WHERE owner=?',owner).run();
   else await st('DELETE FROM notifications WHERE recipient=? AND id=?',owner,body.id).run();
@@ -786,7 +808,7 @@ async function handle(req,db,url,pages,env,events){
      'UPDATE guides SET payload=? WHERE id=? AND payload=? AND '+access+' RETURNING id',
      JSON.stringify(g),id,previous.payload,owner,owner))
      return fail('El Sideboard ha cambiado. Recarga para revisar tu borrador antes de guardar.',409);
-    return json({id});
+    return json({id,savedAt:g.savedAt});
    }
    const newId='u-'+crypto.randomUUID();
    const invites=body.invites??[];

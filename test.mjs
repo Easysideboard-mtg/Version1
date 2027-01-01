@@ -27,6 +27,7 @@ db.exec(read('drizzle/0018_collaboration.sql','utf8'));
 db.exec(read('drizzle/0019_suggestions.sql','utf8'));
 db.exec(read('drizzle/0020_post_likes.sql','utf8'));
 db.exec(read('drizzle/0021_feedback_replies.sql','utf8'));
+db.exec(read('drizzle/0022_feedback_threads.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -143,6 +144,11 @@ assert(initialPortrait.startsWith('/9j/')&&read('drizzle/0013_portrait_notices.s
  assert.deepEqual(await inbox(),[]);
 }
 visit('perfil');
+{
+ const top=root.c.find(n=>n.className==='profile-top');
+ assert.equal(top.c.at(-1).textContent,'Cerrar sesión');
+ assert(root.c.indexOf(top)<root.c.findIndex(n=>n.className==='profile-banner'));
+}
 assert.deepEqual(by('dd').slice(0,3).map(n=>n.textContent),['0','Sin definir','Sin configurar']);
 assert.deepEqual(by('input').map(n=>n.name),['firstname','lastname','currentPassword','newPassword','confirmation']);
 await assert.rejects(api('POST',{name:'Nuevo',cover:'Fatal Push'},'/api/profile'));
@@ -602,6 +608,7 @@ assert.equal(direct.href,'#editar/'+id+'/emparejamientos');
 await visit(direct.href.slice(1));
 assert.equal(by('input').length,0);
 const navigation=by('div').find(d=>d.className==='actions edit-navigation');
+assert.equal(root.c.find(n=>n.className==='row edit-head').c.at(-1),btn('Guardar cambios'));
 assert.equal(navigation.c[1].textContent,'Editar lista');
 const backToDeck=navigation.c[0];
 assert.equal(backToDeck.textContent,'← Volver al Sideboard');
@@ -611,7 +618,9 @@ const right=by('div').find(d=>d.className==='plan-right');
 assert.equal(right.c[0].className,'match-toolbar');
 assert.deepEqual(right.c[0].c[1].c.map(b=>b.textContent),['Restablecer este rival','Marcar sin cambios']);
 assert(right.c.find(d=>d.className==='plan-cols'));
+assert.equal(btn('Guardar cambios').title,'Cambios guardados');
 btn('Restablecer este rival').onclick();
+assert.equal(btn('Guardar cambios').title,'Cambios sin guardar');
 global.confirm=()=>false;
 let prevented=false;
 backToDeck.onclick({preventDefault(){prevented=true}});
@@ -636,11 +645,19 @@ assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
 await visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
 const directSave=btn('Guardar cambios');
+assert.equal(root.c.find(n=>n.className==='row edit-head').c.at(-1),directSave);
 by('input')[0].value='';await directSave.onclick();
 assert(!directSave.disabled);
 by('input')[0].value='Personal editado';
 btn('+').onclick();
+assert.match(directSave.className,/pending-save/);
 await directSave.onclick();
+assert.equal(directSave.title,'Cambios guardados');
+assert(!directSave.disabled);
+btn('+').onclick();
+assert.equal(directSave.title,'Cambios sin guardar');
+btn('−').onclick();
+assert.equal(directSave.title,'Cambios guardados');
 const [updated]=await api();
 assert.equal(updated.id,id);
 assert.equal(updated.name,'Personal editado');
@@ -1245,6 +1262,14 @@ const feedbackEntry=(await inbox()).rows[0].entry;
 {
  const reply=(message,session=activated.session,entry=feedbackEntry)=>adminRequest('admin/feedback',{entry,message,recipient:admEnv.ADMIN_OWNER},session);
  const notices=async token=>(await adminRequest('notifications',undefined,token)).json();
+ const thread='feedback/thread?entry='+feedbackEntry;
+ const readThread=async(suffix='')=>(await (await adminRequest(thread+suffix,undefined,normal.session)).json()).rows[0];
+ const respond=(message,entry=feedbackEntry)=>adminRequest('feedback/thread',{entry,message,fromUser:0,recipient:'ignored'},normal.session);
+ assert.equal((await adminRequest(thread)).status,401);
+ assert.equal((await respond('Antes')).status,404);
+ const other=(await inbox()).rows[1].entry;
+ assert.equal((await adminRequest('feedback/thread?entry='+other,undefined,normal.session)).status,404);
+ assert.equal((await respond('Otro',other)).status,404);
  assert.equal((await reply('test','')).status,403);
  assert.equal((await reply('test',normal.session)).status,403);
  assert.equal((await reply(' ')).status,400);
@@ -1263,6 +1288,23 @@ const feedbackEntry=(await inbox()).rows[0].entry;
  await adminRequest('notifications',{id:note.id},normal.session);
  assert(!(await notices(normal.session)).some(n=>n.reply));
  assert.equal((await reply('Otra respuesta')).status,201);
+ assert.equal(note.entry,feedbackEntry);
+ assert.deepEqual((await readThread()).replies.map(r=>r.message),[note.reply,'Otra respuesta']);
+ assert.equal((await respond('  ')).status,400);
+ const sent=await (await respond('Gracias')).json();
+ assert.equal(sent.reply.fromUser,1);
+ await adminRequest('notifications',{id:sent.reply.id},normal.session);
+ assert((await notices(activated.session)).some(n=>n.reply==='Gracias'&&n.fromUser));
+ db.prepare('UPDATE feedback_replies SET seen_at=? WHERE id=?').run(Date.now()-49*3600000,sent.reply.id);
+ assert(!(await notices(activated.session)).some(n=>n.reply==='Gracias'));
+ assert.equal((await inbox()).rows[0].replies.at(-1).message,'Gracias');
+ for(let i=0;i<9;i++)assert.equal((await respond('Mensaje '+i)).status,201);
+ const latest=await readThread(),past=await readThread('&earlier='+latest.earlier);
+ assert.equal(latest.replies.length,10);
+ assert.deepEqual(past.replies.map(r=>r.message),[note.reply,'Otra respuesta']);
+ assert.equal(latest.replies[0].id,sent.reply.id);
+ assert.equal(past.earlier,null);
+ console.log('Private feedback history, notifications, access control and pagination OK');
 }
 for(const token of [activated.session,normal.session]){
  for(let i=0;i<4;i++)assert.equal((await adminRequest('feedback',{message:'test'},token)).status,201);

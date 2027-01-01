@@ -58,7 +58,7 @@ El límite de Web Crypto del proveedor puede diferir del de workerd local. Ante 
 
 ## Respuestas al feedback
 
-0021_feedback_replies permite al administrador responder desde su sesión. El servidor obtiene la cuenta destinataria del mensaje original. Al marcar el aviso como leído se elimina la respuesta. A las 48 horas de verla por primera vez deja de mostrarse y se depura al consultar la bandeja. Al borrar la cuenta se eliminan sus respuestas. El feedback original se desvincula y conserva la fecha de la última respuesta. El texto original puede contener datos personales.
+0022_feedback_threads conserva los mensajes de la conversación mientras exista la cuenta. Solo su titular y el administrador autenticado pueden consultar el hilo. El usuario puede contestar a partir de la primera respuesta del administrador. Marcar como leído o dejar pasar 48 horas desde la primera visualización oculta el aviso y conserva el historial. Al desvincular la cuenta se eliminan las respuestas de ambos participantes. El mensaje original permanece desvinculado y puede contener información personal. Las respuestas eliminadas antes de la migración no se recuperan.
 
 ## Ediciones de cartas
 
