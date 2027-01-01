@@ -338,6 +338,17 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
   assert(!by('h2').some(h=>h.textContent==='Plan de partida'));
   const swaps=by('div').find(n=>n.className==='plans swaps');
   assert.deepEqual(swaps.c.map(n=>n.className||n.tag),['in','svg','out']);
+  for(const [section,items] of [[swaps.c[0],m.in],[swaps.c[2],m.out]]){
+   assert.equal(Number(section.c[0].c[0].textContent),totalCards(items));
+   assert.equal(section.c.length,items.length+1);
+   items.forEach((card,i)=>{
+    const row=section.c[i+1].c[0].c[0];
+    assert.equal(row.className,'stack-card');
+    assert.equal(row.c[0].textContent,String(card.quantity));
+    assert.equal(row.c[1].alt,card.name);
+    assert.match(row.c[1].src,/\/normal\//);
+   });
+  }
   const banner=by('div').find(n=>n.className==='hero deck-banner rival-banner');
   assert.equal(banner.c[0].src,fixture.art);
   assert.equal(banner.c[2].src,covers[d.data.matchups.indexOf(m)]);

@@ -2103,6 +2103,14 @@
     }
     deckSummary.replaceChildren(types,colors,el('strong','deck-total','Total · '+(counts.total+total(deck.sideboard))));
   }
+  function stackFace(card,c,printing){
+    const img=el('img');
+    img.loading='lazy';img.alt=c.name;
+    const source=details(c.name)[1];
+    img.onerror=()=>{img.hidden=true};
+    img.src=printing?printImage(printing.id,'normal'):source.replace('/art_crop/','/normal/');
+    card.append(el('b','',String(c.quantity)),img,el('span','stack-fallback',c.name));
+  }
   function renderStacks(columns,deck,edit){
     function stack(zone,title,cards){
       const group=el('div','card-stack '+zone),heading=el('h3','',title);
@@ -2113,12 +2121,7 @@
         const printing=deckPrint(deck,c.name);
         const card=edit?button('',()=>edit.open(zone,c,printing),'stack-card'):cardLink(c.name,'stack-card','',printing);
         card.setAttribute('aria-label',c.quantity+' × '+c.name+(edit?' · Editar':' · Scryfall'));
-        const img=el('img');
-        img.loading='lazy';img.alt=c.name;
-        const source=details(c.name)[1];
-        img.onerror=()=>{img.hidden=true};
-        img.src=printing?printImage(printing.id,'normal'):source.replace('/art_crop/','/normal/');
-        card.append(el('b','',String(c.quantity)),img,el('span','stack-fallback',c.name));
+        stackFace(card,c,printing);
         const entry=el('div','stack-entry');
         entry.append(card);
         if(edit)entry.append(edit.tools(zone,c,printing));
@@ -3990,13 +3993,21 @@
       return section;
     }
     for(const c of items){
-      const btn=el('div','swap');
-      btn.append(el('b','',c.quantity+'×'),el('span','',c.name));
-      btn.prepend(thumbnail(c.name,false,deckPrint(data.deck,c.name)));
-
-      section.append(btn);
+      const printing=deckPrint(data.deck,c.name);
+      const entry=el('details','stack-entry'),summary=el('summary'),card=el('span','stack-card');
+      summary.setAttribute('aria-label',c.quantity+' × '+c.name);
+      stackFace(card,c,printing);
+      summary.append(card);
+      entry.append(summary);
+      bindCardHover(entry,c.name,printing,true);
+      section.append(entry);
     }
     return section;
+  }
+  function swapStacks(container,plan){
+    const logo=document.querySelector('.brand svg').cloneNode(true);
+    logo.setAttribute('aria-hidden','true');
+    container.append(panel(plan.in,'In','in'),logo,panel(plan.out,'Out','out'));
   }
   let navigation=0;
   async function route(restoring=false){
@@ -4167,11 +4178,15 @@
             const side=m[key],column=el('div','position-column');
             column.append(el('h2','',positionNames[key]));
             if(!side.in.length&&!side.out.length)column.append(el('p','hint','Sin cambios'));
-            else column.append(panel(side.in,'In','in'),panel(side.out,'Out','out'));
+            else{
+              const stacks=el('div','plans swaps');
+              swapStacks(stacks,side);
+              column.append(stacks);
+            }
             plans.append(column);
           }
         }
-        else plans.append(panel(m.in,'In','in'),document.querySelector('.brand svg').cloneNode(true),panel(m.out,'Out','out'));
+        else swapStacks(plans,m);
         app.append(plans);
         if(list){
           const tokens=tokenPicker();
