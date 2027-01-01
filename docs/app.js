@@ -501,12 +501,18 @@
   function social(){
     const title=el('h1','social-title','Social'),grid=el('div','social-grid'),tabs=el('div','social-tabs');
     const columns=[],buttons=[];
+    let activeTab=0;
+    tabs.setAttribute('role','group');
+    tabs.setAttribute('aria-label','Secciones de Social');
     for(const [i,name] of ['Últimos sideboards','Creadores destacados','Amigos'].entries()){
       const panel=el('div','social-panel'),heading=el('h2','',name);
       const tab=button(['Actividad','Creadores','Amigos'][i],()=>activate(i),'social-tab');
+      tab.style.setProperty('--slide-at',i*100+'%');
       columns.push(panel);buttons.push(tab);panel.append(heading);grid.append(panel);tabs.append(tab);
     }
     function activate(n){
+      tabs.style.setProperty('--slide-from',activeTab*100+'%');
+      activeTab=n;
       buttons.forEach((b,i)=>{
         b.setAttribute('aria-pressed',String(i===n));
         columns[i].setAttribute('data-active',String(i===n));
@@ -2062,10 +2068,75 @@
       yield* cards;
     }
   }
-  function positionSelect(value,includeSame){
+  function deckViewToggle(listView,onView){
+    const view=el('div','board-toggle deck-view');
+    view.setAttribute('role','group');
+    view.setAttribute('aria-label','Vista del mazo');
+    const choicesView=[['list','Lista'],['stacks','Stacks']].map(([value,title])=>{
+      const choice=button(title,()=>{
+        if(listView===value)return;
+        hideCard();
+        listView=value;
+        for(const tab of choicesView)tab.setAttribute('aria-pressed',String(tab===choice));
+        onView(value);
+      },'board-choice');
+      choice.setAttribute('aria-pressed',String(listView===value));
+      view.append(choice);
+      return choice;
+    });
+    return view;
+  }
+  function updateDeckSummary(deckSummary,deck){
+    deckSummary.setAttribute('aria-label','Resumen del mazo con total de Mainboard y Sideboard');
+    const counts=mainboardSummary(deck.main);
+    const types=el('div','deck-types'),colors=el('div','deck-colors');
+    for(const {title,cards} of cardGroups(deck.main)){
+      const item=el('span');
+      item.append(el('strong','',String(total(cards))),title);
+      types.append(item);
+    }
+    for(const [key,label] of Object.entries({W:'Blanco',U:'Azul',B:'Negro',R:'Rojo',G:'Verde'})){
+      const item=el('strong','mana-'+key,String(counts.colors[key]));
+      item.title=label+' · '+counts.colors[key];
+      item.setAttribute('aria-label',item.title);
+      colors.append(item);
+    }
+    deckSummary.replaceChildren(types,colors,el('strong','deck-total','Total · '+(counts.total+total(deck.sideboard))));
+  }
+  function renderStacks(columns,deck,edit){
+    function stack(zone,title,cards){
+      const group=el('div','card-stack '+zone),heading=el('h3','',title);
+      heading.append(el('b','',String(total(cards))));
+      group.append(heading);
+      if(!cards.length)group.append(el('small','hint','Sin cartas'));
+      for(const c of cards){
+        const printing=deckPrint(deck,c.name);
+        const card=edit?button('',()=>edit.open(zone,c,printing),'stack-card'):cardLink(c.name,'stack-card','',printing);
+        card.setAttribute('aria-label',c.quantity+' × '+c.name+(edit?' · Editar':' · Scryfall'));
+        const img=el('img');
+        img.loading='lazy';img.alt=c.name;
+        const source=details(c.name)[1];
+        img.onerror=()=>{img.hidden=true};
+        img.src=printing?printImage(printing.id,'normal'):source.replace('/art_crop/','/normal/');
+        card.append(el('b','',String(c.quantity)),img,el('span','stack-fallback',c.name));
+        const entry=el('div','stack-entry');
+        entry.append(card);
+        if(edit)entry.append(edit.tools(zone,c,printing));
+        else bindCardLink(card,{...c,printing},true);
+        bindCardHover(entry,c.name,printing,true);
+        group.append(entry);
+      }
+      columns.append(group);
+    }
+    const groups=cardGroups(deck.main);
+    if(!groups.length)stack('main','Mainboard',[]);
+    for(const group of groups)stack('main',group.title,group.cards);
+    stack('sideboard','Sideboard',cardGroups(deck.sideboard).flatMap(group=>group.cards));
+  }
+  function positionSelect(value){
     const select=el('select','position-select');
     select.setAttribute('aria-label','Posición de juego');
-    for(const key of includeSame?['same',...positions]:positions){
+    for(const key of positions){
       const option=el('option','',positionNames[key]);
       option.value=key;select.append(option);
     }
@@ -2075,7 +2146,13 @@
   function shareAccess(original,invited=new Set(),onChange,fromSide=false){
     if(original&&!original.mine)return el('small','hint','Compartido contigo · Puedes editar la lista y los emparejamientos.');
     const open=button('',show,fromSide?'list':'list share-side');
-    function label(){open.textContent='+ Añadir amigos al side'+(invited.size?' ('+invited.size+')':'')}
+    open.setAttribute('aria-haspopup','dialog');
+    function label(){
+      open.textContent='Añadir amigos al side'+(invited.size?' ('+invited.size+')':'');
+      sideIcon(open,'invite');
+      if(invited.size)open.setAttribute('data-count',String(invited.size));
+      else open.removeAttribute('data-count');
+    }
     label();
     async function show(){
       const dialog=el('dialog','share-dialog'),content=el('div','share-players'),message=el('p','hint','Cargando…');
@@ -2164,21 +2241,30 @@
         if(localStorage.getItem(key)!==last)throw Error();
         localStorage.removeItem(key);
         route();
-      }catch{status.textContent='No se pudo descartar. Recarga la página.'}
+      }catch{status.textContent='No se pudo descartar. Recarga la página.';notice.hidden=false}
     },'draft-discard');
     status.setAttribute('role','status');
     discard.hidden=true;
-    notice.append(status,discard);
+    notice.hidden=true;
+    notice.append(status);
+    function saveActions(save){
+      const actions=el('div','save-actions');
+      if(save)actions.append(save);
+      actions.append(discard);
+      return actions;
+    }
     let last=null,recovered=false,inPlans=startPlans;
     let base=original?.raw.savedAt||0;
     function reflectChanges(snapshot){
-      if(!saveControl)return;
       const pending=!original||snapshot!==initial;
+      discard.hidden=!pending||!last;
+      if(!saveControl)return;
       saveControl.className=pending?'create pending-save':'create';
       saveControl.title=pending?'Cambios sin guardar':'Cambios guardados';
       saveControl.setAttribute('aria-description',saveControl.title);
     }
     function warnDraft(){
+      discard.hidden=true;
       status.textContent='Autoguardado no disponible en este navegador.';
       notice.hidden=false;
     }
@@ -2227,12 +2313,13 @@
       if(!editorId)return;
       try{
         if(localStorage.getItem(key)!==last){
+          discard.hidden=true;
           status.textContent='El borrador cambió en otra pestaña. Recarga antes de continuar.';
           notice.hidden=false;return;
         }
         if(emptyNewList(data.deck)||snapshot===initial){
           if(last)localStorage.removeItem(key);
-          last=null;notice.hidden=true;return;
+          last=null;discard.hidden=notice.hidden=true;return;
         }
         const draft={base,data,invites:[...invited],inPlans,rival:rivals(g)[current]?.id,positions:[...selectedPositions]};
         const previous=last&&JSON.parse(last);
@@ -2242,9 +2329,9 @@
           localStorage.setItem(key,state);
           last=state;
         }
-        status.textContent=recovered?'Borrador recuperado en este dispositivo':'Borrador guardado en este dispositivo';
         recovered=false;
-        notice.hidden=discard.hidden=false;
+        notice.hidden=true;
+        discard.hidden=false;
       }catch{warnDraft()}
     }
     const back=()=>link(original?.id||'mis-guias','back',original?'← Volver al Sideboard':'← Mis Sideboards');
@@ -2366,12 +2453,34 @@
         dialog.onclose=()=>dialog.remove();
         document.body.append(dialog);dialog.showModal();
       }
-      const toggle=button('Más opciones',()=>setOptions(metadata.hidden),'imports-toggle');
+      const drawer=el('div','editor-options');
+      drawer.append(metadata,imports);
+      let expanded=false,slide;
+      const toggle=button('Más opciones',()=>setOptions(!expanded,true),'imports-toggle');
       toggle.setAttribute('aria-controls',metadata.id+' '+imports.id);
-      function setOptions(open){
-        metadata.hidden=!open;
-        imports.hidden=!open&&!!(g.deck.main.length||g.deck.sideboard.length);
+      function setOptions(open,animate=false){
+        expanded=open;
         toggle.setAttribute('aria-expanded',String(open));
+        // Empty lists keep their import controls visible outside the animated area.
+        const hasCards=!!(g.deck.main.length||g.deck.sideboard.length);
+        const panel=hasCards?drawer:metadata;
+        const motion=animate&&panel.animate&&window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+        const from=motion?panel.getBoundingClientRect().height:0;
+        slide?.cancel();
+        slide=null;
+        panel.inert=!open;
+        if(hasCards)metadata.inert=false;
+        else drawer.inert=false;
+        function finish(){
+          metadata.hidden=!open;
+          imports.hidden=!open&&hasCards;
+          slide=null;
+        }
+        if(!motion){finish();return}
+        metadata.hidden=imports.hidden=false;
+        const to=open?panel.scrollHeight:0;
+        slide=panel.animate([{height:from+'px'},{height:to+'px'}],{duration:260,easing:'ease-in-out'});
+        slide.onfinish=finish;
       }
       heading.append(identity,toggle);
       const header=el('div','row edit-head'),actions=el('div','actions edit-navigation');
@@ -2402,22 +2511,7 @@
       const tokens=tokenPicker();
       const msg=el('p','feedback'),columns=el('div','plans deck-list');
       msg.setAttribute('role','status');
-      const view=el('div','board-toggle deck-view');
-      view.setAttribute('role','group');
-      view.setAttribute('aria-label','Vista del mazo');
-      const choicesView=[['list','Lista'],['stacks','Stacks']].map(([value,title])=>{
-        const choice=button(title,()=>{
-          if(listView===value)return;
-          hideCard();
-          listView=value;
-          for(const tab of choicesView)tab.setAttribute('aria-pressed',String(tab===choice));
-          renderCards();
-        },'board-choice');
-        choice.setAttribute('aria-pressed',String(listView===value));
-        view.append(choice);
-        return choice;
-      });
-      targets.append(view);
+      targets.append(deckViewToggle(listView,value=>{listView=value;renderCards()}));
       function editPrint(name,printing){
         choosePrinting(name,printing,value=>{
           setDeckPrint(g.deck,name,value);
@@ -2450,58 +2544,26 @@
         dialog.onclose=()=>dialog.remove();
         document.body.append(dialog);dialog.showModal();
       }
-      function stack(zone,title,cards){
-        const group=el('div','card-stack '+zone),heading=el('h3','',title);
-        heading.append(el('b','',String(total(cards))));
-        group.append(heading);
-        if(!cards.length)group.append(el('small','hint','Sin cartas'));
-        for(const c of cards){
-          const printing=deckPrint(g.deck,c.name);
-          const card=button('',()=>editStack(zone,c,printing),'stack-card');
-          card.setAttribute('aria-label',c.quantity+' × '+c.name+' · Editar');
-          const img=el('img');
-          img.loading='lazy';img.alt=c.name;
-          const source=details(c.name)[1];
-          img.onerror=()=>{img.hidden=true};
-          img.src=printing?printImage(printing.id,'normal'):source.replace('/art_crop/','/normal/');
-          card.append(el('b','',String(c.quantity)),img,el('span','stack-fallback',c.name));
-          const entry=el('div','stack-entry'),tools=el('div','stack-tools');
-          function quickStep(delta){
-            const control=button(delta>0?'+':'−',()=>{
-              hideCard();
-              change(zone,c.name,delta);
-            },'stack-step');
-            control.setAttribute('aria-label',(delta>0?'Añadir ':'Quitar ')+c.name);
-            control.disabled=delta>0&&total(g.deck[zone])>=(zone==='main'?250:15);
-            return control;
-          }
-          const art=button('',()=>{hideCard();editPrint(c.name,printing)},'choose-print');
-          art.setAttribute('aria-label','Elegir versión de '+c.name);
-          tools.append(quickStep(-1),art,quickStep(1));
-          entry.append(card,tools);
-          bindCardHover(entry,c.name,printing,true);
-          group.append(entry);
+      function stackTools(zone,c,printing){
+        const tools=el('div','stack-tools');
+        function quickStep(delta){
+          const control=button(delta>0?'+':'−',()=>{
+            hideCard();
+            change(zone,c.name,delta);
+          },'stack-step');
+          control.setAttribute('aria-label',(delta>0?'Añadir ':'Quitar ')+c.name);
+          control.disabled=delta>0&&total(g.deck[zone])>=(zone==='main'?250:15);
+          return control;
         }
-        columns.append(group);
+        const art=button('',()=>{hideCard();editPrint(c.name,printing)},'choose-print');
+        art.setAttribute('aria-label','Elegir versión de '+c.name);
+        tools.append(quickStep(-1),art,quickStep(1));
+        return tools;
       }
       const deckSummary=el('div','deck-summary');
       deckSummary.setAttribute('role','status');
-      deckSummary.setAttribute('aria-label','Resumen del mazo principal');
       function paint(){
-        const counts=mainboardSummary(g.deck.main);
-        const types=el('div','deck-types'),colors=el('div','deck-colors');
-        for(const [key,label] of [['creatures','Criaturas'],['spells','Hechizos'],['lands','Tierras']]){
-          const item=el('span');
-          item.append(el('strong','',String(counts[key])),label);
-          types.append(item);
-        }
-        for(const [key,label] of Object.entries({W:'Blanco',U:'Azul',B:'Negro',R:'Rojo',G:'Verde'})){
-          const item=el('strong','mana-'+key,String(counts.colors[key]));
-          item.title=label+' · '+counts.colors[key];
-          item.setAttribute('aria-label',item.title);
-          colors.append(item);
-        }
-        deckSummary.replaceChildren(types,colors,el('strong','deck-total','Total · '+counts.total));
+        updateDeckSummary(deckSummary,g.deck);
         tokens.update(g.deck);
         templates.open=false;paste.open=false;
         if(!coverNames().includes(g.cover))g.cover='';
@@ -2512,10 +2574,7 @@
         columns.replaceChildren();
         columns.className=listView==='stacks'?'deck-stacks':'plans deck-list';
         if(listView==='stacks'){
-          const groups=cardGroups(g.deck.main);
-          if(!groups.length)stack('main','Mainboard',[]);
-          for(const group of groups)stack('main',group.title,group.cards);
-          stack('sideboard','Sideboard',cardGroups(g.deck.sideboard).flatMap(group=>group.cards));
+          renderStacks(columns,g.deck,{open:editStack,tools:stackTools});
           return;
         }
         for(const [zone,title] of zones){
@@ -2617,8 +2676,8 @@
       actions.append(next);
       if(!original||original.mine)actions.append(sharing());
       else app.append(sharing());
-      if(original)header.append(saveButton(msg,validateList));
-      app.append(metadata,imports,tools);
+      header.append(saveActions(original?saveButton(msg,validateList):null));
+      app.append(drawer,tools);
       imports.append(templates,paste);
       app.append(msg,deckSummary,columns,tokens.box,notice);
       paint();
@@ -2641,7 +2700,7 @@
       }
       navigation.append(button('Editar lista',listStep));
       if(!original||original.mine)navigation.append(sharing());
-      head.append(navigation,save);
+      head.append(navigation,saveActions(save));
       if(g.format==='Modern15'&&app.isConnected){
         fetch('https://raw.githubusercontent.com/Easysideboard-mtg/Version1/metagame-data/Modern15.json')
           .then(res=>res.ok?res.json():null).then(data=>{
@@ -2782,13 +2841,21 @@
         const entry=g.plans[id],split=isSplit(entry);
         const key=split?selectedPositions.get(id)||'play':'same';
         const plan=(split?entry[key]:entry)||{in:[],out:[]};
-        const selector=positionSelect(key,true);
-        selector.onchange=()=>{
-          const next=selector.value;
+        const selector=el('div','board-toggle position-toggle');
+        selector.setAttribute('role','group');
+        selector.setAttribute('aria-label','Posición de juego');
+        const modes=['same',...positions];
+        for(const mode of modes){
+          const choice=button(positionNames[mode],()=>changePosition(mode),'board-choice');
+          choice.setAttribute('aria-pressed',String(mode===key));
+          selector.append(choice);
+        }
+        function changePosition(next){
+          if(next===key)return;
           if(next==='same'){
             if(JSON.stringify(entry.play)!==JSON.stringify(entry.draw)&&
               !confirm('¿Usar '+positionNames[key]+' como plan común? Se sustituirá la otra posición.')){
-              selector.value=key;return;
+              return;
             }
             if(entry[key])g.plans[id]=entry[key];
             else delete g.plans[id];
@@ -2797,7 +2864,12 @@
           }
           selectedPositions.set(id,next);
           redraw();
-        };
+          const active=right.querySelector('.position-toggle [aria-pressed=true]');
+          if(active){
+            active.parentElement.style.setProperty('--slide-from',modes.indexOf(key)*100+'%');
+            active.focus({preventScroll:true});
+          }
+        }
         function storePlan(value){
           if(split)entry[key]=value;
           else if(value)g.plans[id]=value;
@@ -3430,14 +3502,14 @@
   function downloadActions(d,list=false){
     const actions=el('div','list-actions');
     const download=button('Descargar',()=>chooseDownload(d,list),'pdf-download');
-    const send=button('Exportar lista a decklist.org',()=>exportDecklist(d),'decklist-export');
+    const send=button('Exportar a decklist.org',()=>exportDecklist(d),'decklist-export');
     for(const action of [download,send])action.setAttribute('aria-haspopup','dialog');
     actions.append(download,send);
     return actions;
   }
   function exportDecklist(d){
     const dialog=el('dialog','decklist-dialog'),form=el('form');
-    const title=el('h2','','Exportar lista a decklist.org');
+    const title=el('h2','','Exportar a decklist.org');
     title.id='decklist-title';dialog.setAttribute('aria-labelledby',title.id);
     const fields={};
     for(const [key,labelText,autocomplete] of [
@@ -3616,7 +3688,7 @@
     draw();
   }
   function showStats(d){
-    const select=positionSelect('play',false),container=el('div','position-stats');
+    const select=positionSelect('play'),container=el('div','position-stats');
     app.append(select,container);
     function paint(){
       select.hidden=!d.data.matchups.some(isSplit)&&!decks.some(x=>x.format===d.format&&x.data.matchups.some(isSplit)&&
@@ -3688,6 +3760,7 @@
     banner.append(row);
     const title=el('div');
     title.append(el('span','badge',formatLabel(d.format)+(d.raw?.shared?' · Compartido':'')),el('h1','',templateTitle(d)));
+    const authorActions=el('div','author-actions');
     if(d.personal){
       const author=el('div','author-line');
       author.append(el('span','','Creado por'),credits(d));
@@ -3709,7 +3782,8 @@
           follow.title=follow.textContent+' a '+d.author;
           follow.setAttribute('aria-pressed',String(!!d.raw.following));
         }
-        paintFollow();author.append(follow,error);
+        paintFollow();authorActions.append(follow);
+        author.append(authorActions,error);
       }
       title.append(author);
     }
@@ -3743,24 +3817,26 @@
       function paintFavorite(){
         star.title=d.raw.favorite?'Quitar de favoritos':'Añadir a favoritos';
         const total=d.raw.favoriteCount||0;
-        star.textContent=total?String(total):'';
+        star.replaceChildren();
+        if(total)star.append(el('span','favorite-total',String(total)));
         star.setAttribute('aria-label',star.title+(total?' · '+total+(total===1?' favorito':' favoritos'):''));
         star.setAttribute('aria-pressed',String(!!d.raw.favorite));
       }
       paintFavorite();
       const suggest=button('Sugerir cambios',()=>feedbackDialog(d),'list suggest-changes');
-      title.append(star,error);
-      pair.append(viewList,suggest);
+      pair.append(star,viewList,suggest,error);
     }else{
-      pair.append(viewList);
       if(d.mine){
         pair.append(shareAccess(d,new Set(),null,true));
         if(d.raw.favoriteCount){
-          const saved=el('span','favorite-star',String(d.raw.favoriteCount));
+          const saved=el('span','favorite-star');
+          saved.append(el('span','favorite-total',String(d.raw.favoriteCount)));
           saved.title=d.raw.favoriteCount===1?'1 favorito':d.raw.favoriteCount+' favoritos';
-          title.append(saved);
+          saved.setAttribute('aria-label',saved.title);
+          pair.append(saved);
         }
       }
+      pair.append(viewList);
     }
     if(!visited.has(d.id)){
       visited.add(d.id);
@@ -3768,7 +3844,6 @@
     }
     app.append(banner,pair);
     if(data.deck.main.length)app.append(downloadActions(d));
-    if(canEdit(d))app.append(editMatchups(d));
     if(d.template)app.append(el('p','hint','Plantilla de Deck. Duplica la lista para elegir tus In y Out.'));
     if(!d.template){
       const tabs=el('nav','filters side-tabs');
@@ -3878,11 +3953,15 @@
     img.title='';
     a.append(img,el('b','',c.quantity+'×'),el('span','',c.name),el('small','','↗'));
     a.setAttribute('aria-label',c.quantity+' × '+c.name+' · Scryfall');
+    bindCardLink(a,c);
+    return a;
+  }
+  function bindCardLink(a,c,beside=false){
     let touch=false;
     a.onpointerdown=e=>{touch=e.pointerType==='touch'||e.pointerType==='pen'};
-    bindCardHover(a,c.name,c.printing);
+    if(!beside)bindCardHover(a,c.name,c.printing);
     a.onblur=hideCard;
-    a.onfocus=()=>{if(!touch&&a.matches(':focus-visible'))showCard(a,c.name,null,c.printing)};
+    a.onfocus=()=>{if(!touch&&a.matches(':focus-visible'))showCard(a,c.name,null,c.printing,beside)};
     a.onkeydown=e=>{if(e.key==='Escape')hideCard()};
     a.onclick=e=>{
       hideCard();
@@ -3897,7 +3976,6 @@
       document.body.append(dialog);
       dialog.showModal();
     };
-    return a;
   }
   window.onscroll=window.onresize=()=>{hideCard();hideOpponent?.()};
   function panel(items,title,key){
@@ -4040,7 +4118,12 @@
       const m=data.matchups.find(x=>x.id===part);
       const list=part==='lista';
       if(!m&&!list){
-        app.append(link(selected===mine?'mis-guias':formatPath(d.format),'back',selected===mine?'← Mis Sideboards':'← '+formatLabel(d.format)));
+        const back=link(selected===mine?'mis-guias':formatPath(d.format),'back',selected===mine?'← Mis Sideboards':'← '+formatLabel(d.format));
+        if(canEdit(d)){
+          const bar=el('div','side-edit-bar');
+          bar.append(editMatchups(d),back);
+          app.append(bar);
+        }else app.append(back);
         opponents(d,part==='stats',switching&&(tabs.firstElementChild.hasAttribute('aria-current')?'0%':'100%'));
         if(part==='duplicar'){
           history.replaceState(null,'','#'+d.id);
@@ -4050,7 +4133,7 @@
         app.append(link(d.id,'back','← Emparejamientos'));
         if(list){
           const title=el('h1','list-title');
-          title.append(el('span','',templateTitle(d)),el('span','','Lista del mazo'));
+          title.append(el('span','',templateTitle(d)));
           const actions=downloadActions(d,true);
           if(canEdit(d))actions.append(link('editar/'+d.id,'create','Editar lista'));
           app.append(title,actions);
@@ -4064,7 +4147,20 @@
         }
         if(canEdit(d)&&m)app.append(editMatchups(d,m));
         const plans=el('div',list?'plans deck-list':'plans swaps');
-        if(list) plans.append(panel(data.deck.main,'Mainboard','main'),panel(data.deck.sideboard,'Sideboard','side'));
+        if(list){
+          const summary=el('div','deck-summary'),deck=data.deck;
+          updateDeckSummary(summary,deck);
+          const controls=el('div','list-display');
+          function display(view){
+            plans.replaceChildren();
+            plans.className=view==='stacks'?'deck-stacks':'plans deck-list';
+            if(view==='stacks')renderStacks(plans,deck);
+            else plans.append(panel(deck.main,'Mainboard','main'),panel(deck.sideboard,'Sideboard','side'));
+          }
+          controls.append(summary,deckViewToggle('list',display));
+          app.append(controls);
+          display('list');
+        }
         else if(isSplit(m)){
           plans.className='plans split-swaps';
           for(const key of positions){
