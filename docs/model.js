@@ -97,7 +97,7 @@ function guide(g){
  // The editor uses all rivals. An explicit empty plan means “Sin cambios”.
  const matchups=!g.deck?[]:rivals(g).filter(r=>g.plans?.[r.id]).map(({name,id,meta,cover,source})=>{
   const p=g.plans?.[id];
-  return {name,id,meta,cover,source,...p,note:''};
+  return {name,id,meta,cover,source,note:'',...p};
  });
  return {id:g.id,name:g.name,format:g.format,personal:true,mine:!!g.mine,author:g.author,raw:g,
   art:printId?printImage(printId):details(cover)[1],data:{deck:g.deck,date:g.date||new Date().toISOString().slice(0,10),source:g.format==='Pioneer'?metaSnapshot.Pioneer.source:data?.source,matchups}};

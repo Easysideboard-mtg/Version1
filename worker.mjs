@@ -225,6 +225,10 @@ function cleanGuide(g){
     if('in' in p||'out' in p)return;
     plans[id]={play:changes(p.play),draw:changes(p.draw)};
    }else plans[id]=changes(p);
+   if(p.note!==undefined){
+    if(typeof p.note!=='string'||p.note.length>2000)return;
+    if(p.note.trim())plans[id].note=p.note.trim();
+   }
   }
   return {name:g.name.trim(),format:g.format,cover:g.cover,deck,plans,customRivals,rivalOrder:order,date:new Date().toISOString().slice(0,10)};
  }catch{return}

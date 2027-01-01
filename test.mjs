@@ -1087,8 +1087,12 @@ assert.equal(rivals(custom15)[1].cover,'meta/tc-twin_exarch.webp');
 const ordered15={...custom15,rivalOrder:['tc-zoo','tc-twin_exarch',custom.id],plans:{
  ...custom15.plans,'tc-zoo':{in:[],out:[]},'tc-twin_exarch':{in:[],out:[]}
 }};
+ordered15.plans['tc-zoo'].note='  Nota de prueba  ';
+ordered15.plans['tc-twin_exarch']={play:{in:[],out:[]},draw:{in:[],out:[]},note:'Una nota para ambas posiciones'};
+for(const note of [123,'x'.repeat(2001)])assert.equal((await request('b','PUT',{...ordered15,id:id15,plans:{'tc-zoo':{in:[],out:[],note}}})).status,400);
 assert.equal((await request('b','PUT',{...ordered15,id:id15})).status,200);
 const public15=(await (await request('','GET',undefined,undefined,'/api/community')).json()).find(x=>x.id===id15);
+assert.deepEqual(guide(public15).data.matchups.map(r=>r.note),['Nota de prueba','Una nota para ambas posiciones','']);
 assert.deepEqual(guide(public15).data.matchups.map(r=>r.name),['Zoo','Twin Exarch',custom.name]);
 assert.deepEqual(guide({...public15,tcRows:[]}).data.matchups.map(r=>r.name),['Zoo','Twin Exarch',custom.name]);
 assert.equal(rivals({...custom15,customRivals:[{...custom,name:'Zoo'}]}).filter(r=>r.name==='Zoo').length,1);

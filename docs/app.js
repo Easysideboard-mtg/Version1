@@ -2423,7 +2423,10 @@
       name.oninput=()=>{g.name=name.value;autosave()};
       name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)name.blur()};
       name.onblur=()=>{name.value=g.name=name.value.trim();autosave()};
-      title.append(name);
+      const rename=button('',()=>name.focus(),'rename-deck');
+      rename.title='Editar nombre del mazo';
+      rename.setAttribute('aria-label',rename.title);
+      title.append(name,rename);
       const cover=button('',chooseCover,'deck-cover choose-print');
       cover.setAttribute('aria-label','Elegir portada del mazo');
       cover.setAttribute('aria-haspopup','dialog');
@@ -2853,6 +2856,21 @@
           choice.setAttribute('aria-pressed',String(mode===key));
           selector.append(choice);
         }
+        const notes=el('textarea','pairing-notes');
+        notes.placeholder='Añadir notas para el pairing...';
+        notes.setAttribute('aria-label','Notas para el pairing');
+        notes.maxLength=2000;notes.rows=2;
+        notes.value=entry?.note||'';
+        function keepNote(){
+          if(notes.value.trim()){
+            g.plans[id]??={in:[],out:[]};
+            g.plans[id].note=notes.value;
+          }else if(g.plans[id])delete g.plans[id].note;
+        }
+        notes.oninput=()=>{
+          if(!split&&!notes.value.trim()&&g.plans[id]!==plan)delete g.plans[id];
+          keepNote();autosave();labels[current]();
+        };
         function changePosition(next){
           if(next===key)return;
           if(next==='same'){
@@ -2863,10 +2881,17 @@
             if(entry[key])g.plans[id]=entry[key];
             else delete g.plans[id];
           }else if(!split){
-            g.plans[id]={play:entry||null,draw:entry?structuredClone(entry):null};
+            const common=g.plans[id]?{in:plan.in,out:plan.out}:null;
+            g.plans[id]={play:common,draw:common?structuredClone(common):null};
           }
+          keepNote();
           selectedPositions.set(id,next);
+          // Keep the document tall while rebuilding the editor and measuring the picker.
+          const top=window.scrollY;
+          right.style.minHeight=right.offsetHeight+'px';
           redraw();
+          right.style.minHeight='';
+          if(window.scrollY!==top)window.scrollTo({top,behavior:'instant'});
           const active=right.querySelector('.position-toggle [aria-pressed=true]');
           if(active){
             active.parentElement.style.setProperty('--slide-from',modes.indexOf(key)*100+'%');
@@ -2877,6 +2902,7 @@
           if(split)entry[key]=value;
           else if(value)g.plans[id]=value;
           else delete g.plans[id];
+          keepNote();
           sync();
         }
         const reset=button('Restablecer este rival',()=>{
@@ -2906,7 +2932,7 @@
           challengeData.then(showChallenge);
         }
         toolbar.append(heading,buttons);
-        right.append(toolbar,selector);
+        right.append(toolbar,notes,selector);
         if(g.customRivals.includes(enemy)){
           const actions=el('div','actions');
           actions.append(button('Editar rival',()=>rivalDialog(enemy)),button('Eliminar rival',()=>{
@@ -4200,6 +4226,7 @@
           const ref=el('a','source','Lista original en '+provider+' ↗');
           external(ref).href=data.listSource;app.append(ref);
         }
+        if(!list&&d.personal&&m?.note?.trim())app.append(el('p','pairing-notes',m.note));
         if(m&&(m.source||d.format==='Pioneer')){
           const source=el('a','source',['Pioneer','Premodern'].includes(d.format)?'Ver en MTGDecks ↗':'Ver arquetipo en MTGGoldfish ↗');
           external(source).href=m.source||data.source;
