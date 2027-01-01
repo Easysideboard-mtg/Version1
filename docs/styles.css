@@ -288,8 +288,8 @@ button:disabled{opacity:.42;cursor:default}
 .plan-card{break-inside:avoid}
 .in-col{--accent:#74ff9a;--ground:#0a2014}
 .out-col{--accent:#ff8585;--ground:#250d0f}
-.drop{height:clamp(92px,16svh,148px);overflow:auto;padding:12px;border:1px dashed var(--accent);border-radius:6px;color:var(--accent);background:var(--ground)}
-.drop b{font:800 26px var(--display);text-transform:uppercase}
+.drop{height:auto;min-width:0;overflow:visible;padding:12px;border:1px dashed var(--accent);border-radius:6px;color:var(--accent);background:var(--ground)}
+.drop b{display:block;font:800 26px var(--display);text-transform:uppercase}
 .drop.over,.step:hover,.piece:not(:disabled):hover,.chosen:hover{background:#324428}
 .chosen,.piece{display:flex;width:100%;text-align:left}
 .chosen{padding:6px 0;font-size:14px;border-top:1px solid #ffffff25;overflow-wrap:anywhere}
@@ -364,10 +364,10 @@ button:disabled{opacity:.42;cursor:default}
 .plan-right>.side-warning{color:#ffce55}
 .plan-right>.side-invalid{color:#ff9797}
 .plan-card .piece span{font-variant-numeric:tabular-nums}
-.drop b{display:block;position:sticky;top:-1px;background:var(--ground)}
-@media(max-width:850px), (pointer:coarse) and (max-height:540px){
- .plan-targets,.drop b{position:static}
- .drop{height:auto;min-width:0;overflow:visible}
+/* Leave the deck accessible when many selected cards fill the screen. */
+.plan-targets:has(.chosen:nth-child(6)){position:static}
+@media(max-width:850px), (max-height:540px){
+ .plan-targets{position:static}
 }
 
 .rival.add-rival{align-items:center;justify-content:center;border:2px dashed #799d36;color:var(--acid);font-size:0;background:radial-gradient(circle,#25390f,#0c1209)}
@@ -1391,14 +1391,13 @@ button.favorite-star:hover::before{transform:scale(1.12)}
 .choose-print::after{content:"▧";position:absolute;bottom:0;right:0;background:#050905df;color:var(--acid);border-radius:4px 0 0;padding:1px 3px;font:14px/1 system-ui}
 .choose-print:is(:hover,:focus-visible){outline:2px solid var(--acid)}
 .print-dialog{width:min(94vw,870px);max-height:88dvh;background:#101510;padding:0 18px 18px;border-radius:18px;text-align:left;overscroll-behavior:contain}
-.print-heading{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;background:#101510}
+.print-heading{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 0;background:#101510}
 .print-heading h2{margin:0;overflow-wrap:anywhere}
-.print-heading button{flex:none}
+.print-heading .print-search{grid-column:1/-1;width:100%;margin:0;font-size:16px}
 .print-dialog>.list{margin:10px 0}
 .print-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,45%),1fr));gap:16px 10px}
 .print-option{display:flex;flex-direction:column;text-align:left;align-items:stretch;gap:4px;min-width:0;padding:5px;border:1px solid var(--line);border-radius:10px;background:#080b09;color:white;font:inherit;overflow-wrap:anywhere}
 .print-option img{width:100%;aspect-ratio:488/680;object-fit:contain;border-radius:8px}
-.print-option small{color:var(--muted)}
 .print-option strong{font-size:14px}
 .print-grid .print-option:is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--acid);background:#192214;color:var(--acid)}
 @media(max-width:540px){.print-dialog{padding:0 10px 12px}.print-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}

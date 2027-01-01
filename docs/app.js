@@ -2697,11 +2697,9 @@
             if(raw.startsWith(k+':'))update(k,raw.slice(k.length+1),1);
           };
           refresh.push(()=>{
-            const scroll=drop.scrollTop;
             drop.replaceChildren();
             drop.append(el('b','','↑ '+label+' · '+total(plan[k])));
             for(const c of plan[k])drop.append(button(c.quantity+'× '+c.name+'  −',()=>update(k,c.name,-1),'chosen'));
-            drop.scrollTop=scroll;
           });
           targets.append(drop);
           col.append(el('h3','zone-title',t));
@@ -2874,7 +2872,11 @@
     const close=button('Cerrar ×',()=>modal.close(),'list');
     const reset=button('Usar versión predeterminada',()=>{modal.close();apply(null)},'list');
     const more=button('Ver más versiones',load,'list');
-    top.append(el('h2','',name),close);
+    const search=el('input','print-search'),options=[];
+    search.type='search';search.placeholder='Buscar edición…';
+    search.setAttribute('aria-label','Buscar edición');
+    search.autocomplete='off';
+    top.append(el('h2','',name),close,search);
     modal.setAttribute('aria-label','Elegir versión de '+name);
     status.setAttribute('role','status');
     modal.append(top,el('p','hint','Elige la edición para todas las copias de esta carta en tu lista.'),reset,grid,status,more);
@@ -2885,8 +2887,27 @@
       if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();
     };
     document.body.append(modal);modal.showModal();
-    let page=1;
+    let page=1,loading=false,hasMore=true,failed=false,timer;
+    controller.signal.addEventListener('abort',()=>clearTimeout(timer));
+    search.oninput=()=>{modal.scrollTop=0;filterEditions()};
+    function filterEditions(){
+      clearTimeout(timer);
+      const query=normalize(search.value);
+      const matches=options.filter(item=>item.key.includes(query)||item.code===query);
+      grid.replaceChildren(...matches.map(item=>item.option));
+      if(loading||failed)return;
+      if(query&&hasMore){
+        status.textContent='Buscando más ediciones…';
+        more.hidden=true;
+        timer=setTimeout(load,300);
+        return;
+      }
+      more.hidden=!hasMore;
+      status.textContent=matches.length?'':query?'No se encontraron ediciones.':'No hay versiones físicas disponibles.';
+    }
     async function load(){
+      if(loading||controller.signal.aborted)return;
+      loading=true;failed=false;
       more.hidden=true;status.textContent='Buscando versiones en Scryfall…';
       try{
         const exact=(details(name)[0]||name).split(' // ')[0].replaceAll('"','');
@@ -2904,14 +2925,16 @@
           image.alt=card.name;image.loading='lazy';
           image.src=printImage(print.id,'normal');
           option.setAttribute('aria-pressed',String(print.id===current?.id));
-          option.append(image,el('strong','',card.set_name),el('small','',print.set.toUpperCase()+' · #'+print.number));
-          grid.append(option);
+          option.append(image,el('strong','',card.set_name));
+          options.push({option,key:normalize(card.set_name),code:print.set});
         }
         page++;
-        more.textContent='Ver más versiones';more.hidden=!result.has_more;
-        status.textContent=grid.childElementCount?'':'No hay versiones físicas disponibles.';
+        hasMore=result.has_more;loading=false;
+        more.textContent='Ver más versiones';
+        filterEditions();
       }catch{
         if(controller.signal.aborted)return;
+        loading=false;failed=true;
         status.textContent='No se pudieron cargar las versiones. Puedes conservar la actual.';
         more.textContent='Reintentar';more.hidden=false;
       }
@@ -3538,6 +3561,7 @@
     }
     app.append(banner,pair);
     if(data.deck.main.length)app.append(downloadActions(d));
+    if(canEdit(d))app.append(editMatchups(d));
     if(d.template)app.append(el('p','hint','Plantilla de Deck. Duplica la lista para elegir tus In y Out.'));
     if(!d.template){
       const tabs=el('nav','filters side-tabs');
@@ -3550,7 +3574,6 @@
       app.append(tabs);
       if(statsOpen){showStats(d);return}
     }
-    if(canEdit(d))app.append(editMatchups(d));
     if(data.matchups.length)app.append(input,grid);
     else if(!d.template)app.append(el('p','hint','Todavía no hay emparejamientos preparados.'));
     function filter(){

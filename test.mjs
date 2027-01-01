@@ -594,8 +594,10 @@ assert.deepEqual(by('div').find(n=>n.className==='stars').c.map(b=>b.title),['1 
 assert.equal(by('a').find(a=>a.className==='author').href,'#perfil');
 assert(by('span').some(n=>n.textContent==='Creado por'));
 const direct=by('a').find(a=>a.textContent==='Editar emparejamientos');
-assert.equal(root.c[root.c.indexOf(direct)+1].placeholder,'Buscar rival…');
+assert.equal(root.c[root.c.indexOf(direct)+2].placeholder,'Buscar rival…');
 assert.equal(direct.className,'create edit-matchups');
+assert.equal(root.c[root.c.indexOf(direct)-1].className,'list-actions');
+assert.equal(root.c[root.c.indexOf(direct)+1].className,'filters side-tabs');
 assert.equal(direct.href,'#editar/'+id+'/emparejamientos');
 await visit(direct.href.slice(1));
 assert.equal(by('input').length,0);
