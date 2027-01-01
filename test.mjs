@@ -343,7 +343,7 @@ for(const d of [{id:'rakdos',name:'Rakdos Midrange',format:'Modern',data:SIDEBOA
 }
 function createSide(){
  visit('crear');
- assert(by('button').some(b=>b.textContent==='+ Compartir side'));
+ assert(by('button').some(b=>b.textContent==='+ Añadir amigos al side'));
  const next=by('button').find(b=>b.textContent==='Siguiente');
  const cards=by('button').filter(b=>b.className==='format-card');
  assert.deepEqual(cards.map(b=>b.value),formats);
@@ -422,6 +422,14 @@ assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
 assert(!by('a').some(a=>a.href===stockDecks.Modern[0].url));
 assert(by('details').every(d=>d.className.includes('stock-picker')));
+const viewPicker=by('select').find(s=>s.className==='deck-view');
+assert.equal(viewPicker.value,'list');
+viewPicker.value='stacks';viewPicker.onchange();
+const stacks=by('div').find(n=>n.className==='deck-stacks');
+assert.equal(stacks.c.at(-1).className,'card-stack sideboard');
+assert.equal(stacks.c.at(-1).c[0].c[0].textContent,'15');
+assert.equal(stacks.c.filter(g=>g.className==='card-stack main').length,cardGroups(stockDecks.Modern[0].deck.main).length);
+viewPicker.value='list';viewPicker.onchange();
 const editorPanels=by('div').find(n=>n.className==='plans deck-list').c;
 assert.deepEqual(editorPanels.map(panel=>panel.className),['board main','board side']);
 for(const panel of editorPanels){
@@ -440,6 +448,8 @@ global.confirm=()=>false;
 templatePicker.c[1].c[1].onclick();
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
 createSide();
+assert.deepEqual(mainboardSummary([{name:'Forest',quantity:22},{name:'Lightning Bolt',quantity:4},{name:'Baleful Strix',quantity:3},{name:'Thought-Knot Seer',quantity:2}]),
+ {creatures:5,spells:4,lands:22,total:31,colors:{W:0,U:3,B:3,R:4,G:0}});
 const btn=t=>by('button').find(b=>b.textContent===t);
 by('input')[0].value='Personal';
 by('select')[0].value='Modern';by('select')[0].onchange();
@@ -450,11 +460,13 @@ assert(!suggestionsBox.hidden);
 const boardToggle=by('div').find(d=>d.className==='board-toggle');
 assert.deepEqual(boardToggle.c.map(b=>b.textContent),['Main','Sideboard']);
 boardToggle.c[1].onclick();pickBolt();
+assert.equal(by('div').find(n=>n.className==='deck-summary').c.at(-1).textContent,'Total · 0');
 assert(by('h2').some(h=>h.textContent==='Sideboard · 1'));
 assert(suggestionsBox.hidden);
 by('button').filter(b=>b.textContent==='−').at(-1).onclick();
 boardToggle.c[0].onclick();search.value='Lightning Bolt';search.oninput();pickBolt();
 assert(by('h2').some(h=>h.textContent==='Mainboard · 1'));
+assert.equal(by('div').find(n=>n.className==='deck-summary').c.at(-1).textContent,'Total · 1');
 by('button').filter(b=>b.textContent==='−').at(-1).onclick();
 by('textarea').forEach((t,i)=>t.value=library[0].data.deck[i?'sideboard':'main'].map(c=>c.quantity+' '+c.name).join('\n'));
 await btn('Importar lista').onclick();
@@ -583,12 +595,12 @@ btn('Cancelar').onclick();
  assert.deepEqual([...url.searchParams.keys()],['deckname','deckmain','deckside']);
  assert.deepEqual(await api('GET',null,'/api/profile'),before);
 }
-assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Ver lista','Compartir lista']);
+assert.deepEqual(root.c[root.c.indexOf(downloads)-1].c.map(n=>n.textContent),['Compartir','Comparar','Duplicar en mi perfil','Ver lista','+ Añadir amigos al side']);
 {
  const savedFetch=global.fetch;
  try{
   global.fetch=async path=>path==='/api/players'?Response.json([{id:'one',name:'Ángel'},{id:'two',name:'Laura'}]):savedFetch(path);
-  await btn('Compartir lista').onclick();
+  await btn('+ Añadir amigos al side').onclick();
   const search=by('input').find(x=>x.className==='share-search');
   const rows=by('div').filter(x=>x.className==='share-person');
   search.value='ANGEL';search.oninput();
@@ -612,7 +624,7 @@ assert.equal(by('input').length,0);
 const navigation=by('div').find(d=>d.className==='actions edit-navigation');
 assert.equal(root.c.find(n=>n.className==='row edit-head').c.at(-1),btn('Guardar cambios'));
 assert.equal(navigation.c[1].textContent,'Editar lista');
-assert.equal(navigation.c[2].textContent,'+ Compartir side');
+assert.equal(navigation.c[2].textContent,'+ Añadir amigos al side');
 const backToDeck=navigation.c[0];
 assert.equal(backToDeck.textContent,'← Volver al Sideboard');
 assert.equal(backToDeck.href,'#'+id);
@@ -648,7 +660,7 @@ assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
 await visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
 const directSave=btn('Guardar cambios');
-assert.deepEqual(by('div').find(n=>n.className==='actions edit-navigation').c.slice(1).map(n=>n.textContent),['Editar emparejamientos','+ Compartir side']);
+assert.deepEqual(by('div').find(n=>n.className==='actions edit-navigation').c.slice(1).map(n=>n.textContent),['Editar emparejamientos','+ Añadir amigos al side']);
 assert.equal(root.c.find(n=>n.className==='row edit-head').c.at(-1),directSave);
 by('input')[0].value='';await directSave.onclick();
 assert(!directSave.disabled);

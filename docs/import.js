@@ -81,7 +81,7 @@ async function resolveCards(deck,report){
     const a=await r.json(),f=a.card_faces?.[0]||a;
     const url=(a.image_uris||f.image_uris)?.art_crop;
     if(!url)throw Error('Falta la ilustración de '+c.name);
-    const val=[a.name,url,a.artist||'',f.type_line||'',f.oracle_text||'',a.cmc||0,f.mana_cost||'',a.scryfall_uri.split('?')[0].split('/card/')[1]];
+    const val=[a.name,url,a.artist||'',f.type_line||'',f.oracle_text||'',a.cmc||0,f.mana_cost||'',a.scryfall_uri.split('?')[0].split('/card/')[1],(a.colors??f.colors??[]).join('')];
     catalog[a.name]=val;indexCard(a.name);known.set(key,a.name);
    }
    const name=known.get(key);details(name);

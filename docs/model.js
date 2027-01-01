@@ -144,6 +144,20 @@ const cardTypes=[
  ['Instant','Instantáneos'],['Artifact','Artefactos'],['Enchantment','Encantamientos'],
  ['Battle','Batallas'],['Land','Tierras'],['Other','Otras cartas']
 ];
+function mainboardSummary(rows){
+ const counts={creatures:0,spells:0,lands:0,total:0,colors:{W:0,U:0,B:0,R:0,G:0}};
+ for(const {name,quantity} of rows){
+  const card=details(name);
+  const print=prints[card[0]]||prints[name]||prints[known.get(normalize(name))];
+  const types=(card[3]||print?.[2]||'').split(/ — | \/\/ /)[0].split(' ');
+  counts[types.includes('Land')?'lands':types.includes('Creature')?'creatures':'spells']+=quantity;
+  counts.total+=quantity;
+  // Scryfall colors, not color identity. Double-faced cards use the front face.
+  const colors=print?.[4]??card[8]??card[6]??'';
+  for(const key of Object.keys(counts.colors))if(colors.includes(key))counts.colors[key]+=quantity;
+ }
+ return counts;
+}
 function cardGroups(rows){
  const groups=new Map(cardTypes.map(([type])=>[type,[]]));
  for(const c of rows){

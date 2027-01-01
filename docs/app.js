@@ -339,7 +339,7 @@
       rows[active].scrollIntoView({block:'nearest'});
     };
     close();field.append(search,options);tools.append(targets,field);
-    return {tools,reset};
+    return {tools,reset,targets};
   }
   const last=d=>d.raw.savedAt||Date.parse(d.raw.date)||0;
   function avatar(name,id,version){
@@ -475,13 +475,28 @@
     }
     paint();return change;
   }
-  function shareButton(d){
+  function sideIcon(control,action){
+    control.title=control.textContent;
+    control.setAttribute('aria-label',control.title);
+    control.classList.add('side-icon',action+'-action');
+    return control;
+  }
+  function shareButton(d,icon=false){
+    let timer;
+    function copied(done){
+      share.textContent=done?'Enlace copiado':'Compartir';
+      if(icon){
+        share.title=share.textContent;
+        share.setAttribute('aria-label',share.title);
+        share.classList.toggle('copied-action',done);
+      }
+    }
     const share=button('Compartir',async()=>{
       const address=location.origin+location.pathname+'#'+d.id;
-      try{await navigator.clipboard.writeText(address);share.textContent='Enlace copiado';setTimeout(()=>share.textContent='Compartir',2200)}
+      try{await navigator.clipboard.writeText(address);clearTimeout(timer);copied(true);timer=setTimeout(()=>copied(false),2200)}
       catch{prompt('Copia el enlace del Sideboard',address)}
     });
-    return share;
+    return icon?sideIcon(share,'share'):share;
   }
   function social(){
     const title=el('h1','social-title','Social'),grid=el('div','social-grid'),tabs=el('div','social-tabs');
@@ -510,6 +525,8 @@
       const filters=el('div','feed-filters');
       for(const [i,label] of ['Todos','Siguiendo'].entries()){
         const tab=button(label,()=>{
+          if(followedOnly===!!i)return;
+          filters.style.setProperty('--slide-from',followedOnly?'100%':'0%');
           followedOnly=!!i;
           for(const control of filters.children)control.setAttribute('aria-pressed',String(control===tab));
           showPosts();
@@ -1624,7 +1641,7 @@
     await loadGuides(catalog);
     if(!location.hash||/^#(u-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar|conversaciones)/.test(location.hash))route(true);
   }
-  function metagame(part,step,encodedName){
+  function metagame(part,step,encodedName,previousTab){
     const view=['tournaments','winrates'].includes(step)?step:'meta';
     const routeFor=(format,page)=>'metagame/'+format.toLowerCase()+(page==='meta'?'':'/'+page);
     const fmt=formats.find(f=>f.toLowerCase()===part)||(formats.includes(selected)?selected:'Modern');
@@ -1690,9 +1707,11 @@
     }
     const snapshot=metaSnapshot[fmt];
     const menu=el('div','filters meta-menu');
+    if(previousTab!=null)menu.style.setProperty('--slide-from',previousTab);
     menu.setAttribute('role','group');menu.setAttribute('aria-label','Secciones de metagame');
-    for(const title of ['Meta','Tournaments','Winrates']){
+    for(const [index,title] of ['Meta','Tournaments','Winrates'].entries()){
       const page=title.toLowerCase(),tab=button(title,()=>{location.hash=routeFor(fmt,page)},'meta-tab');
+      tab.style.setProperty('--slide-at',index*100+'%');
       tab.setAttribute('aria-pressed',String(page===view));
       menu.append(tab);
     }
@@ -2056,15 +2075,15 @@
   function shareAccess(original,invited=new Set(),onChange,fromSide=false){
     if(original&&!original.mine)return el('small','hint','Compartido contigo · Puedes editar la lista y los emparejamientos.');
     const open=button('',show,fromSide?'list':'list share-side');
-    function label(){open.textContent=fromSide?'Compartir lista':'+ Compartir side'+(invited.size?' ('+invited.size+')':'')}
+    function label(){open.textContent='+ Añadir amigos al side'+(invited.size?' ('+invited.size+')':'')}
     label();
     async function show(){
       const dialog=el('dialog','share-dialog'),content=el('div','share-players'),message=el('p','hint','Cargando…');
-      const title=el('h2','','Compartir side');
+      const title=el('h2','','Añadir amigos al side');
       const search=el('input','share-search');
       search.type='search';search.placeholder='Buscar entre los usuarios que sigues';
       search.setAttribute('aria-label',search.placeholder);
-      dialog.setAttribute('aria-label','Compartir side');
+      dialog.setAttribute('aria-label','Añadir amigos al side');
       message.setAttribute('role','status');
       dialog.append(title,el('p','hint',original?'Quienes acepten podrán editar la lista y los emparejamientos.':'Las invitaciones se enviarán al publicar. Quienes acepten podrán editar la lista y los emparejamientos.'),
         search,content,message,button('Listo',()=>dialog.close(),'create'));
@@ -2089,7 +2108,9 @@
         search.oninput=filter;
         for(const person of people.values()){
           const row=el('div','share-person'),info=el('div'),state=el('small','hint');
-          info.append(playerLink(person),state);
+          const profile=playerLink(person);
+          profile.title=person.name;
+          info.append(profile,state);
           const action=button('',async()=>{
             const member=active.get(person.id);
             if(member&&!confirm(member.accepted?'¿Retirar el permiso de edición?':'¿Cancelar la invitación?'))return;
@@ -2111,7 +2132,7 @@
               paint();
             }catch(e){message.textContent=e.message}
             finally{action.disabled=false}
-          });
+          },'invite-link');
           function paint(){
             const member=active.get(person.id);
             action.textContent=member?(member.accepted?'Retirar acceso':'Cancelar'):invited.has(person.id)?'Quitar':original?'Invitar':'Añadir';
@@ -2245,7 +2266,7 @@
         try{
           const res=await api(original?'PUT':'POST',{id:g.id,invites:original?undefined:[...invited],expectedSavedAt:original?base:undefined,name:g.name,format:g.format,cover:g.cover,customRivals:g.customRivals,rivalOrder:g.rivalOrder,plans:g.plans,deck:g.deck});
           try{if(submitted&&localStorage.getItem(key)===submitted)localStorage.removeItem(key)}catch{}
-          if(res.sent!=null&&res.sent<invited.size)alert('Sideboard publicado. Algún jugador ya no está entre tus seguidos. Revisa los accesos en Compartir side.');
+          if(res.sent!=null&&res.sent<invited.size)alert('Sideboard publicado. Algún jugador ya no está entre tus seguidos. Revisa los accesos en Añadir amigos al side.');
           if(original&&Number.isSafeInteger(res.savedAt)){
             base=res.savedAt;
             initial=snapshot;
@@ -2265,7 +2286,7 @@
       reflectChanges(JSON.stringify(fieldsOf(g)));
       return save;
     }
-    let stockName='';
+    let stockName='',listView='list';
     function setupStep(){
       const panel=el('div','side-setup'),title=el('h1','','Elige el nombre de tu mazo');
       const name=el('input'),hint=el('p','','Más adelante podrás modificarlo sin problema.');
@@ -2333,7 +2354,7 @@
       const header=el('div','row edit-head'),actions=el('div','actions edit-navigation');
       actions.append(back());
       header.append(actions);
-      app.append(header,heading,notice);
+      app.append(header,heading);
       const fields=el('div','edit-fields');
       const name=el('input'),format=el('select');
       name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
@@ -2359,16 +2380,94 @@
         // Let the click that moved focus finish before shifting the form.
         setTimeout(()=>{if(document.activeElement!==name)updateOptions(nameLabel)},150);
       };
-      const {tools,reset}=deckSearch(zones,change);
+      const {tools,reset,targets}=deckSearch(zones,change);
       const tokens=tokenPicker();
       const msg=el('p','feedback'),columns=el('div','plans deck-list'),cover=el('select'),art=el('img'),coverRow=el('div','cover-picker');
       msg.setAttribute('role','status');
       cover.setAttribute('aria-label','Carta de portada');
       art.alt='';coverRow.append(art,cover);
       cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=artworkURL(g.cover,deckPrint(g.deck,g.cover));updateOptions(coverRow);autosave()};
+      const view=el('select','deck-view');
+      view.setAttribute('aria-label','Vista del mazo');
+      for(const [value,title] of [['list','Lista'],['stacks','Stacks']]){
+        const option=el('option','',title);
+        option.value=value;view.append(option);
+      }
+      view.value=listView;
+      view.onchange=()=>{hideCard();listView=view.value;renderCards()};
+      targets.append(view);
+      function editPrint(name,printing){
+        choosePrinting(name,printing,value=>{
+          setDeckPrint(g.deck,name,value);
+          paint();
+        });
+      }
+      function editStack(zone,c,printing){
+        hideCard();
+        const dialog=el('dialog','card-dialog stack-dialog');
+        dialog.setAttribute('aria-label',c.name);
+        const count=el('strong','',String(c.quantity)),controls=el('div','stack-controls');
+        count.setAttribute('aria-live','polite');
+        function step(delta){
+          const control=button(delta>0?'+':'−',()=>{
+            if(change(zone,c.name,delta)===false)return;
+            if(!c.quantity){dialog.close();return}
+            count.textContent=String(c.quantity);
+            plus.disabled=total(g.deck[zone])>=(zone==='main'?250:15);
+          },'step');
+          control.setAttribute('aria-label',(delta>0?'Añadir ':'Quitar ')+c.name);
+          return control;
+        }
+        const plus=step(1);
+        plus.disabled=total(g.deck[zone])>=(zone==='main'?250:15);
+        controls.append(step(-1),count,plus,button('Elegir versión',()=>{
+          dialog.close();editPrint(c.name,printing);
+        }));
+        dialog.append(button('Cerrar ×',()=>dialog.close(),'stack-close'),fullCard(c.name,printing),controls);
+        dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+        dialog.onclose=()=>dialog.remove();
+        document.body.append(dialog);dialog.showModal();
+      }
+      function stack(zone,title,cards){
+        const group=el('div','card-stack '+zone),heading=el('h3','',title);
+        heading.append(el('b','',String(total(cards))));
+        group.append(heading);
+        if(!cards.length)group.append(el('small','hint','Sin cartas'));
+        for(const c of cards){
+          const printing=deckPrint(g.deck,c.name);
+          const card=button('',()=>editStack(zone,c,printing),'stack-card');
+          card.setAttribute('aria-label',c.quantity+' × '+c.name+' · Editar');
+          const img=el('img');
+          img.loading='lazy';img.alt=c.name;
+          const source=details(c.name)[1];
+          img.onerror=()=>{img.hidden=true};
+          img.src=printing?printImage(printing.id,'normal'):source.replace('/art_crop/','/normal/');
+          card.append(el('b','',String(c.quantity)),img,el('span','stack-fallback',c.name));
+          bindCardHover(card,c.name,printing);
+          group.append(card);
+        }
+        columns.append(group);
+      }
+      const deckSummary=el('div','deck-summary');
+      deckSummary.setAttribute('role','status');
+      deckSummary.setAttribute('aria-label','Resumen del mazo principal');
       function paint(){
+        const counts=mainboardSummary(g.deck.main);
+        const types=el('div','deck-types'),colors=el('div','deck-colors');
+        for(const [key,label] of [['creatures','Criaturas'],['spells','Hechizos'],['lands','Tierras']]){
+          const item=el('span');
+          item.append(el('strong','',String(counts[key])),label);
+          types.append(item);
+        }
+        for(const [key,label] of Object.entries({W:'Blanco',U:'Azul',B:'Negro',R:'Rojo',G:'Verde'})){
+          const item=el('strong','mana-'+key,String(counts.colors[key]));
+          item.title=label+' · '+counts.colors[key];
+          item.setAttribute('aria-label',item.title);
+          colors.append(item);
+        }
+        deckSummary.replaceChildren(types,colors,el('strong','deck-total','Total · '+counts.total));
         tokens.update(g.deck);
-        columns.replaceChildren();cover.replaceChildren();
+        cover.replaceChildren();
         const all=[...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
         revealed.clear();
         templates.open=false;paste.open=false;
@@ -2376,6 +2475,18 @@
         const placeholder=el('option','','Elige una carta de tu lista para la portada');placeholder.value='';cover.append(placeholder);
         for(const n of all)cover.append(el('option','',n));
         cover.value=g.cover;cover.onchange();
+        renderCards();
+      }
+      function renderCards(){
+        columns.replaceChildren();
+        columns.className=listView==='stacks'?'deck-stacks':'plans deck-list';
+        if(listView==='stacks'){
+          const groups=cardGroups(g.deck.main);
+          if(!groups.length)stack('main','Mainboard',[]);
+          for(const group of groups)stack('main',group.title,group.cards);
+          stack('sideboard','Sideboard',cardGroups(g.deck.sideboard).flatMap(group=>group.cards));
+          return;
+        }
         for(const [zone,title] of zones){
           const panel=el('div',zone==='main'?'board main':'board side'),rows=g.deck[zone];
           const cards=el('div','card-rows');
@@ -2385,10 +2496,7 @@
             const row=el('div','edit-row');
             const printing=deckPrint(g.deck,c.name);
             const card=el('div','edit-card'),img=thumbnail(c.name,false,printing);
-            const choose=button('',()=>choosePrinting(c.name,printing,value=>{
-              setDeckPrint(g.deck,c.name,value);
-              paint();
-            }),'choose-print');
+            const choose=button('',()=>editPrint(c.name,printing),'choose-print');
             choose.title='Elegir versión de '+c.name;
             choose.setAttribute('aria-label',choose.title);
             img.title='';
@@ -2482,7 +2590,7 @@
       metadata.append(fields,coverRow);
       app.append(metadata,tools);
       imports.append(templates,paste);
-      app.append(imports,msg,columns,tokens.box);
+      app.append(imports,msg,deckSummary,columns,tokens.box,notice);
       paint();
     }
     function planStep(){
@@ -2530,7 +2638,7 @@
       workspace.append(strip,right);
       app.append(head,el('h1','',g.name));
       if(original&&!original.mine)app.append(sharing());
-      app.append(notice,msg,workspace);
+      app.append(msg,workspace,notice);
       // Keep selection and plans attached to rival IDs, including when a tile crosses the selection.
       let dragged=-1,marker,scrollTimer;
       function clearDrag(){
@@ -3266,7 +3374,7 @@
     function update(deck){
       const tokens=deckTokens(deck);
       box.hidden=!deck.main.length&&!deck.sideboard.length;
-      summary.textContent='Tokens necesarios ('+tokens.length+')';
+      summary.textContent='Tokens ('+tokens.length+')';
       function render(){
         grid.replaceChildren();
         if(!tokens.length)grid.append(el('p','hint','Scryfall no indica fichas para esta lista.'));
@@ -3584,10 +3692,9 @@
     input.setAttribute('aria-label','Buscar rival');
     input.value=d.query||'';
     const grid=el('div','grid');
-    const share=shareButton(d);
     const pair=el('div','sideboard-actions');
-    pair.append(share,link('comparar/'+d.id,'list compare-action','Comparar'),
-      button('Duplicar en mi perfil',()=>duplicateSideboard(d)));
+    pair.append(shareButton(d,true),sideIcon(link('comparar/'+d.id,'list compare-action','Comparar'),'compare'),
+      sideIcon(button('Duplicar en mi perfil',()=>duplicateSideboard(d)),'duplicate'));
     const viewList=link(d.id+'/lista','list','Ver lista');
     if(d.personal&&!d.mine){
       const error=el('small','favorite-error');
@@ -3783,13 +3890,22 @@
     refreshComparison=undefined;
     hideCard();
     document.querySelector('dialog')?.close();
-    app.replaceChildren();
     let [id,part,step,rivalId]=location.hash.slice(1).split('/');
+    // Metagame rebuilds its navigation on each hash change.
+    const previousTab=id==='metagame'?app.querySelector('.meta-tab[aria-pressed=true]')?.style.getPropertyValue('--slide-at'):null;
+    const tabs=app.querySelector('.side-tabs');
+    const switching=tabs && !loadingCommunity && !step && (!part||part==='stats') &&
+      tabs.firstElementChild?.hash==='#'+id && decks.some(d=>d.id===id);
+    // Keep the current view in place while Stats loads comparable lists.
+    if(!switching){
+      app.style.minHeight='';
+      app.replaceChildren();
+    }
     for(const tab of ['sideboards','social','metagame']){
       document.getElementById('nav-'+tab).setAttribute('aria-current',tab===(['metagame','social'].includes(id)?id:'sideboards')?'page':'false');
     }
     if(id==='metagame'){
-      metagame(part,step,rivalId);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
+      metagame(part,step,rivalId,previousTab);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(loadingCommunity&&/^(u-|social|crear|editar|mis-guias|login|perfil|registro|comparar|conversaciones)/.test(id)){app.append(el('p','','Cargando…'));return}
     const targetId=['comparar','editar'].includes(id)?part:id;
@@ -3815,7 +3931,7 @@
       }
       const pending=[...new Set(needed)].filter(d=>d?.personal&&!d.raw.deck);
       if(pending.length){
-        app.append(el('p','','Cargando…'));
+        if(!switching)app.append(el('p','','Cargando…'));
         try{
           while(pending.length){
             await Promise.all(pending.splice(0,4).map(async d=>{
@@ -3825,7 +3941,7 @@
             }));
             if(revision!==navigation)return;
           }
-          app.replaceChildren();
+          if(!switching)app.replaceChildren();
         }catch{
           if(revision===navigation)app.replaceChildren(link('','back','← Sideboards'),el('p','hint','No se pudo cargar el Sideboard.'));
           return;
@@ -3867,6 +3983,12 @@
       const original=decks.find(d=>canEdit(d)&&d.id===part);
       if(id==='editar'&&!original){app.append(link('mis-guias','back','← Mis Sideboards'),el('p','','No puedes editar este Sideboard.'));return}
       editor(original,!!original&&step==='emparejamientos',step==='emparejamientos'?rivalId:undefined);document.title='Editor | EasySideboard';window.scrollTo(0,0);return;
+    }
+    const scrollY=switching?window.scrollY:0;
+    if(switching){
+      // A short tab must still reach the current viewport bottom.
+      app.style.minHeight=Math.ceil(window.innerHeight-app.getBoundingClientRect().top)+'px';
+      app.replaceChildren();
     }
     let d=decks.find(x=>x.id===id);
     if(!d&&id.startsWith('u-')){app.append(link('','back','← Sideboards'),el('p','',account||'Este Sideboard no está disponible.'));return}
@@ -3935,8 +4057,9 @@
       }
     }
     document.title=d?app.querySelector('h1').textContent+' | EasySideboard':'EasySideboard';
-    window.scrollTo(0,0);
-    app.focus({preventScroll:true});
+    window.scrollTo(0,scrollY);
+    const focusTarget=switching?app.querySelector('.side-tabs [aria-current="page"]'):null;
+    (focusTarget||app).focus({preventScroll:true});
   }
   showBetaNotice();
   window.onhashchange=route;
