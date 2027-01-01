@@ -353,33 +353,30 @@ function createSide(){
  cards[0].onclick();assert(!next.disabled);
  nodes=[];next.onclick();
  assert.equal(by('input')[0].value,'Mi mazo');
- assert.equal(by('select')[0].value,'Modern');
+ assert.deepEqual(by('button').filter(n=>n.className==='deck-format').map(n=>n.value),formats);
 }
 createSide();
-assert.equal(by('select')[1].c[0].textContent,'Elige una carta de tu lista para la portada');
+const coverButton=()=>by('button').find(n=>n.className==='deck-cover choose-print');
+assert.equal(coverButton().title,'Elige una carta de tu lista para la portada');
 const templatePicker=by('details').find(n=>n.className==='stock-picker');
 const importsBox=by('div').find(n=>n.className==='deck-imports');
 const importToggle=by('button').find(n=>n.className==='imports-toggle');
 const metadataBox=by('div').find(n=>n.className==='deck-metadata');
 assert.equal(importToggle.textContent,'Más opciones');
-assert.deepEqual(metadataBox.c.map(n=>n.className),['edit-fields','cover-picker']);
-assert(!importsBox.hidden&&!metadataBox.hidden&&!importToggle.hidden);
-const [deckFields,coverField]=metadataBox.c;
-assert(deckFields.c[0].hidden&&deckFields.c[1].hidden&&!coverField.hidden);
+const formatChoices=metadataBox.c[0].c;
+assert.deepEqual(formatChoices.map(n=>n.value),formats);
+assert(!importsBox.hidden&&metadataBox.hidden&&!importToggle.hidden);
+assert.equal(by('h1')[0].c[0],by('input')[0]);
 importToggle.onclick();
-assert(!deckFields.c[0].hidden&&!deckFields.c[1].hidden);
+assert(!metadataBox.hidden);
 by('input')[0].value='';by('input')[0].oninput();
-by('select')[0].value='';by('select')[0].onchange();
-importToggle.onclick();
-assert.equal(by('select')[0].value,'');
-assert.equal(by('select')[0].c[0].textContent,'Elige un formato');
-assert(templatePicker.hidden);
+assert(!templatePicker.hidden);
 assert.equal(templatePicker.c[0].textContent,'Nueva plantilla');
 assert.equal(by('details').find(n=>n.className.includes('paste')).c[0].textContent,'Importar una lista de texto');
 templatePicker.open=true;templatePicker.ontoggle();
-const formatSelect=by('select')[0];
+
 for(const f of formats){
- formatSelect.value=f;formatSelect.onchange();
+ formatChoices.find(option=>option.value===f).onclick();
  const count=f==='Modern15'?10:20;
  assert(!templatePicker.hidden);
  assert.equal(templatePicker.c[1].c.length,count);
@@ -410,16 +407,17 @@ for(const f of formats){
   }
  }
 }
-formatSelect.value='Modern';formatSelect.onchange();
-assert(deckFields.c[1].hidden&&!importToggle.hidden);
+formatChoices[0].onclick();
 importToggle.onclick();
-assert(!deckFields.c[1].hidden);
+assert(metadataBox.hidden&&!importToggle.hidden);
+importToggle.onclick();
+assert(!metadataBox.hidden);
 templatePicker.c[1].c[0].onclick();
 assert(importsBox.hidden&&metadataBox.hidden&&!importToggle.hidden);
 importToggle.onclick();
 assert(!importsBox.hidden&&!metadataBox.hidden);
 assert.equal(by('input')[0].value,stockDecks.Modern[0].name);
-assert.equal(by('select')[1].value,stockDecks.Modern[0].cover);
+assert.equal(coverButton().value,stockDecks.Modern[0].cover);
 assert(!by('a').some(a=>a.href===stockDecks.Modern[0].url));
 assert(by('details').every(d=>d.className.includes('stock-picker')));
 const viewPicker=by('div').find(s=>s.className==='board-toggle deck-view');
@@ -457,7 +455,7 @@ assert.deepEqual(mainboardSummary([{name:'Forest',quantity:22},{name:'Lightning 
  {creatures:5,spells:4,lands:22,total:31,colors:{W:0,U:3,B:3,R:4,G:0}});
 const btn=t=>by('button').find(b=>b.textContent===t);
 by('input')[0].value='Personal';
-by('select')[0].value='Modern';by('select')[0].onchange();
+by('button').find(n=>n.className==='deck-format'&&n.value==='Modern').onclick();
 const search=by('input')[1];search.value='Lightning Bol';search.oninput();
 const suggestionsBox=by('div').find(d=>d.className==='card-suggestions');
 const pickBolt=()=>suggestionsBox.c.find(o=>o.c[1].textContent==='Lightning Bolt').onclick();
@@ -475,7 +473,11 @@ assert.equal(by('div').find(n=>n.className==='deck-summary').c.at(-1).textConten
 by('button').filter(b=>b.textContent==='−').at(-1).onclick();
 by('textarea').forEach((t,i)=>t.value=library[0].data.deck[i?'sideboard':'main'].map(c=>c.quantity+' '+c.name).join('\n'));
 await btn('Importar lista').onclick();
-const cover=by('select')[1];cover.value=library[0].cover;cover.onchange();
+coverButton().onclick();
+const covers=by('button').filter(n=>n.className==='print-option cover-option');
+assert.deepEqual(covers.map(n=>n.c[1].textContent),[...new Set([...library[0].data.deck.main,...library[0].data.deck.sideboard].map(c=>c.name))]);
+covers.find(n=>n.c[1].textContent===library[0].cover).onclick();
+assert.equal(coverButton().value,library[0].cover);
 const nextStep=btn('Siguiente - Editar emparejamientos');
 assert.equal(nextStep.c[0].tag,'svg');
 nextStep.onclick();

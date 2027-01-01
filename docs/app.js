@@ -2327,66 +2327,81 @@
       const heading=el('div','editor-heading'),metadata=el('div','deck-metadata'),imports=el('div','deck-imports');
       metadata.id='deck-metadata';
       imports.id='deck-imports';
-      const revealed=new Set();
-      const toggle=button('Más opciones',()=>setOptions(!revealed.size),'imports-toggle');
-      toggle.setAttribute('aria-controls',metadata.id+' '+imports.id);
-      function setOptions(expanded){
-        revealed.clear();
-        if(expanded){
-          for(const field of [nameLabel,formatLabelRow,coverRow,imports]){
-            if(field.hidden)revealed.add(field);
-          }
+      const identity=el('div','deck-identity'),title=el('h1'),name=el('input','deck-name');
+      name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
+      name.setAttribute('aria-label','Nombre del mazo');
+      name.oninput=()=>{g.name=name.value;autosave()};
+      name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)name.blur()};
+      name.onblur=()=>{name.value=g.name=name.value.trim();autosave()};
+      title.append(name);
+      const cover=button('',chooseCover,'deck-cover choose-print');
+      cover.setAttribute('aria-label','Elegir portada del mazo');
+      cover.setAttribute('aria-haspopup','dialog');
+      identity.append(cover,title);
+      function coverNames(){
+        return [...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
+      }
+      function showCover(){
+        cover.value=g.cover;
+        cover.title=g.cover?'Cambiar portada · '+g.cover:'Elige una carta de tu lista para la portada';
+        cover.replaceChildren(g.cover?thumbnail(g.cover,false,deckPrint(g.deck,g.cover)):el('span','','+'));
+      }
+      function chooseCover(){
+        hideCard();
+        const cards=coverNames(),dialog=el('dialog','print-dialog cover-dialog');
+        const bar=el('div','print-heading'),grid=el('div','print-grid');
+        dialog.setAttribute('aria-label','Elegir portada del mazo');
+        bar.append(el('h2','','Elige la portada'),button('Cerrar ×',()=>dialog.close(),'list'));
+        dialog.append(bar,grid);
+        if(!cards.length)dialog.append(el('p','hint','Añade cartas a la lista para elegir una portada.'));
+        for(const n of cards){
+          const pick=button('',()=>{
+            g.cover=n;showCover();autosave();dialog.close();
+          },'print-option cover-option');
+          pick.setAttribute('aria-pressed',String(n===g.cover));
+          pick.append(thumbnail(n,false,deckPrint(g.deck,n)),el('strong','',n));
+          grid.append(pick);
         }
-        updateOptions();
+        dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+        dialog.onclose=()=>dialog.remove();
+        document.body.append(dialog);dialog.showModal();
       }
-      function updateOptions(completed){
-        revealed.delete(completed);
-        nameLabel.hidden=!!name.value.trim()&&!revealed.has(nameLabel);
-        formatLabelRow.hidden=!!format.value&&!revealed.has(formatLabelRow);
-        coverRow.hidden=!!g.cover&&!revealed.has(coverRow);
-        fields.hidden=nameLabel.hidden&&formatLabelRow.hidden;
-        metadata.hidden=fields.hidden&&coverRow.hidden;
-        imports.hidden=!!(g.deck.main.length||g.deck.sideboard.length)&&!revealed.has(imports);
-        toggle.hidden=!revealed.size&&![nameLabel,formatLabelRow,coverRow,imports].some(el=>el.hidden);
-        toggle.setAttribute('aria-expanded',String(!!revealed.size));
+      const toggle=button('Más opciones',()=>setOptions(metadata.hidden),'imports-toggle');
+      toggle.setAttribute('aria-controls',metadata.id+' '+imports.id);
+      function setOptions(open){
+        metadata.hidden=!open;
+        imports.hidden=!open&&!!(g.deck.main.length||g.deck.sideboard.length);
+        toggle.setAttribute('aria-expanded',String(open));
       }
-      heading.append(el('h1','',original?'Editar lista':'Crear Sideboard'),toggle);
+      heading.append(identity,toggle);
       const header=el('div','row edit-head'),actions=el('div','actions edit-navigation');
       actions.append(back());
       header.append(actions);
       app.append(header,heading);
-      const fields=el('div','edit-fields');
-      const name=el('input'),format=el('select');
-      name.value=g.name;name.maxLength=60;name.placeholder='Nombre del mazo';
-      name.oninput=()=>{g.name=name.value;autosave()};
-      const chooseFormat=el('option','','Elige un formato');
-      chooseFormat.value='';chooseFormat.disabled=true;
-      format.required=true;format.append(chooseFormat);
-      for(const f of formats){
-        const option=el('option','',formatLabel(f));option.value=f;format.append(option);
+      const format=el('div','deck-formats');
+      format.setAttribute('role','group');
+      format.setAttribute('aria-label','Formato');
+      const formatButtons=formats.map(f=>{
+        const option=button(formatLabel(f),()=>{
+          if(f===g.format)return;
+          if((g.customRivals.length||Object.keys(g.plans).length)&&!confirm('Cambiar el formato elimina los rivales personalizados y todos sus planes. ¿Continuar?'))return;
+          g.format=f;g.plans={};g.customRivals=[];delete g.rivalOrder;current=0;
+          markFormat();
+          templates.hidden=!stockDecks[f]?.length;
+          if(templates.open)fillTemplates();
+          autosave();
+        },'deck-format');
+        option.value=f;format.append(option);return option;
+      });
+      function markFormat(){
+        for(const option of formatButtons)option.setAttribute('aria-pressed',String(g.format===option.value));
       }
-      format.value=g.format;
-      format.onchange=()=>{
-        if((g.customRivals.length||Object.keys(g.plans).length)&&!confirm('Cambiar el formato elimina los rivales personalizados y todos sus planes. ¿Continuar?')){format.value=g.format;return}
-        g.format=format.value;g.plans={};g.customRivals=[];delete g.rivalOrder;current=0;
-        templates.hidden=!stockDecks[g.format]?.length;
-        if(templates.open)fillTemplates();
-        updateOptions(formatLabelRow);autosave();
-      };
-      const nameLabel=el('label','','Nombre del mazo'),formatLabelRow=el('label','','Formato');
-      nameLabel.append(name);formatLabelRow.append(format);fields.append(nameLabel,formatLabelRow);
-      name.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)name.blur()};
-      name.onblur=()=>{
-        // Let the click that moved focus finish before shifting the form.
-        setTimeout(()=>{if(document.activeElement!==name)updateOptions(nameLabel)},150);
-      };
+      markFormat();
+      metadata.append(format);
       const {tools,reset,targets}=deckSearch(zones,change);
       const tokens=tokenPicker();
-      const msg=el('p','feedback'),columns=el('div','plans deck-list'),cover=el('select'),art=el('img'),coverRow=el('div','cover-picker');
+      const msg=el('p','feedback'),columns=el('div','plans deck-list');
       msg.setAttribute('role','status');
-      cover.setAttribute('aria-label','Carta de portada');
-      art.alt='';coverRow.append(art,cover);
-      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=artworkURL(g.cover,deckPrint(g.deck,g.cover));updateOptions(coverRow);autosave()};
       const view=el('div','board-toggle deck-view');
       view.setAttribute('role','group');
       view.setAttribute('aria-label','Vista del mazo');
@@ -2488,14 +2503,9 @@
         }
         deckSummary.replaceChildren(types,colors,el('strong','deck-total','Total · '+counts.total));
         tokens.update(g.deck);
-        cover.replaceChildren();
-        const all=[...new Set([...g.deck.main,...g.deck.sideboard].map(c=>c.name))];
-        revealed.clear();
         templates.open=false;paste.open=false;
-        if(!all.includes(g.cover))g.cover='';
-        const placeholder=el('option','','Elige una carta de tu lista para la portada');placeholder.value='';cover.append(placeholder);
-        for(const n of all)cover.append(el('option','',n));
-        cover.value=g.cover;cover.onchange();
+        if(!coverNames().includes(g.cover))g.cover='';
+        showCover();setOptions(!formats.includes(g.format));autosave();
         renderCards();
       }
       function renderCards(){
@@ -2592,10 +2602,10 @@
       }));
       function validateList(){
         g.name=name.value.trim();
-        if(!g.name){updateOptions();name.focus();throw Error('Escribe el nombre del mazo.')}
-        if(!formats.includes(g.format)){updateOptions();format.focus();throw Error('Elige un formato.')}
+        if(!g.name){name.focus();throw Error('Escribe el nombre del mazo.')}
+        if(!formats.includes(g.format)){setOptions(true);formatButtons[0].focus();throw Error('Elige un formato.')}
         checkDeck(g.deck);
-        if(!g.cover){updateOptions();cover.focus();throw Error('Selecciona una carta de portada.')}
+        if(!g.cover){cover.focus();throw Error('Selecciona una carta de portada.')}
       }
       const next=button(original?'Editar emparejamientos':'Siguiente - Editar emparejamientos',()=>{
         try{
@@ -2608,10 +2618,9 @@
       if(!original||original.mine)actions.append(sharing());
       else app.append(sharing());
       if(original)header.append(saveButton(msg,validateList));
-      metadata.append(fields,coverRow);
-      app.append(metadata,tools);
+      app.append(metadata,imports,tools);
       imports.append(templates,paste);
-      app.append(imports,msg,deckSummary,columns,tokens.box,notice);
+      app.append(msg,deckSummary,columns,tokens.box,notice);
       paint();
     }
     function planStep(){
