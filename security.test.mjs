@@ -188,7 +188,9 @@ const update={...own,expectedSavedAt:own.savedAt,owner:created.owner,email:priva
 assert.equal((await call('guides','',update,'PUT')).status,401);
 assert.equal((await call('guides',admin,update,'PUT')).status,403);
 assert.equal((await call('guides',admin,{id:own.id},'DELETE')).status,403);
-assert.equal((await call('guides',active,{...update,plans:{'mod-p01':{in:swaps.in,out:[]}}},'PUT')).status,400);
+assert.equal((await call('guides',active,{...update,plans:{'mod-p01':{in:[],out:swaps.out}}},'PUT')).status,400);
+assert.equal((await call('guides',active,{...update,deck:{main:[{name:'Forest',quantity:61}],sideboard:[{name:'Island',quantity:15}]},plans:{'mod-p01':{in:[],out:swaps.out}}},'PUT')).status,400);
+assert.equal((await call('guides',active,{...update,plans:{'mod-p01':{in:[{name:'Island',quantity:2}],out:[]}}},'PUT')).status,400);
 await value('guides',active,update,'PUT');
 assert.equal((await call('guides',active,{...update,plans:{}},'PUT')).status,409);
 const [shared]=await value('community?id='+own.id);

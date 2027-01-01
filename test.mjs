@@ -26,6 +26,7 @@ db.exec(read('drizzle/0017_security.sql','utf8'));
 db.exec(read('drizzle/0018_collaboration.sql','utf8'));
 db.exec(read('drizzle/0019_suggestions.sql','utf8'));
 db.exec(read('drizzle/0020_post_likes.sql','utf8'));
+db.exec(read('drizzle/0021_feedback_replies.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -504,6 +505,10 @@ assert.equal(by('img').at(-1).src,details('Black Lotus')[1]);
 rivalForm.onsubmit({preventDefault(){}});
 assert.equal(picker.c.length,22);
 assert.equal(picker.c[1].c[1].textContent,'Test Burn');
+firstRow(1)[1].onclick();
+assert(!save.disabled);
+assert.match(by('p').find(n=>n.className==='hint side-warning').textContent,/saca 1 carta/);
+firstRow(1)[2].onclick();
 firstRow(0)[1].onclick();assert(save.disabled);
 firstRow(1)[1].onclick();assert(!save.disabled);
 await save.onclick();
@@ -692,6 +697,55 @@ assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'âœ
  delete global.localStorage;
 }
 assert.equal((await request('b','PUT',saved[0])).status,403);
+{
+ const plan={in:[{name:'Island',quantity:1}],out:[]};
+ const sample={...saved[0],cover:'Forest',plans:{'mod-p01':plan},
+  deck:{main:[{name:'Forest',quantity:60}],sideboard:[{name:'Island',quantity:15}]}};
+ assert.match(postSide(sample.deck,plan).warning,/61 en el mazo Â· 14 en el banquillo/);
+ assert.equal(planError(sample),'');
+ await api('PUT',sample);
+ assert.deepEqual((await api())[0].plans,sample.plans);
+ plan.in=[];plan.out=[{name:'Forest',quantity:1}];
+ sample.deck.sideboard[0].quantity=14;
+ assert.match(planError(sample),/59 en el mazo/);
+ await assert.rejects(api('PUT',sample));
+ sample.deck.main[0].quantity=61;
+ assert.match(postSide(sample.deck,plan).warning,/mete 1 carta/);
+ await api('PUT',sample);
+ const oneWay=guide((await api())[0]);
+ for(const mobile of [false,true])assert(Buffer.from(guidePDF(oneWay,mobile)).includes('Forest'));
+ await api('PUT',saved[0]);
+}
+{
+ const card={id:crypto.randomUUID(),set:'ltr',collector_number:'103',name:'Orcish Bowmasters',
+   games:['paper'],image_uris:{normal:'mock'},layout:'normal'};
+ assert.equal(paperPrinting({...card,layout:'art_series'},card.name),undefined);
+ assert.equal(paperPrinting({...card,digital:true},card.name),undefined);
+ assert.equal(paperPrinting(card,'Forest'),undefined);
+ assert(!Object.values(catalog).some(([n])=>n.includes(' // ')&&n.split(' // ')[0]===n.split(' // ')[1]));
+ const printing=paperPrinting(card,card.name);
+ const custom=structuredClone(saved[0]);
+ custom.deck={main:[{name:'Forest',quantity:60}],sideboard:[{name:card.name,quantity:1}]};
+ custom.cover=card.name;
+ custom.plans={'mod-p01':{in:[{name:card.name,quantity:1}],out:[]}};
+ setDeckPrint(custom.deck,card.name,{...printing,id:'../invalid'});
+ await assert.rejects(api('PUT',custom));
+ setDeckPrint(custom.deck,card.name,printing);
+ await api('PUT',custom);
+ const [entry]=await api();
+ assert.deepEqual(deckPrint(entry.deck,card.name),printing);
+ assert.equal(guide(entry).art,printImage(card.id));
+ const [summary]=await api('GET',null,'/api/community?summary=1&id='+entry.id);
+ assert.equal(guide(summary).art,printImage(card.id));
+ const clone=await api('POST',{...entry,name:'Ejemplo de copia'});
+ const [copy]=await api('GET',null,'/api/community?id='+clone.id);
+ assert.deepEqual(deckPrint(copy.deck,card.name),printing);
+ await api('DELETE',{id:clone.id});
+ setDeckPrint(copy.deck,card.name,null);
+ assert(!deckPrint(copy.deck,card.name));
+ assert.equal(deckPrint(entry.deck,card.name).id,card.id);
+ await api('PUT',saved[0]);
+}
 const broken=structuredClone(saved[0]);broken.plans['mod-p01'].in=[];
 await assert.rejects(api('PUT',broken));
 {
@@ -701,6 +755,10 @@ await assert.rejects(api('PUT',broken));
  assert.match(planError(split),/On the draw/);
  await assert.rejects(api('PUT',split));
  plan.draw={in:shared.in,out:[]};
+ assert.equal(planError(split),'');
+ await api('PUT',split);
+ assert.deepEqual((await api())[0].plans,split.plans);
+ plan.draw={in:[],out:shared.out};
  assert.match(planError(split),/On the draw/);
  await assert.rejects(api('PUT',split));
  plan.draw={in:[],out:[]};
@@ -1181,6 +1239,29 @@ assert.equal((await adminRequest('feedback',{message:'  Consulta  ',name:'Admin'
 assert.equal((await adminRequest('feedback',{message:'<b>error</b>',name:'Admin'},normal.session)).status,201);
 const inbox=async(path='')=>(await adminRequest('admin/feedback'+path,undefined,activated.session)).json();
 assert.deepEqual((await inbox()).rows.map(r=>[r.name,r.message]),[['RegularAccount','<b>error</b>'],['Admin','Consulta']]);
+const feedbackEntry=(await inbox()).rows[0].entry;
+{
+ const reply=(message,session=activated.session,entry=feedbackEntry)=>adminRequest('admin/feedback',{entry,message,recipient:admEnv.ADMIN_OWNER},session);
+ const notices=async token=>(await adminRequest('notifications',undefined,token)).json();
+ assert.equal((await reply('test','')).status,403);
+ assert.equal((await reply('test',normal.session)).status,403);
+ assert.equal((await reply(' ')).status,400);
+ assert.equal((await reply('x'.repeat(2001))).status,400);
+ assert.equal((await reply('test',activated.session,999999)).status,404);
+ assert.equal((await reply('  Respuesta <b>privada</b>  ')).status,201);
+ assert((await inbox()).rows[0].repliedAt);
+ const note=(await notices(normal.session)).find(n=>n.reply);
+ assert.equal(note.reply,'Respuesta <b>privada</b>');
+ assert.equal(note.title,'<b>error</b>');
+ assert(!(await notices(activated.session)).some(n=>n.reply));
+ await adminRequest('notifications',{id:note.id},activated.session);
+ assert((await notices(normal.session)).some(n=>n.reply));
+ await adminRequest('notifications',{id:note.id,seen:true},normal.session);
+ assert((await notices(normal.session)).find(n=>n.reply).expiresIn>0);
+ await adminRequest('notifications',{id:note.id},normal.session);
+ assert(!(await notices(normal.session)).some(n=>n.reply));
+ assert.equal((await reply('Otra respuesta')).status,201);
+}
 for(const token of [activated.session,normal.session]){
  for(let i=0;i<4;i++)assert.equal((await adminRequest('feedback',{message:'test'},token)).status,201);
  assert.equal((await adminRequest('feedback',{message:'limit'},token)).status,429);
@@ -1246,6 +1327,8 @@ await adminRequest('rating',{id:remaining,score:4},activated.session);
 await adminRequest('follow',{id:remaining,follow:true},activated.session);
 assert.equal((await removeAdmin('users',victim)).status,200);
 assert(!(await directory()).some(u=>u.id===userId));
+assert.equal((await adminRequest('admin/feedback',{entry:feedbackEntry,message:'test'},activated.session)).status,404);
+assert.equal(db.prepare('SELECT count(*) n FROM feedback_replies WHERE entry=?').get(feedbackEntry).n,0);
 assert.deepEqual((await visits()).rows,[{day:report.today,name:null,id:null,avatar:null,visits:3}]);
 assert.equal((await adminRequest('guides',undefined,normal.session)).status,401);
 assert.equal(db.prepare('SELECT count(*) n FROM guides WHERE id=?').get(remaining).n,0);

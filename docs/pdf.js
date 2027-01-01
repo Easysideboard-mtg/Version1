@@ -50,7 +50,7 @@ function guidePDF(deck,interactive=false,art=new Map()){
     const columns=positions.map(key=>{
      const side=m[key];
      const lines=[{text:positionNames[key],color:ink,bold:1}];
-     if(!side.in.length)lines.push({text:'Sin cambios',color:muted});
+     if((!side.in.length&&!side.out.length))lines.push({text:'Sin cambios',color:muted});
      else for(const [zone,color] of [['in',green],['out',red]]){
       const text=zone.toUpperCase()+'   '+side[zone].map(c=>c.quantity+'× '+c.name).join('  ·  ');
       for(const line of wrap(text,204,size))lines.push({text:line,color});
@@ -143,7 +143,7 @@ function guidePDF(deck,interactive=false,art=new Map()){
      draw('PLAY  '+total(m.play.in),x+left,y+h-8,13,lime,1);
      draw('DRAW  '+total(m.draw.in),x+left+78,y+h-8,13,lime,1);
     }
-    else if(m.pending||!m.in.length)draw(m.pending?'Pendiente':'Sin cambios',x+left,y+h-8,13,lime,1);
+    else if(m.pending||(!m.in.length&&!m.out.length))draw(m.pending?'Pendiente':'Sin cambios',x+left,y+h-8,13,lime,1);
     else{
      draw('IN  '+total(m.in),x+left,y+h-8,14,positive,1);
      draw('OUT  '+total(m.out),x+left+60,y+h-8,14,negative,1);
@@ -170,7 +170,7 @@ function guidePDF(deck,interactive=false,art=new Map()){
      draw(label,x+(col-width(label,19,1))/2,y+23,19,base,1);
      y+=35;
     }
-    if(m.pending||!side.in.length){
+    if(m.pending||(!side.in.length&&!side.out.length)){
      draw(m.pending?'Pendiente':'Sin cambios',x+6,y+38,split?18:25,white,1);
      return;
     }

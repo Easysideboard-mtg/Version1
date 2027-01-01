@@ -55,3 +55,11 @@ El límite de Web Crypto del proveedor puede diferir del de workerd local. Ante 
 ## Sugerencias de cambios
 
 0019_suggestions añade texto opcional a las notificaciones y separa su conservación de las actualizaciones de valoraciones. Una cuenta registrada puede enviar hasta cinco sugerencias de 2000 caracteres cada diez minutos a sides de otras personas. El servidor obtiene el destinatario del propietario de la guía. Solo el creador recibe el texto y el alias público del remitente. El mensaje desaparece al descartarlo o 48 horas después de verlo por primera vez, según la política del buzón. No modifica la lista.
+
+## Respuestas al feedback
+
+0021_feedback_replies permite al administrador responder desde su sesión. El servidor obtiene la cuenta destinataria del mensaje original. Al marcar el aviso como leído se elimina la respuesta. A las 48 horas de verla por primera vez deja de mostrarse y se depura al consultar la bandeja. Al borrar la cuenta se eliminan sus respuestas. El feedback original se desvincula y conserva la fecha de la última respuesta. El texto original puede contener datos personales.
+
+## Ediciones de cartas
+
+El selector consulta Scryfall con el nombre de la carta. Solo se guardan el identificador de impresión, la colección y el número de coleccionista como parte del mazo público. La aplicación construye las rutas de imágenes y enlaces con dominios fijos.

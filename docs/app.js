@@ -93,11 +93,13 @@
         for(const item of items){
           const welcome=item.id==='welcome';
           const invitation=isInvite(item);
-          const row=welcome||invitation||item.suggestion?el('div','inbox-item welcome-notice'):link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
+          const row=welcome||invitation||item.reply||item.suggestion?el('div','inbox-item welcome-notice'):link(item.portrait?'perfil':item.guide||'perfil/'+item.playerId,'inbox-item');
           if(item.unread)row.classList.add('unread');
           const detail=el('span','notice-detail');
-          detail.append(el('span','notice-title',item.suggestion?'Sugerencia de cambios':invitation?'Invitación a un side compartido':welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
-          if(item.suggestion){
+          detail.append(el('span','notice-title',item.reply?'Respuesta del administrador':item.suggestion?'Sugerencia de cambios':invitation?'Invitación a un side compartido':welcome?'¡Bienvenido!':item.portrait?'Foto de perfil':item.guide?'Nueva valoración':'Nuevo Seguidor'));
+          if(item.reply){
+            detail.append(el('small','feedback-context','Tu mensaje · '+item.title),el('span','suggestion-text',item.reply));
+          }else if(item.suggestion){
             const who=playerLink({name:item.name,id:item.playerId,avatar:item.avatar});
             const deck=link(item.guide,'source',item.title);
             who.onclick=deck.onclick=close;
@@ -146,7 +148,7 @@
             detail.append(el('strong','',item.name),el('span','','Ha empezado a seguirte'));
           }
           row.append(detail,el('time','',new Date(item.created).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})));
-          if(!welcome&&!invitation&&!item.suggestion)row.onclick=close;
+          if(!welcome&&!invitation&&!item.reply&&!item.suggestion)row.onclick=close;
           const entry=el('div','notice-entry');
           let timer;
           function removeNotice(){
@@ -855,6 +857,32 @@
           time.dateTime=date.toISOString();
           head.append(row.name?playerLink(row):el('strong','','Cuenta no disponible'),time);
           item.append(head,el('p','',row.message));list.append(item);
+          if(!row.id)continue;
+          const form=el('form','feedback-reply'),message=el('textarea'),send=el('button','create','Enviar');
+          const result=el('small','hint');
+          result.setAttribute('role','status');
+          message.rows=2;message.maxLength=2000;message.required=true;
+          message.placeholder='Escribe una respuesta privada…';
+          message.setAttribute('aria-label','Respuesta privada a '+row.name);
+          send.type='submit';
+          function sent(stamp){
+            result.textContent='Respuesta enviada · '+new Date(stamp).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'});
+          }
+          if(row.repliedAt)sent(row.repliedAt);
+          form.onsubmit=async e=>{
+            e.preventDefault();
+            if(send.disabled)return;
+            const text=message.value.trim();
+            if(!text){result.textContent='Escribe una respuesta.';message.focus();return}
+            send.disabled=message.readOnly=true;
+            result.textContent='Enviando…';
+            try{
+              const response=await api('POST',{entry:row.entry,message:text},'/api/admin/feedback');
+              message.value='';sent(response.repliedAt);
+            }catch(err){result.textContent=err.message}
+            finally{send.disabled=message.readOnly=false}
+          };
+          form.append(message,send,result);item.append(form);
         }
         cursor=next;more.hidden=!next;
         status.textContent=list.childElementCount?'':'Todavía no hay mensajes.';
@@ -2271,7 +2299,7 @@
       msg.setAttribute('role','status');
       cover.setAttribute('aria-label','Carta de portada');
       art.alt='';coverRow.append(art,cover);
-      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=details(g.cover)[1];updateOptions(coverRow);autosave()};
+      cover.onchange=()=>{g.cover=cover.value;art.hidden=!g.cover;if(g.cover)art.src=artworkURL(g.cover,deckPrint(g.deck,g.cover));updateOptions(coverRow);autosave()};
       function paint(){
         tokens.update(g.deck);
         columns.replaceChildren();cover.replaceChildren();
@@ -2289,10 +2317,19 @@
           if(!rows.length)panel.append(el('p','hint','Añade cartas desde el buscador.'));
           for(const c of groupedRows(cards,rows)){
             const row=el('div','edit-row');
-            const card=el('div','edit-card'),img=thumbnail(c.name);
+            const printing=deckPrint(g.deck,c.name);
+            const card=el('div','edit-card'),img=thumbnail(c.name,false,printing);
+            const choose=button('',()=>choosePrinting(c.name,printing,value=>{
+              setDeckPrint(g.deck,c.name,value);
+              paint();
+            }),'choose-print');
+            choose.title='Elegir versión de '+c.name;
+            choose.setAttribute('aria-label',choose.title);
             img.title='';
-            card.append(img,el('span','',c.name));
-            bindCardHover(card,c.name);
+            img.onerror=()=>{img.onerror=null;img.src=details(c.name)[1]};
+            choose.append(img);
+            card.append(choose,el('span','',c.name));
+            bindCardHover(card,c.name,printing);
             row.append(card);
             for(const step of [-1,1]){
               const btn=button(step>0?'+':'−',()=>change(zone,c.name,step),'step');
@@ -2308,7 +2345,9 @@
       }
       function change(zone,n,step){
         if(step>0&&total(g.deck[zone])>=(zone==='main'?250:15)){msg.textContent='Has alcanzado el límite de esta sección.';return false}
+        const printing=deckPrint(g.deck,n);
         adjust(g.deck[zone],n,step);
+        if(printing)setDeckPrint(g.deck,n,printing);
         msg.textContent='';paint();
       }
       const templates=el('details','stock-picker'),summary=el('summary','','Nueva plantilla');
@@ -2599,7 +2638,8 @@
           const label=el('span');
           labels.push(()=>{
             const p=g.plans[m.id];
-            const state=p?(planError({...g,plans:{[m.id]:p}})?'! ':'✓ '):'';
+            const state=!p?'':planError({...g,plans:{[m.id]:p}})?'! ':
+              planSides(p).some(side=>postSide(g.deck,side).warning)?'⚠ ':'✓ ';
             label.textContent=state+m.name;
           });
           labels[i]();
@@ -2623,8 +2663,13 @@
         picker.scrollLeft=x;picker.scrollTop=y;
 
         msg.className='feedback plan-feedback';
+        const tip=el('p','hint');
+        tip.setAttribute('role','status');
         function sync(){
           autosave();
+          const {error,warning}=postSide(g.deck,plan);
+          tip.textContent=error||warning||'↑ Añadir una copia · ↓ Devolverla';
+          tip.className=error?'hint side-invalid':warning?'hint side-warning':'hint';
           msg.textContent=planError(g);
           save.disabled=!!msg.textContent;
           labels[current]();
@@ -2632,7 +2677,7 @@
           for(const paint of refresh)paint();
         }
         const targets=el('div','plan-targets'),cols=el('div','plan-cols');
-        right.append(el('p','hint','↑ Añadir una copia · ↓ Devolverla'),targets,cols);
+        right.append(tip,targets,cols);
         const update=(k,n,step)=>{
           const rows=k==='in'?g.deck.sideboard:g.deck.main;
           const c=rows.find(c=>c.name===n);
@@ -2664,7 +2709,7 @@
             const row=el('div','plan-card'),text=el('span');
             const move=step=>()=>update(k,c.name,step);
             const b=button('',move(1),'piece');
-            const img=thumbnail(c.name);img.draggable=false;
+            const img=thumbnail(c.name,false,deckPrint(g.deck,c.name));img.draggable=false;
             b.append(img,text);
             b.ondragstart=e=>e.dataTransfer.setData('text/plain',k+':'+c.name);
             const up=button('↑',move(1),'move-arrow move-'+k);
@@ -2822,15 +2867,67 @@
   "VEN",
   "Olivier Bernard"
 ];
-  function artworkURL(name){
+  function choosePrinting(name,current,apply){
+    hideCard();
+    const modal=el('dialog','print-dialog'),top=el('div','print-heading');
+    const status=el('p','hint'),grid=el('div','print-grid'),controller=new AbortController();
+    const close=button('Cerrar ×',()=>modal.close(),'list');
+    const reset=button('Usar versión predeterminada',()=>{modal.close();apply(null)},'list');
+    const more=button('Ver más versiones',load,'list');
+    top.append(el('h2','',name),close);
+    modal.setAttribute('aria-label','Elegir versión de '+name);
+    status.setAttribute('role','status');
+    modal.append(top,el('p','hint','Elige la edición para todas las copias de esta carta en tu lista.'),reset,grid,status,more);
+    modal.onclose=()=>{controller.abort();modal.remove()};
+    modal.onclick=e=>{
+      if(e.target!==modal)return;
+      const r=modal.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();
+    };
+    document.body.append(modal);modal.showModal();
+    let page=1;
+    async function load(){
+      more.hidden=true;status.textContent='Buscando versiones en Scryfall…';
+      try{
+        const exact=(details(name)[0]||name).split(' // ')[0].replaceAll('"','');
+        const q='!"'+exact+'" game:paper -is:extra';
+        const params=new URLSearchParams({q,unique:'prints',order:'released',page:String(page)});
+        const response=await fetch('https://api.scryfall.com/cards/search?'+params,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),referrerPolicy:'no-referrer'});
+        if(!response.ok)throw Error();
+        const result=await response.json();
+        if(controller.signal.aborted)return;
+        for(const card of result.data){
+          const print=paperPrinting(card,exact);
+          if(!print)continue;
+          const option=button('',()=>{modal.close();apply(print)},'print-option');
+          const image=el('img');
+          image.alt=card.name;image.loading='lazy';
+          image.src=printImage(print.id,'normal');
+          option.setAttribute('aria-pressed',String(print.id===current?.id));
+          option.append(image,el('strong','',card.set_name),el('small','',print.set.toUpperCase()+' · #'+print.number));
+          grid.append(option);
+        }
+        page++;
+        more.textContent='Ver más versiones';more.hidden=!result.has_more;
+        status.textContent=grid.childElementCount?'':'No hay versiones físicas disponibles.';
+      }catch{
+        if(controller.signal.aborted)return;
+        status.textContent='No se pudieron cargar las versiones. Puedes conservar la actual.';
+        more.textContent='Reintentar';more.hidden=false;
+      }
+    }
+    load();
+  }
+  function artworkURL(name,printing){
+    if(printing)return printImage(printing.id);
     if(!name)return '';
     if(/^meta\/tc-[a-z0-9_]+\.webp$/.test(name))return name;
     const i=cardNames.indexOf(name), j=references.findIndex(d=>d.cover===name);
     return i>=0?'art/'+i+'.webp':j>=0?'art/'+(46+j)+'.webp':details(name)[1];
   }
-  function thumbnail(name, label=false){
+  function thumbnail(name,label=false,printing){
     const img=el('img','thumb');
-    img.src=artworkURL(name);
+    img.src=artworkURL(name,printing);
     img.loading='lazy';
     if(img.src&&/^meta\/tc-[a-z0-9_]+\.webp$/.test(name)){
       img.alt='';
@@ -2838,9 +2935,12 @@
       return img;
     }
     img.alt=label?name:'';
-    img.title=name+' · '+(artists[cardNames.indexOf(name)]||catalog[name]?.[2]||'');
+    img.title=printing?name+' · '+printing.set.toUpperCase()+' #'+printing.number:name+' · '+(artists[cardNames.indexOf(name)]||catalog[name]?.[2]||'');
     img.decoding='async';
-    img.onerror=()=>img.remove();
+    img.onerror=()=>{
+      if(!printing){img.remove();return}
+      img.onerror=()=>img.remove();img.src=artworkURL(name);
+    };
     return img;
   }
   function catalogCopy(d){
@@ -2905,13 +3005,13 @@
       const group=el('span','mini-group mini-'+zone);
       group.append(el('span','mini-label',zone.toUpperCase()));
       for(const c of m[zone]){
-        const tile=el('span','mini-card'),img=thumbnail(c.name);
+        const tile=el('span','mini-card'),img=thumbnail(c.name,false,deckPrint(data.deck,c.name));
         tile.title=c.quantity+'× '+c.name;
         tile.setAttribute('aria-label',tile.title);
         img.title='';
         img.onerror=()=>{tile.textContent=tile.title;tile.classList.add('missing-art')};
         tile.append(img,el('span','',c.quantity));
-        bindCardHover(tile,c.name);
+        bindCardHover(tile,c.name,deckPrint(data.deck,c.name));
         group.append(tile);
       }
       preview.append(group);
@@ -2974,10 +3074,10 @@
         title.append(thumbnail(rival.cover||signature[rival.id]),el('h2','',name),
           el('small','state-'+state,!ready?'Sin comparar':different?'Diferencias':'Iguales'));
         group.append(title);
-        if(plans.some(p=>!p||p.pending||!p.in.length)){
+        if(plans.some(p=>!p||p.pending||(!p.in.length&&!p.out.length))){
           const status=el('div','compare-line compare-status');
           status.append(el('span','','Estado'));
-          for(const p of plans)status.append(el('span','',!p?'Sin rival':p.pending?'Pendiente':!p.in.length?'Sin cambios':'Preparado'));
+          for(const p of plans)status.append(el('span','',!p?'Sin rival':p.pending?'Pendiente':(!p.in.length&&!p.out.length)?'Sin cambios':'Preparado'));
           group.append(status);
         }
         for(const zone of ['in','out']){
@@ -2987,8 +3087,9 @@
           part.append(el('h3','',zone.toUpperCase()));
           for(const {name,counts,delta} of cards){
             const row=el('div','compare-line'),card=el('div','compare-card');
-            const img=thumbnail(name);img.title='';
-            card.append(img,el('span','',name));bindCardHover(card,name);
+            const printing=deckPrint(d.data.deck,name)||deckPrint(other.data.deck,name);
+            const img=thumbnail(name,false,printing);img.title='';
+            card.append(img,el('span','',name));bindCardHover(card,name,printing);
             row.append(card);
             counts.forEach((count,i)=>{
               const extra=i?-delta:delta;
@@ -3169,7 +3270,7 @@
           option.textContent='Preparando ilustraciones…';
           const controller=new AbortController();
           dialog.addEventListener('close',()=>controller.abort(),{once:true});
-          art=await guideArtwork(d,key=>key===d?d.art:artworkURL(typeof key==='string'?key:key.cover||signature[key.id]),controller.signal);
+          art=await guideArtwork(d,key=>key===d?d.art:typeof key==='string'?artworkURL(key,deckPrint(d.data.deck,key)):artworkURL(key.cover||signature[key.id]),controller.signal);
           if(!dialog.open)return;
         }
         downloadGuide(d,interactive,art);
@@ -3212,7 +3313,8 @@
           group.append(heading);
           for(const c of peerCards(current,peers,zone)){
             const line=el('div','peer-card'),name=el('div','peer-name');
-            name.append(thumbnail(c.name),el('span','',c.name));bindCardHover(name,c.name);
+            const printing=deckPrint(d.data.deck,c.name);
+            name.append(thumbnail(c.name,false,printing),el('span','',c.name));bindCardHover(name,c.name,printing);
             line.append(name,el('b',c.count>c.average?'peer-extra':'',String(c.count)),el('b',c.average>c.count?'peer-extra':'',number.format(c.average)));
             if(!individual)line.append(el('small','',c.used+'/'+peers.length));
             group.append(line);
@@ -3328,7 +3430,7 @@
         value.append(el('strong','',String(item.count)));
         value.setAttribute('aria-label',item.count+(item.count===1?' copia':' copias'));
         const art=el('div','stat-art');
-        art.append(thumbnail(cards?item.name:item.cover||signature[item.id]));
+        art.append(thumbnail(cards?item.name:item.cover||signature[item.id],false,cards?deckPrint(d.data.deck,item.name):null));
         const bar=el('div','stat-bar');
         bar.setAttribute('aria-hidden','true');
         body.append(art,label,value,bar);
@@ -3348,7 +3450,7 @@
   function opponents(d,statsOpen){
     const banner=el('div','hero deck-banner');
     const picture=el('img','cover-art');
-    if(d.raw?.cover==='Moonshadow')picture.src='art/45.webp';
+    if(d.raw?.cover==='Moonshadow'&&!deckPrint(d.data.deck,d.raw.cover))picture.src='art/45.webp';
     else picture.src=d.art;
     picture.alt='';banner.append(picture);
     const row=el('div','row');
@@ -3483,7 +3585,7 @@
     floatingCard=null;
     pointer=null;
   }
-  function fullCard(name){
+  function fullCard(name,printing){
     const img=el('img','full-card');
     img.alt=name;
     img.onerror=()=>{
@@ -3491,7 +3593,7 @@
       img.src=details(name)[1];
       img.alt='Ilustración de '+name;
     };
-    img.src=details(name)[1].replace('/art_crop/','/large/');
+    img.src=printing?printImage(printing.id,'large'):details(name)[1].replace('/art_crop/','/large/');
     return img;
   }
   function positionCard(x,y){
@@ -3504,12 +3606,12 @@
     const top=Math.max(margin,Math.min(innerHeight-height-margin,y-height/2));
     Object.assign(floatingCard.style,{width:width+'px',left:left+'px',top:top+'px'});
   }
-  function showCard(anchor,name,event){
+  function showCard(anchor,name,event,printing){
     hideCard();
     if(event)positionCard(event.clientX,event.clientY);
     hoverTimer=setTimeout(()=>{
       if(!anchor.isConnected)return;
-      floatingCard=fullCard(name);
+      floatingCard=fullCard(name,printing);
       floatingCard.className='floating-card';
       floatingCard.setAttribute('aria-hidden','true');
       if(pointer)positionCard(pointer.x,pointer.y);
@@ -3520,28 +3622,28 @@
       document.body.append(floatingCard);
     },100);
   }
-  function cardLink(name,cls,label){
+  function cardLink(name,cls,label,printing){
     const a=el('a',cls,label);
-    a.href='https://scryfall.com/card/'+details(name)[7];
+    a.href='https://scryfall.com/card/'+(printing?printing.set+'/'+encodeURIComponent(printing.number):details(name)[7]);
     a.target='_blank';a.rel='noopener noreferrer';
     return a;
   }
-  function bindCardHover(anchor,name){
-    anchor.onpointerenter=e=>{if(e.pointerType==='mouse')showCard(anchor,name,e)};
+  function bindCardHover(anchor,name,printing){
+    anchor.onpointerenter=e=>{if(e.pointerType==='mouse')showCard(anchor,name,e,printing)};
     anchor.onpointermove=e=>{if(e.pointerType==='mouse')positionCard(e.clientX,e.clientY)};
     anchor.onpointerleave=anchor.onpointercancel=hideCard;
   }
   function listCard(c){
-    const a=cardLink(c.name,'list-card');
-    const img=thumbnail(c.name);
+    const a=cardLink(c.name,'list-card','',c.printing);
+    const img=thumbnail(c.name,false,c.printing);
     img.title='';
     a.append(img,el('b','',c.quantity+'×'),el('span','',c.name),el('small','','↗'));
     a.setAttribute('aria-label',c.quantity+' × '+c.name+' · Scryfall');
     let touch=false;
     a.onpointerdown=e=>{touch=e.pointerType==='touch'||e.pointerType==='pen'};
-    bindCardHover(a,c.name);
+    bindCardHover(a,c.name,c.printing);
     a.onblur=hideCard;
-    a.onfocus=()=>{if(!touch&&a.matches(':focus-visible'))showCard(a,c.name)};
+    a.onfocus=()=>{if(!touch&&a.matches(':focus-visible'))showCard(a,c.name,null,c.printing)};
     a.onkeydown=e=>{if(e.key==='Escape')hideCard()};
     a.onclick=e=>{
       hideCard();
@@ -3550,7 +3652,7 @@
       const dialog=el('dialog','card-dialog');
       const close=el('button','','Cerrar ×');
       close.onclick=()=>dialog.close();
-      dialog.append(close,fullCard(c.name),cardLink(c.name,'source','Ver en Scryfall ↗'));
+      dialog.append(close,fullCard(c.name,c.printing),cardLink(c.name,'source','Ver en Scryfall ↗',c.printing));
       dialog.onclick=ev=>{if(ev.target===dialog)dialog.close()};
       dialog.onclose=()=>dialog.remove();
       document.body.append(dialog);
@@ -3573,7 +3675,7 @@
     for(const c of items){
       const btn=el('div','swap');
       btn.append(el('b','',c.quantity+'×'),el('span','',c.name));
-      btn.prepend(thumbnail(c.name));
+      btn.prepend(thumbnail(c.name,false,deckPrint(data.deck,c.name)));
 
       section.append(btn);
     }
@@ -3708,7 +3810,7 @@
           for(const key of positions){
             const side=m[key],column=el('div','position-column');
             column.append(el('h2','',positionNames[key]));
-            if(!side.in.length)column.append(el('p','hint','Sin cambios'));
+            if(!side.in.length&&!side.out.length)column.append(el('p','hint','Sin cambios'));
             else column.append(panel(side.in,'In','in'),panel(side.out,'Out','out'));
             plans.append(column);
           }
@@ -3720,7 +3822,7 @@
           tokens.update(data.deck);
           app.append(tokens.box);
         }
-        else if(!isSplit(m)&&!m.in.length)app.append(el('small','hint',m.pending?'Pendiente':'Sin cambios.'));
+        else if(!isSplit(m)&&!m.in.length&&!m.out.length)app.append(el('small','hint',m.pending?'Pendiente':'Sin cambios.'));
         if(list&&data.listSource){
           const provider=data.listSource.includes('mtgtop8.com/')?'MTGTop8':data.listSource.includes('mtgdecks.net/')?'MTGDecks':'MTGGoldfish';
           const ref=el('a','source','Lista original en '+provider+' ↗');

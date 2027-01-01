@@ -180,10 +180,18 @@ function cleanGuide(g){
  function cards(rows,source){
   if(!Array.isArray(rows))throw Error();
   const names=new Set();
-  return rows.map(({name,quantity})=>{
+  return rows.map(({name,quantity,printing})=>{
    if(typeof name!=='string'||!name.trim()||name.length>200||names.has(name)||!Number.isInteger(quantity)||quantity<1||quantity>250)throw Error();
    if(source&&!source.some(c=>c.name===name&&c.quantity>=quantity))throw Error();
-   names.add(name);return {name,quantity};
+   names.add(name);
+   if(!source&&printing!==undefined){
+    const {id,set,number}=printing;
+    if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||
+       typeof set!=='string'||!/^[a-z0-9]{2,10}$/.test(set)||
+       typeof number!=='string'||!/^[\p{L}\p{N}★☆†‡*+.-]{1,24}$/u.test(number)||/^\.+$/.test(number))throw Error();
+    return {name,quantity,printing:{id,set,number}};
+   }
+   return {name,quantity};
   });
  }
  const sum=rows=>rows.reduce((s,c)=>s+c.quantity,0);
@@ -201,7 +209,8 @@ function cleanGuide(g){
   function changes(p){
    if('play' in p||'draw' in p)throw Error();
    const incoming=cards(p.in,deck.sideboard),out=cards(p.out,deck.main);
-   if(sum(incoming)!==sum(out))throw Error();
+   const delta=sum(incoming)-sum(out);
+   if(sum(deck.main)+delta<60||sum(deck.sideboard)-delta>15)throw Error();
    return {in:incoming,out};
   }
   const standardId=new RegExp('^'+g.format.slice(0,3).toLowerCase()+'-p(0[1-9]|1[0-9]|20)$');
@@ -281,8 +290,8 @@ async function handle(req,db,url,pages,env,events){
   st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
  ];
  const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
- if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','profile'].includes(path)){
-  const limit=['members','avatar','admin/banner','profile'].includes(path)?30:300;
+ if(method!=='GET'&&['members','guides','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','admin/feedback','profile'].includes(path)){
+  const limit=['members','avatar','admin/banner','admin/feedback','profile'].includes(path)?30:300;
   const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
   if(rate.hits>limit)return fail('Demasiadas solicitudes. Espera un minuto.',429);
@@ -311,11 +320,22 @@ async function handle(req,db,url,pages,env,events){
   await st('INSERT INTO feedback(owner,message,created) VALUES(?,?,?)',owner,message,now).run();
   return json({ok:true},201);
  }
+ if(path==='admin/feedback'&&method==='POST'){
+  if(!isAdmin)return fail('Solo para administradores.',403);
+  const message=typeof body.message==='string'?body.message.trim():'';
+  if(!Number.isSafeInteger(body.entry)||body.entry<1)return fail('Mensaje no válido.');
+  if(!message||message.length>2000||message.includes('\0'))return fail('Escribe una respuesta de hasta 2000 caracteres.');
+  // Derive the recipient from the original message in the same statement.
+  const sent=await one(`INSERT INTO feedback_replies(id,entry,recipient,message,created)
+    SELECT 'reply-'||lower(hex(randomblob(16))),f.id,p.owner,?,?
+    FROM feedback f JOIN profiles p ON p.owner=f.owner WHERE f.id=? RETURNING created`,message,now,body.entry);
+  return sent?json({repliedAt:sent.created},201):fail('El mensaje o la cuenta ya no está disponible.',404);
+ }
  if(path==='admin/feedback'&&method==='GET'){
   if(!isAdmin)return fail('Solo para administradores.',403);
   const before=Number(url.searchParams.get('before')??Number.MAX_SAFE_INTEGER);
   if(!Number.isSafeInteger(before)||before<1)return fail('Página no válida.');
-  const {results}=await st(`SELECT f.id AS entry,f.created,f.message,p.name,p.public_id AS id,a.version AS avatar
+  const {results}=await st(`SELECT f.id AS entry,f.created,f.replied_at AS repliedAt,f.message,p.name,p.public_id AS id,a.version AS avatar
     FROM feedback f LEFT JOIN profiles p ON p.owner=f.owner LEFT JOIN avatars a ON a.owner=f.owner
     WHERE f.id<? ORDER BY f.id DESC LIMIT 11`,before).all();
   return json({rows:results.slice(0,10),next:results.length>10?results[9].entry:null});
@@ -563,7 +583,7 @@ async function handle(req,db,url,pages,env,events){
  if(path==='community'&&method==='GET'){
   const detail=url.searchParams.get('id');
   const select=summary?`json_extract(g.payload,'$.name') AS name,json_extract(g.payload,'$.format') AS format,
-   json_extract(g.payload,'$.cover') AS cover,json_extract(g.payload,'$.date') AS date,
+   json_extract(g.payload,'$.coverPrint') AS coverPrint,json_extract(g.payload,'$.cover') AS cover,json_extract(g.payload,'$.date') AS date,
    json_extract(g.payload,'$.savedAt') AS savedAt,
    json_extract(g.payload,'$.edited') AS edited,
    (SELECT count(*) FROM json_each(g.payload,'$.plans')) AS planCount`:'g.payload';
@@ -650,35 +670,39 @@ async function handle(req,db,url,pages,env,events){
   return fail('Solicitud no válida.');
  }
  if(path==='notifications'&&method==='GET'){
-  if(cursor&&!/^(welcome|invite-[a-f0-9]{32}|[0-9]{1,15})$/.test(cursor[1]))return fail('Cursor no válido.');
+  if(cursor&&!/^(welcome|(?:invite|reply)-[a-f0-9]{32}|[0-9]{1,15})$/.test(cursor[1]))return fail('Cursor no válido.');
 
   if(url.searchParams.has('count'))return json(await one(`SELECT (SELECT count(*) FROM notifications WHERE recipient=? AND unread=1 AND (seen_at IS NULL OR seen_at>?))
     + (SELECT count(*) FROM portrait_notices WHERE owner=? AND unread=1 AND (seen_at IS NULL OR seen_at>?))
     + (SELECT count(*) FROM welcome_notices WHERE owner=? AND (seen_at IS NULL OR seen_at>?))
-    + (SELECT count(*) FROM guide_members WHERE recipient=? AND accepted=0 AND (seen_at IS NULL OR seen_at>?)) AS unread`,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff));
+    + (SELECT count(*) FROM guide_members WHERE recipient=? AND accepted=0 AND (seen_at IS NULL OR seen_at>?))
+    + (SELECT count(*) FROM feedback_replies WHERE recipient=? AND (seen_at IS NULL OR seen_at>?)) AS unread`,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff,owner,cutoff));
   if(!cursor)await db.batch([
    st('DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE recipient=? AND (seen_at<=? OR unread=0) LIMIT 80)',owner,cutoff),
+   st('DELETE FROM feedback_replies WHERE id IN (SELECT id FROM feedback_replies WHERE recipient=? AND seen_at<=? LIMIT 80)',owner,cutoff),
    st('DELETE FROM portrait_notices WHERE owner=? AND (seen_at<=? OR unread=0)',owner,cutoff),
    st('DELETE FROM welcome_notices WHERE owner=? AND seen_at<=?',owner,cutoff)
   ]);
   const {results}=await st(`SELECT * FROM (SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
     CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN p.public_id END AS playerId,
     CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
-    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt,n.suggestion AS suggestion
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt,n.suggestion AS suggestion,NULL AS reply
     FROM notifications n JOIN profiles p ON p.owner=n.actor
     LEFT JOIN avatars a ON a.owner=n.actor LEFT JOIN guides g ON n.guide=g.id
     WHERE n.recipient=?
-    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at,NULL
+    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at,NULL,NULL
     FROM portrait_notices WHERE owner=?
-    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at,NULL
+    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at,NULL,NULL
     FROM welcome_notices WHERE owner=?
     UNION ALL SELECT m.invitation,m.created,1,m.guide,NULL,json_extract(g.payload,'$.name'),p.public_id,
-     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at,NULL
+     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at,NULL,NULL
      FROM guide_members m JOIN guides g ON g.id=m.guide JOIN profiles p ON p.owner=g.owner
-     LEFT JOIN avatars a ON a.owner=p.owner WHERE m.recipient=? AND m.accepted=0)
+     LEFT JOIN avatars a ON a.owner=p.owner WHERE m.recipient=? AND m.accepted=0
+    UNION ALL SELECT r.id,r.created,1,NULL,NULL,substr(f.message,1,120),NULL,NULL,NULL,0,r.seen_at,NULL,r.message
+     FROM feedback_replies r JOIN feedback f ON f.id=r.entry AND f.owner=r.recipient WHERE r.recipient=?)
     WHERE unread=1 AND (seenAt IS NULL OR seenAt>?)
     ${cursor?'AND (created,id)<(?,?)':''} ORDER BY created DESC,id DESC LIMIT ?`,
-    owner,owner,owner,owner,cutoff,...(cursor?[cursor[0],/^\d+$/.test(cursor[1])?Number(cursor[1]):cursor[1]]:[]),size+1).all();
+    owner,owner,owner,owner,owner,cutoff,...(cursor?[cursor[0],/^\d+$/.test(cursor[1])?Number(cursor[1]):cursor[1]]:[]),size+1).all();
   return page(results,r=>[r.created,String(r.id)],rows=>rows.map(({seenAt,...item})=>({...item,expiresIn:seenAt==null?null:seenAt-cutoff})));
  }
  if(path==='notifications'&&method==='POST'){
@@ -687,12 +711,14 @@ async function handle(req,db,url,pages,env,events){
    let row;
    if(body.id==='welcome')row=await one('UPDATE welcome_notices'+update+'owner=? RETURNING seen_at',now,owner);
    else if(typeof body.id==='string'&&body.id.startsWith('invite-'))row=await one('UPDATE guide_members'+update+'recipient=? AND invitation=? AND accepted=0 RETURNING seen_at',now,owner,body.id);
+   else if(typeof body.id==='string'&&/^reply-[a-f0-9]{32}$/.test(body.id))row=await one('UPDATE feedback_replies'+update+'recipient=? AND id=? RETURNING seen_at',now,owner,body.id);
    else if(body.id===0)row=await one('UPDATE portrait_notices'+update+'owner=? RETURNING seen_at',now,owner);
    else if(Number.isSafeInteger(body.id)&&body.id>0)row=await one('UPDATE notifications'+update+'recipient=? AND id=? RETURNING seen_at',now,owner,body.id);
    else return fail('Aviso no válido.');
    return json({expiresIn:row?Math.max(0,row.seen_at+48*60*60*1000-now):0});
   }
   if(body.id==='welcome')await st('DELETE FROM welcome_notices WHERE owner=?',owner).run();
+  else if(typeof body.id==='string'&&/^reply-[a-f0-9]{32}$/.test(body.id))await st('DELETE FROM feedback_replies WHERE recipient=? AND id=?',owner,body.id).run();
   else if(!Number.isSafeInteger(body.id)||body.id<0)return fail('Aviso no válido.');
   else if(body.id===0)await st('DELETE FROM portrait_notices WHERE owner=?',owner).run();
   else await st('DELETE FROM notifications WHERE recipient=? AND id=?',owner,body.id).run();
@@ -741,6 +767,8 @@ async function handle(req,db,url,pages,env,events){
   if(method==='POST'||method==='PUT'){
    const g=cleanGuide(body);
    if(!g)return fail('Revisa la lista, la portada y las cantidades In y Out de cada rival.');
+   const coverPrint=[...g.deck.main,...g.deck.sideboard].find(c=>c.name===g.cover&&c.printing)?.printing;
+   if(coverPrint)g.coverPrint=coverPrint.id;
    g.savedAt=now;g.edited=method==='PUT';
    if(method==='PUT'){
     if(typeof id!=='string')return fail('Identificador no válido.');

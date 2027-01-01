@@ -6,10 +6,38 @@ function indexCard(n){
  const full=catalog[n]?.[0]||n;
  for(const a of [n,full,full.split(' // ')[0]])known.set(normalize(a),n);
 }
+function printImage(id,size='art_crop'){
+ return 'https://cards.scryfall.io/'+size+'/front/'+id[0]+'/'+id[1]+'/'+id+'.jpg';
+}
+function paperPrinting(card,name){
+ const {id,set,collector_number:number}=card;
+ if(!card.games?.includes('paper')||card.layout==='art_series'||card.set_type==='memorabilia'||
+  card.digital||card.oversized||card.image_status==='missing'||card.image_status==='placeholder'||
+  !(card.image_uris||card.card_faces?.[0]?.image_uris)?.normal||
+  ![card.name,...(card.card_faces||[]).map(c=>c.name)].some(n=>n?.toLowerCase()===name.toLowerCase()))return;
+ return {id,set,number};
+}
+function deckPrint(deck,name){
+ if(!deck)return;
+ return deck.main.find(c=>c.name===name&&c.printing)?.printing||deck.sideboard.find(c=>c.name===name)?.printing;
+}
+function setDeckPrint(deck,name,printing){
+ for(const c of [...deck.main,...deck.sideboard])if(c.name===name){
+  if(printing)c.printing=printing;
+  else delete c.printing;
+ }
+}
 Object.keys(prints).forEach(indexCard);
 // Some imported entries only include artwork. Use the front face for double-sided cards.
 for(const [name,card] of Object.entries(catalog)){
- const print=prints[card[0]]||prints[name]||prints[known.get(normalize(name))];
+ const key=Object.hasOwn(prints,name)?name:known.get(normalize(name));
+ const print=prints[card[0]]||prints[key];
+ // Art Series records repeat the same name on both faces. Use the playable printing.
+ const faces=card[0].split(' // ');
+ if(faces.length===2&&faces[0]===faces[1]&&print){
+  catalog[name]=[key,printImage(print[0]),'',print[2],'',print[3],'',print[1]];
+  continue;
+ }
  if(card[3]==='Card'&&print){card[3]=print[2];card[5]=print[3]}
 }
 Object.keys(catalog).forEach(indexCard);
@@ -20,7 +48,7 @@ function details(name){
  if(Object.hasOwn(catalog,n))return catalog[n];
  if(!Object.hasOwn(prints,n))return [name,'art/45.webp','','','',0,'',''];
  const [id,path,type,mana]=prints[n];
- const art='https://cards.scryfall.io/art_crop/front/'+id[0]+'/'+id[1]+'/'+id+'.jpg';
+ const art=printImage(id);
  return catalog[name]=[n,art,'',type,'',mana,'',path];
 }
 // TC Decks ranks change. Bind plans to archetype slugs instead of positions.
@@ -65,13 +93,14 @@ const planSides=m=>isSplit(m)?positions.map(key=>m[key]):[m];
 function guide(g){
  const data=imported.find(d=>d.format===g.format)?.data;
  const cover=g.cover||g.deck?.main[0].name;
+ const printId=g.deck?deckPrint(g.deck,cover)?.id:g.coverPrint;
  // The editor uses all rivals. An explicit empty plan means “Sin cambios”.
  const matchups=!g.deck?[]:rivals(g).filter(r=>g.plans?.[r.id]).map(({name,id,meta,cover,source})=>{
   const p=g.plans?.[id];
   return {name,id,meta,cover,source,...p,note:''};
  });
  return {id:g.id,name:g.name,format:g.format,personal:true,mine:!!g.mine,author:g.author,raw:g,
-  art:details(cover)[1],data:{deck:g.deck,date:g.date||new Date().toISOString().slice(0,10),source:g.format==='Pioneer'?metaSnapshot.Pioneer.source:data?.source,matchups}};
+  art:printId?printImage(printId):details(cover)[1],data:{deck:g.deck,date:g.date||new Date().toISOString().slice(0,10),source:g.format==='Pioneer'?metaSnapshot.Pioneer.source:data?.source,matchups}};
 }
 function adjust(items,name,step){
  const c=items.find(a=>a.name===name);
@@ -81,6 +110,16 @@ function adjust(items,name,step){
   if(c.quantity<=0)items.splice(items.indexOf(c),1);
  }
 }
+function postSide(deck,plan){
+ const delta=totalCards(plan.in)-totalCards(plan.out);
+ const main=totalCards(deck.main)+delta,side=totalCards(deck.sideboard)-delta;
+ const size=main+' en el mazo · '+side+' en el banquillo.';
+ const amount=n=>n+(n===1?' carta':' cartas');
+ const needed=Math.max(60-main,side-15);
+ if(needed>0)return {error:size+' Añade '+amount(needed)+' al mazo o reduce las salidas.'};
+ if(!delta)return {};
+ return {warning:size+' Para igualar In y Out, '+(delta>0?'saca ':'mete ')+amount(Math.abs(delta))+' más. Puedes publicar así.'};
+}
 function planError(g){
  for(const [id,entry] of Object.entries(g.plans)){
   const name=rivals(g).find(m=>m.id===id)?.name;
@@ -89,7 +128,8 @@ function planError(g){
    const p=key==='same'?entry:entry[key];
    const enemy=name+(key==='same'?'':' · '+positionNames[key]);
    if(!p)return enemy+' · Elige cartas o marca «Sin cambios».';
-   if(totalCards(p.in)!==totalCards(p.out))return 'Iguala In y Out contra '+enemy+'.';
+   const {error}=postSide(g.deck,p);
+   if(error)return enemy+' · '+error;
    for(const [k,z] of [['in','sideboard'],['out','main']]){
     const missing=p[k].find(c=>!g.deck[z].some(a=>a.name===c.name&&a.quantity>=c.quantity));
     if(missing)return 'Revisa '+enemy+'. Faltan copias de '+missing.name+'.';
