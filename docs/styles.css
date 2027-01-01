@@ -90,6 +90,7 @@ main>p{max-width:75ch;line-height:1.65;margin-top:12px}
 .library,.grid,.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .library .hero,.deck-banner{display:flex;flex-direction:column;justify-content:flex-end;position:relative;isolation:isolate;overflow:hidden;border-radius:7px;background:#141a10 center 30% / cover no-repeat}
 .hero:before,.match:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#040804fc,#060b05a6 30%,transparent 73%)}
+.library .template-divider{grid-column:1/-1;width:100%;margin:4px 0;border:0;border-top:1px solid var(--acid)}
 .library .hero{min-height:clamp(162px,17.25vw,225px)}
 .library .hero:after,.match:after{content:'';position:absolute;inset:0;border-radius:inherit;border:1px solid #caff9136}
 .library .open-guide{position:absolute;inset:0;z-index:1}

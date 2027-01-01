@@ -1603,7 +1603,10 @@
       if(!list.length&&selected!==mine)results.append(el('p','hint',query?'No se encontraron mazos para esta búsqueda.':favorites?'Todavía no tienes favoritos en '+formatLabel(selected)+'.':followed?'No hay Sideboards de usuarios seguidos en '+formatLabel(selected)+'.':
         'Todavía no hay mazos de '+formatLabel(selected)+'.'));
       results.append(grid);
-      for(const d of list)grid.append(libraryCard(d));
+      for(const [i,d] of list.entries()){
+        if(selected!==mine&&list[i-1]?.personal&&!d.personal)grid.append(el('hr','template-divider'));
+        grid.append(libraryCard(d));
+      }
     }
   }
   let refreshMetagame,refreshComparison,hideOpponent,metaTimer;
