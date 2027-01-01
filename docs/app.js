@@ -2311,9 +2311,8 @@
     }
     function saveActions(save){
       const actions=el('div','save-actions');
-      if(save)actions.append(save);
+      if(save)actions.append(save,savePrivate());
       actions.append(discard);
-      if(inPlans)actions.append(savePrivate());
       return actions;
     }
     let last=null,recovered=false,inPlans=startPlans;
@@ -2742,7 +2741,7 @@
       actions.append(next);
       if(!original||original.mine)actions.append(sharing());
       else app.append(sharing());
-      actions.append(savePrivate());
+      if(!original)actions.append(savePrivate());
       header.append(saveActions(original?saveButton(msg,validateList):null));
       app.append(drawer,tools);
       imports.append(templates,paste);

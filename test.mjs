@@ -707,7 +707,8 @@ assert(!by('a').some(a=>a.textContent==='Editar emparejamiento'));
 await visit('editar/'+id);
 assert.equal(by('input')[0].value,'Personal');
 const directSave=btn('Guardar cambios');
-assert.deepEqual(by('div').find(n=>n.className==='actions edit-navigation').c.slice(1).map(n=>n.textContent),['Editar emparejamientos','Añadir amigos al side','Guardar borrador']);
+assert.deepEqual(by('div').find(n=>n.className==='actions edit-navigation').c.slice(1).map(n=>n.textContent),['Editar emparejamientos','Añadir amigos al side']);
+assert.equal(by('div').find(n=>n.className==='save-actions').c[1],btn('Guardar borrador'));
 assert.equal(root.c.find(n=>n.className==='row edit-head').c.at(-1).c[0],directSave);
 by('input')[0].value='';await directSave.onclick();
 assert(!directSave.disabled);
@@ -765,7 +766,7 @@ assert.equal(by('div').find(n=>n.className==='rivals').c[1].c[1].textContent,'�
  const field=by('input')[0];
  assert(btn('Descartar borrador').hidden);
  field.value='Borrador privado';field.oninput();
- assert.equal(by('div').find(n=>n.className==='save-actions').c[1],btn('Descartar borrador'));
+ assert.equal(by('div').find(n=>n.className==='save-actions').c[2],btn('Descartar borrador'));
  assert(!btn('Descartar borrador').hidden);
  assert(btn('Guardar cambios').className.includes('pending-save'));
  assert.equal(memory.size,1);
