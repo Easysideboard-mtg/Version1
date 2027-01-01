@@ -3947,7 +3947,7 @@
     app.append(banner,pair);
     if(!d.privateDraft&&data.deck.main.length)app.append(downloadActions(d));
     if(d.template)app.append(el('p','hint','Plantilla de Deck. Duplica la lista para elegir tus In y Out.'));
-    if(!d.template){
+    if(!d.template&&!d.privateDraft){
       const tabs=el('nav','filters side-tabs');
       tabs.setAttribute('aria-label','Secciones del Sideboard');
       if(previousSection)tabs.style.setProperty('--slide-from',previousSection);
@@ -4221,6 +4221,7 @@
           document.title='Borrador privado | EasySideboard';window.scrollTo(0,0);return;
         }
         privateSide=draftSide(draft);
+        if(part==='stats')history.replaceState(null,'','#'+id);
         selected=mine;
       }catch(e){
         if(revision===navigation)app.replaceChildren(link('mis-guias','back','← Mis Sideboards'),el('p','feedback',e.message));
