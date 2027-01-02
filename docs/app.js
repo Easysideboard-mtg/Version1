@@ -1095,6 +1095,18 @@
     load();
     return panel;
   }
+  function slidePanels(previous,results,direction,finish){
+      const offset=sign=>'translateX(calc('+sign*100+'% + '+sign*16+'px))';
+      const options={duration:320,fill:'both',easing:'cubic-bezier(.22,.75,.3,1)'};
+      const exit=previous.animate([{transform:'none'},{transform:offset(-direction)}],options);
+      const enter=results.animate([{transform:offset(direction)},{transform:'none'}],options);
+      const stop=()=>{
+        enter.onfinish=null;
+        enter.cancel();exit.cancel();finish();
+      };
+      enter.onfinish=stop;
+      return stop;
+  }
   function tournamentStats(){
     const endpoint='/api/admin/tournaments?rounds=1';
     function outcome(score){
@@ -1130,12 +1142,26 @@
     add.disabled=manage.disabled=true;
     tools.append(toggle,add,manage);
     tournaments.append(tools,drawer,hint,list);
-    const views=[tournaments,stats];
+    const views=[tournaments,stats],stage=el('div','deck-stage tournament-stage');
+    stage.append(...views);
+    let currentView=0,stopSlide;
     for(const [index,title] of ['Mis torneos','Stats'].entries()){
       const tab=button(title,()=>{
-        views.forEach((view,i)=>{
-          view.hidden=i!==index;
-          menu.children[i].setAttribute('aria-pressed',String(i===index));
+        if(index===currentView)return;
+        stopSlide?.();
+        const previous=views[currentView],next=views[index],direction=index-currentView;
+        menu.style.setProperty('--slide-from',currentView*100+'%');
+        currentView=index;
+        views.forEach((view,i)=>menu.children[i].setAttribute('aria-pressed',String(i===index)));
+        next.hidden=false;
+        if(!next.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
+          previous.hidden=true;return;
+        }
+        previous.inert=true;
+        previous.classList.add('outgoing');
+        stopSlide=slidePanels(previous,next,direction,()=>{
+          previous.hidden=true;previous.inert=false;
+          previous.classList.remove('outgoing');stopSlide=null;
         });
       },'board-choice');
       tab.setAttribute('aria-controls',views[index].id);
@@ -1143,7 +1169,7 @@
       views[index].hidden=index!==0;
       menu.append(tab);
     }
-    panel.append(heading,menu,tournaments,stats);
+    panel.append(heading,menu,stage);
     app.append(panel);
     const events=new Map(),editors=new Map(),expanded=new Set();
     const library=new Map(),deckEndpoint='/api/admin/tournaments?decks=1';
@@ -2141,15 +2167,9 @@
       previous.append(...results.childNodes);
       stage.append(previous);
       showDecks();
-      const offset=sign=>'translateX(calc('+sign*100+'% + '+sign*16+'px))';
-      const options={duration:320,fill:'both',easing:'cubic-bezier(.22,.75,.3,1)'};
-      const exit=previous.animate([{transform:'none'},{transform:offset(-direction)}],options);
-      const enter=results.animate([{transform:offset(direction)},{transform:'none'}],options);
-      stopSlide=()=>{
-        enter.onfinish=null;
-        enter.cancel();exit.cancel();previous.remove();stopSlide=null;
-      };
-      enter.onfinish=stopSlide;
+      stopSlide=slidePanels(previous,results,direction,()=>{
+        previous.remove();stopSlide=null;
+      });
     }
     for(const f of sections){
       const b=button(formatLabel(f),()=>selectFormat(f),f===mine?'mine':'');

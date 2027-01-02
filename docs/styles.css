@@ -1248,7 +1248,7 @@ a.swap-stat:hover .stat-name{color:var(--acid)}
 .feedback-open:hover{background:#ddff86}
 /* Keep the format tabs in place when the new list is short or empty. */
 .deck-stage{position:relative;overflow:clip;display:flow-root}
-.deck-results.outgoing{position:absolute;inset:0 0 auto;pointer-events:none}
+.deck-results.outgoing,.tournament-stage>.outgoing{position:absolute;inset:0 0 auto;pointer-events:none}
 .deck-results{display:flow-root;min-height:calc(100vh - var(--menu-height) - 64px)}
 .deck-toolbar,.deck-panel{display:flex;align-items:center;gap:14px;margin:12px auto 16px}
 .deck-toolbar .filters{flex:1;min-width:0;margin:0}
