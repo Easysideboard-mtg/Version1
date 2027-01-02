@@ -2,6 +2,25 @@ const references=['mod','leg','sta','pau'].flatMap(prefix=>[1,2,3,4].map(rank=>i
 const normalize=s=>s.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g,'');
 const known=new Map();
 const totalCards=rows=>rows.reduce((s,c)=>s+c.quantity,0);
+function tournamentDeckKey(name){
+ return (name||'').trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
+}
+function tournamentWinrates(events,library){
+ const totals=library?new Map([...library].map(([key,deck])=>[key,{deck,wins:0,losses:0}])):
+  new Map(formats.map(format=>[format,{format,wins:0,losses:0}]));
+ for(const event of events){
+  const tally=totals.get(library?tournamentDeckKey(event.deck):event.format);
+  if(!tally)continue;
+  for(const {score} of event.results||[]){
+   const [wins,losses]=score.split('-').map(Number);
+   tally.wins+=wins;
+   tally.losses+=losses;
+  }
+ }
+ return [...totals.values()].filter(t=>library||t.wins+t.losses>0).map(t=>({
+  ...t,rate:t.wins+t.losses?100*t.wins/(t.wins+t.losses):null
+ }));
+}
 function indexCard(n){
  const full=catalog[n]?.[0]||n;
  for(const a of [n,full,full.split(' // ')[0]])known.set(normalize(a),n);

@@ -1045,7 +1045,7 @@
     drawer.id='tournament-form';
     drawer.inert=true;
     wrap.append(form);drawer.append(wrap);
-    const toggle=button('Nuevo torneo',()=>expand(drawer.inert),'imports-toggle');
+    const toggle=button('Nuevo torneo',()=>expand(drawer.inert),'create new-tournament');
     toggle.setAttribute('aria-controls',drawer.id);
     toggle.setAttribute('aria-expanded','false');
     function expand(open){
@@ -1054,21 +1054,116 @@
       if(!open)toggle.focus({preventScroll:true});
     }
     const list=el('div','tournament-history'),hint=el('p','hint','Cargando torneos…');
-    panel.append(heading,toggle,drawer,el('h2','','Mis torneos'),hint,list);
+    const menu=el('div','board-toggle tournament-tabs');
+    menu.setAttribute('role','group');
+    menu.setAttribute('aria-label','Secciones de Stats');
+    const tournaments=el('div'),stats=el('div','tournament-rates','Cargando estadísticas…');
+    tournaments.id='my-tournaments';stats.id='tournament-report';
+    tournaments.append(toggle,drawer,hint,list);
+    const views=[tournaments,stats];
+    for(const [index,title] of ['Mis torneos','Stats'].entries()){
+      const tab=button(title,()=>{
+        views.forEach((view,i)=>{
+          view.hidden=i!==index;
+          menu.children[i].setAttribute('aria-pressed',String(i===index));
+        });
+      },'board-choice');
+      tab.setAttribute('aria-controls',views[index].id);
+      tab.setAttribute('aria-pressed',String(index===0));
+      views[index].hidden=index!==0;
+      menu.append(tab);
+    }
+    panel.append(heading,menu,tournaments,stats);
     app.append(panel);
     const events=new Map(),editors=new Map(),expanded=new Set();
+    const library=new Map(),deckEndpoint='/api/admin/tournaments?decks=1';
+    let ready=false;
+    function rememberDeck(deck){
+      const key=tournamentDeckKey(deck.name);
+      if(key&&!library.has(key))library.set(key,deck);
+    }
+    function fillDecks(select,key=select.value){
+      const sorted=[...library.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
+      select.replaceChildren(new Option('Selecciona tu mazo',''));
+      for(const row of sorted)select.append(new Option(row.name,tournamentDeckKey(row.name)));
+      select.value=library.has(key)?key:'';
+      select.disabled=!ready;
+    }
+    function createDeck(select){
+      const dialog=el('dialog','rival-dialog event-deck-dialog'),entry=el('form');
+      dialog.setAttribute('aria-label','Crear mazo');
+      const nameLabel=el('label','','Nombre del mazo'),name=el('input');
+      name.required=true;name.maxLength=120;name.placeholder='Ej. Rakdos Midrange';
+      nameLabel.append(name);
+      const [card,matches]=cardField(),preview=el('div','event-preview');
+      card.setAttribute('aria-label','Miniatura del mazo');card.maxLength=200;
+      const coverLabel=el('div','event-cover'),label=el('label','','Miniatura del mazo');
+      label.append(card);coverLabel.append(label,matches,preview);
+      const suggest=card.oninput;
+      let choice='',printing=null;
+      function paint(){
+        preview.replaceChildren();
+        if(choice)preview.append(artButton(choice,printing,()=>{
+          choosePrinting(choice,printing,value=>{
+            printing=value;paint();
+          },'Elige la ilustración del mazo.');
+        }));
+      }
+      card.oninput=()=>{
+        suggest();
+        const next=known.get(normalize(card.value))||'';
+        if(next!==choice)printing=null;
+        choice=next;paint();
+      };
+      const save=el('button','create','Guardar mazo'),error=el('p','feedback');
+      error.setAttribute('role','alert');
+      const close=dialogClose(dialog,'Cancelar','list');
+      entry.append(el('h2','','Crear mazo'),nameLabel,coverLabel,error,save,close);
+      dialog.append(entry);document.body.append(dialog);
+      dialog.onclose=()=>dialog.remove();
+      dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
+      dialog.showModal();
+      entry.onsubmit=async e=>{
+        e.preventDefault();
+        if(save.disabled)return;
+        const key=tournamentDeckKey(name.value);
+        if(!key){error.textContent='Escribe un nombre para tu mazo.';return}
+        if(library.has(key)){error.textContent='Ya tienes un mazo con ese nombre.';return}
+        if(card.value.trim()&&!choice){error.textContent='Selecciona una carta de la lista.';return}
+        save.disabled=close.disabled=true;
+        try{
+          const saved=await api('POST',{name:name.value.trim(),cover:choice,coverPrint:printing},deckEndpoint);
+          rememberDeck(saved);
+          for(const input of panel.querySelectorAll('.event-deck-select'))fillDecks(input);
+          select.value=tournamentDeckKey(saved.name);
+          showWinrates();dialog.close();select.focus();
+        }catch(err){error.textContent=err.message;save.disabled=close.disabled=false}
+      };
+    }
     setupForm(form,null);
+    function artButton(name,printing,select){
+      const art=button('',e=>{e.preventDefault();e.stopPropagation();select()},'choose-print');
+      art.title='Elegir edición de '+name;
+      art.setAttribute('aria-label',art.title);
+      art.append(thumbnail(name,true,printing));
+      return art;
+    }
     function setupForm(form,editing){
       function field(title,type){
         const label=el('label','',title),input=el('input');
         input.type=type;input.required=true;
         label.append(input);form.append(label);return input;
       }
-      const name=field('Nombre del torneo','text'),place=field('Lugar','text'),deck=field('Tu mazo','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
+      const name=field('Nombre del torneo','text'),place=field('Lugar','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
       place.required=false;place.maxLength=120;place.placeholder='Ciudad o tienda';
       const timing=el('div','event-timing');
       timing.append(date.parentElement,rounds.parentElement);form.append(timing);
-      deck.maxLength=120;deck.placeholder='Ej. Rakdos Midrange';
+      const deckBox=el('div','event-deck'),deckLabel=el('label','','Tu mazo'),deck=el('select','event-deck-select');
+      deck.required=true;deckLabel.append(deck);
+      const add=button('Crear mazo',()=>createDeck(deck),'add-event-deck');
+      add.disabled=!ready;
+      deckBox.append(deckLabel,add);form.insertBefore(deckBox,timing);
+      fillDecks(deck,tournamentDeckKey(editing?.deck));
       name.maxLength=120;name.placeholder='Ej. Modern Challenge';
       rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
       const submit=el('button','create',editing?'Guardar cambios':'Guardar torneo'),message=el('p','hint');
@@ -1084,19 +1179,6 @@
         format=value;
         for(const option of options)option.setAttribute('aria-pressed',String(option.value===format));
       }
-      const [card,matches]=cardField(),preview=el('div','event-preview');
-      matches.id='event-cards-'+(editing?.id||'new');
-      card.setAttribute('list',matches.id);
-      card.setAttribute('aria-label','Miniatura del mazo');
-      card.maxLength=200;
-      const coverLabel=el('label','event-cover','Miniatura del mazo');
-      coverLabel.append(card,matches,preview);
-      const suggest=card.oninput;
-      card.oninput=()=>{
-        suggest();preview.replaceChildren();
-        const choice=known.get(normalize(card.value));
-        if(choice)preview.append(thumbnail(choice,true));
-      };
       selectFormat(editing?.format||'');
       const cancel=button('Cancelar',()=>{editors.delete(editing.id);form.remove()},'list');
       const actions=el('div','actions');
@@ -1105,23 +1187,23 @@
         actions.append(cancel);
         rounds.min=Math.max(1,editing.played);
         name.value=editing.name;place.value=editing.place;date.value=editing.date;
-        rounds.value=editing.rounds;deck.value=editing.deck;
-        card.value=editing.cover||'';card.oninput();
+        rounds.value=editing.rounds;
       }
-      form.append(coverLabel,choices,actions,message);
+      form.append(choices,actions,message);
       form.onsubmit=async e=>{
         e.preventDefault();
         if(submit.disabled)return;
         if(!format){message.textContent='Selecciona el formato del torneo.';options[0].focus();return}
-        const cover=known.get(normalize(card.value))||'';
-        if(card.value.trim()&&!cover){message.textContent='Selecciona una carta de la lista o deja la miniatura vacía.';card.focus();return}
-        const data={format,cover,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:deck.value.trim(),place:place.value.trim()};
+        const selectedDeck=library.get(deck.value);
+        if(!selectedDeck){message.textContent='Selecciona o crea un mazo.';return}
+        const art=editing&&deck.value===tournamentDeckKey(editing.deck)?editing:selectedDeck;
+        const data={format,cover:art?.cover||'',coverPrint:art?.coverPrint||null,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:selectedDeck.name,place:place.value.trim()};
         if(editing)Object.assign(data,{id:editing.id,revision:editing.revision});
         submit.disabled=true;cancel.disabled=true;message.textContent='Guardando…';
         try{
           const saved=await api(editing?'PUT':'POST',data,endpoint);
           if(editing)editors.delete(editing.id);
-          else{form.reset();selectFormat('');preview.replaceChildren();expand(false)}
+          else{form.reset();selectFormat('');expand(false)}
           display([saved]);hint.textContent='Torneo guardado.';message.textContent='';
         }catch(err){message.textContent=err.message}
         finally{submit.disabled=false;cancel.disabled=false}
@@ -1135,8 +1217,35 @@
       }
       editors.get(row.id).querySelector('input').focus();
     }
+    function showWinrates(){
+      const rates=tournamentWinrates(events.values());
+      stats.replaceChildren(el('h2','','Winrate por formato'));
+      if(!rates.length)stats.append(el('p','hint','Registra partidas en un torneo con formato para ver tu winrate.'));
+      for(const rate of rates)appendRate(rate);
+      stats.append(el('h2','','Winrate por mazo'));
+      if(!library.size)stats.append(el('p','hint','Crea tu primer mazo en Mis torneos.'));
+      for(const rate of tournamentWinrates(events.values(),library))appendRate(rate);
+      function appendRate({format,deck,wins,losses,rate}){
+        const line=el('div','format-rate'),total=wins+losses;
+        const title=el('strong','',deck?deck.name:formatLabel(format));
+        if(deck?.cover)title.prepend(thumbnail(deck.cover,false,deck.coverPrint));
+        if(!total){
+          line.append(title,el('small','','Sin partidas'));
+          stats.append(line);return;
+        }
+        const track=el('div','rate-track'),fill=el('div');
+        line.dataset.result=wins===losses?'even':wins>losses?'positive':'negative';
+        fill.style.width=rate+'%';
+        track.setAttribute('aria-hidden','true');
+        track.append(fill);
+        line.append(title,el('b','',formatPct(rate)),
+          track,el('small','',wins+' de '+total+(total===1?' partida ganada':' partidas ganadas')));
+        stats.append(line);
+      }
+    }
     function display(rows){
       for(const row of rows)events.set(row.id,row);
+      showWinrates();
       list.replaceChildren();
       hint.textContent=events.size?'':'Todavía no has guardado ningún torneo.';
       for(const row of [...events.values()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)){
@@ -1145,7 +1254,16 @@
         const hasRounds=!!row.results?.length;
         const entry=el(hasRounds?'details':'div','event-entry'),info=el(hasRounds?'summary':'div','event-info'),buttons=el('div','event-buttons');
         entry.append(info);
-        if(row.cover)info.append(thumbnail(row.cover,true));
+        if(row.cover)info.append(row.format?artButton(row.cover,row.coverPrint,()=>{
+          if(editors.has(row.id)){hint.textContent='Termina de editar el torneo antes de cambiar la edición.';return}
+          choosePrinting(row.cover,row.coverPrint,async coverPrint=>{
+            const {id,revision,format,name,deck,place,date,rounds,cover}=row;
+            try{
+              const saved=await api('PUT',{id,revision,format,name,deck,place,date,rounds,cover,coverPrint},endpoint);
+              display([saved]);
+            }catch(err){hint.textContent=err.message}
+          },'Elige la ilustración para este torneo.');
+        }):thumbnail(row.cover,true,row.coverPrint));
         const details=el('div','event-details');
         details.append(el('b','',row.deck||'Mazo sin indicar'),day);
         info.append(el('strong','',row.name));
@@ -1153,9 +1271,11 @@
           const {wins,losses,draws}=row.record;
           const record=el('div','event-record');
           const labels=[];
-          for(const [count,letter,style,label] of [[wins,'V','won','victorias'],[losses,'D','lost','derrotas'],[draws,'E','drawn','empates']]){
+          for(const [count,style,label] of [[wins,'won','victorias'],[losses,'lost','derrotas'],[draws,'drawn','empates']]){
             if(!count)continue;
-            record.append(el('b',style,count+' '+letter));
+            const stat=el('b',style,String(count));
+            stat.title=label;
+            record.append(stat);
             labels.push(count+' '+label);
           }
           record.setAttribute('role','img');
@@ -1169,8 +1289,29 @@
         info.append(el('small','event-progress',row.played+'/'+row.rounds+' rondas'));
         if(hasRounds){
           entry.open=expanded.has(row.id);
-          entry.ontoggle=()=>{
-            if(entry.isConnected)entry.open?expanded.add(row.id):expanded.delete(row.id);
+          const drawer=el('div','rounds-drawer');
+          drawer.hidden=!entry.open;
+          let slide;
+          info.onclick=e=>{
+            e.preventDefault();
+            const open=!expanded.has(row.id);
+            if(open)expanded.add(row.id);else expanded.delete(row.id);
+            const from=entry.open?drawer.getBoundingClientRect().height:0;
+            slide?.cancel();
+            drawer.inert=!open;
+            entry.classList.toggle('closing',!open);
+            function finish(){
+              entry.open=open;
+              drawer.hidden=!open;
+              entry.classList.remove('closing');
+              slide=null;
+            }
+            if(!drawer.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return}
+            entry.open=true;
+            drawer.hidden=false;
+            const to=open?drawer.scrollHeight:0;
+            slide=drawer.animate([{height:from+'px'},{height:to+'px'}],{duration:260,easing:'ease-in-out'});
+            slide.onfinish=finish;
           };
           const log=el('ol','event-rounds');
           log.setAttribute('aria-label','Rondas de '+row.name);
@@ -1181,7 +1322,7 @@
             line.append(el('small','','R'+(i+1)),el('b','',score),el('div','',opponent),change);
             log.append(line);
           });
-          entry.append(log);
+          drawer.append(log);entry.append(drawer);
         }
         if(row.played<row.rounds)buttons.append(button(row.played?'Continuar':'Empezar',()=>openRounds(row),'create'));
         buttons.append(button('Modificar',()=>edit(row,item),'list'),button('Borrar',()=>remove(row),'admin-delete'));
@@ -1247,8 +1388,15 @@
         body.append(log);dialog.scrollTop=0;
       }
     }
-    api('GET',null,endpoint).then(rows=>display(rows.filter(row=>!events.has(row.id))))
-      .catch(()=>{hint.textContent='No se pudo cargar el historial.'});
+    Promise.all([api('GET',null,endpoint),api('GET',null,deckEndpoint)]).then(([rows,decks])=>{
+      for(const deck of decks)rememberDeck(deck);
+      for(const row of rows)rememberDeck({name:row.deck,cover:row.cover,coverPrint:row.coverPrint});
+      ready=true;
+      form.querySelector('.add-event-deck').disabled=false;
+      fillDecks(form.querySelector('.event-deck-select'));
+      display(rows);
+    })
+      .catch(()=>{hint.textContent=stats.textContent='No se pudo cargar el historial.'});
   }
   let stopPresence;
   function adminDirectory(){
@@ -1745,6 +1893,8 @@
   }
   function home(){
     const filters=el('div',username?'filters signed':'filters');
+    filters.setAttribute('role','group');
+    filters.setAttribute('aria-label','Formato');
     const tabs=new Map(),results=el('div','deck-results');
     const stage=el('div','deck-stage'),sections=[...formats,...(username?[mine]:[])];
     stage.append(results);
@@ -1752,11 +1902,20 @@
     function selectFormat(f){
       if(f===selected)return;
       stopSlide?.();
+      const origin=tabs.get(selected);
       const direction=Math.sign(sections.indexOf(f)-sections.indexOf(selected));
       selected=f;
       rememberTab();
       if(!results.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
         showDecks();return;
+      }
+      // The formats wrap onto two rows on mobile and have different widths.
+      const target=tabs.get(f);
+      if(origin&&target){
+        const from=origin.getBoundingClientRect(),to=target.getBoundingClientRect();
+        target.style.setProperty('--format-x',(from.left-to.left)+'px');
+        target.style.setProperty('--format-y',(from.top-to.top)+'px');
+        target.style.setProperty('--format-scale',String(from.width/to.width));
       }
       const previous=el('div','deck-results outgoing');
       previous.inert=true;
@@ -3513,7 +3672,7 @@
   "VEN",
   "Olivier Bernard"
 ];
-  function choosePrinting(name,current,apply){
+  function choosePrinting(name,current,apply,description='Elige la edición para todas las copias de esta carta en tu lista.'){
     hideCard();
     const modal=el('dialog','print-dialog'),top=el('div','print-heading');
     const status=el('p','hint'),grid=el('div','print-grid'),controller=new AbortController();
@@ -3527,7 +3686,7 @@
     top.append(el('h2','',name),close,search);
     modal.setAttribute('aria-label','Elegir versión de '+name);
     status.setAttribute('role','status');
-    modal.append(top,el('p','hint','Elige la edición para todas las copias de esta carta en tu lista.'),reset,grid,status,more);
+    modal.append(top,el('p','hint',description),reset,grid,status,more);
     modal.onclose=()=>{controller.abort();modal.remove()};
     modal.onclick=e=>{
       if(e.target!==modal)return;

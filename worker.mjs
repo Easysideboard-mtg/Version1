@@ -178,6 +178,13 @@ async function normalizeJPEG(value,banner,env){
  }catch{return}
 }
 const validInvites=ids=>Array.isArray(ids)&&ids.length<=30&&ids.every(x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x));
+function cleanPrinting(printing){
+ const {id,set,number}=printing;
+ if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||
+    typeof set!=='string'||!/^[a-z0-9]{2,10}$/.test(set)||
+    typeof number!=='string'||!/^[\p{L}\p{N}★☆†‡*+.-]{1,24}$/u.test(number)||/^\.+$/.test(number))throw Error();
+ return {id,set,number};
+}
 function cleanGuide(g,draft=false){
  if(typeof g?.name!=='string'||!g.name.trim()||g.name.length>60||!['Modern','Modern15','Legacy','Standard','Pauper','Pioneer','Premodern'].includes(g.format))return;
  const deck={},plans={};
@@ -189,11 +196,7 @@ function cleanGuide(g,draft=false){
    if(source&&!source.some(c=>c.name===name&&c.quantity>=quantity))throw Error();
    names.add(name);
    if(!source&&printing!==undefined){
-    const {id,set,number}=printing;
-    if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||
-       typeof set!=='string'||!/^[a-z0-9]{2,10}$/.test(set)||
-       typeof number!=='string'||!/^[\p{L}\p{N}★☆†‡*+.-]{1,24}$/u.test(number)||/^\.+$/.test(number))throw Error();
-    return {name,quantity,printing:{id,set,number}};
+    return {name,quantity,printing:cleanPrinting(printing)};
    }
    return {name,quantity};
   });
@@ -449,7 +452,30 @@ async function handle(req,db,url,pages,env,events){
  }
  if(path==='admin/tournaments'){
   if(!isAdmin)return fail('Solo para administradores.',403);
-  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,results,revision';
+  const text=value=>typeof value==='string'&&value.trim().length<=120&&!/[\x00-\x1f]/.test(value)?value.trim():'';
+  function eventArt({cover='',coverPrint}){
+   if(typeof cover!=='string'||cover.length>200||/[\x00-\x1f]/.test(cover))return;
+   if(coverPrint!=null&&!cover.trim())return;
+   try{return {cover:cover.trim(),print:coverPrint==null?null:JSON.stringify(cleanPrinting(coverPrint))}}
+   catch{return}
+  }
+  if(url.searchParams.get('decks')==='1'){
+   if(method==='GET'){
+    const {results}=await st(`SELECT id,name,cover,cover_print AS coverPrint FROM tournament_decks
+     WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
+    return page(results,row=>[row.id,''],rows=>rows.map(row=>({...row,coverPrint:JSON.parse(row.coverPrint)})));
+   }
+   if(method!=='POST')return fail('Método no permitido.',405);
+   const name=text(body.name).replace(/\s+/g,' ');
+   if(!name)return fail('Escribe un nombre de hasta 120 caracteres.');
+   const art=eventArt(body);
+   if(!art)return fail('Miniatura no válida.');
+   const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,cover,cover_print) VALUES(?,?,?,?,?)
+    ON CONFLICT(owner,name_key) DO NOTHING RETURNING id,name,cover,cover_print AS coverPrint`,
+    owner,name,name.normalize('NFC').toLowerCase(),art.cover,art.print);
+   return saved?json({...saved,coverPrint:JSON.parse(saved.coverPrint)},201):fail('Ya tienes un mazo con ese nombre.',409);
+  }
+  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,cover_print AS coverPrint,results,revision';
   function summary({results,...event},detail=url.searchParams.get('rounds')==='1'){
    const rounds=JSON.parse(results);
    const record={wins:0,losses:0,draws:0};
@@ -457,7 +483,7 @@ async function handle(req,db,url,pages,env,events){
     const [ours,theirs]=score.split('-').map(Number);
     record[ours>theirs?'wins':ours<theirs?'losses':'draws']++;
    }
-   return {...event,played:rounds.length,record,...(detail?{results:rounds}:{})};
+   return {...event,coverPrint:JSON.parse(event.coverPrint),played:rounds.length,record,...(detail?{results:rounds}:{})};
   }
   if(method==='GET'){
    if(url.searchParams.has('id')){
@@ -473,7 +499,6 @@ async function handle(req,db,url,pages,env,events){
   }
   const {id,revision,round,score,date,rounds}=body;
   const conflict=()=>fail('El torneo ha cambiado. Recarga la página para ver la última versión.',409);
-  const text=value=>typeof value==='string'&&value.trim().length<=120&&!/[\x00-\x1f]/.test(value)?value.trim():'';
   if(method!=='POST'){
    if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(revision)||revision<0)return fail('Torneo no válido.');
    if(method==='DELETE'){
@@ -492,8 +517,9 @@ async function handle(req,db,url,pages,env,events){
    }
   }
   const name=text(body.name),deck=text(body.deck),place=text(body.place);
-  const {format,cover=''}=body;
-  if(typeof cover!=='string'||cover.length>200||/[\x00-\x1f]/.test(cover))return fail('Carta de miniatura no válida.');
+  const {format}=body,art=eventArt(body);
+  if(!art)return fail('Miniatura no válida.');
+  const {cover,print}=art;
   if(!['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format))return fail('Selecciona el formato del torneo.');
   if(body.place!==undefined&&(typeof body.place!=='string'||body.place.trim()!==place))return fail('El lugar admite hasta 120 caracteres.');
   if(!name||!deck)return fail('Escribe el nombre del torneo y tu mazo, hasta 120 caracteres cada uno.');
@@ -501,13 +527,13 @@ async function handle(req,db,url,pages,env,events){
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
   if(method==='PUT'){
-   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,revision=revision+1
+   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,cover_print=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=? AND json_array_length(results)<=? RETURNING ${fields}`,
-    name,date,rounds,deck,place,format,cover.trim(),owner,id,revision,rounds);
+    name,date,rounds,deck,place,format,cover.trim(),print,owner,id,revision,rounds);
    return saved?json(summary(saved)):conflict();
   }
-  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format,cover) VALUES(?,?,?,?,?,?,?,?)
-   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format,cover.trim());
+  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format,cover,cover_print) VALUES(?,?,?,?,?,?,?,?,?)
+   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format,cover.trim(),print);
   return json(summary(saved),201);
  }
  if(path==='admin/online'&&method==='GET'){
