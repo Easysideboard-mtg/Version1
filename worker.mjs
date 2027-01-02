@@ -449,7 +449,7 @@ async function handle(req,db,url,pages,env,events){
  }
  if(path==='admin/tournaments'){
   if(!isAdmin)return fail('Solo para administradores.',403);
-  const fields='id,name,event_date AS date,rounds,deck,place,format,results,revision';
+  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,results,revision';
   function summary({results,...event},detail=url.searchParams.get('rounds')==='1'){
    const rounds=JSON.parse(results);
    const record={wins:0,losses:0,draws:0};
@@ -492,7 +492,8 @@ async function handle(req,db,url,pages,env,events){
    }
   }
   const name=text(body.name),deck=text(body.deck),place=text(body.place);
-  const {format}=body;
+  const {format,cover=''}=body;
+  if(typeof cover!=='string'||cover.length>200||/[\x00-\x1f]/.test(cover))return fail('Carta de miniatura no válida.');
   if(!['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format))return fail('Selecciona el formato del torneo.');
   if(body.place!==undefined&&(typeof body.place!=='string'||body.place.trim()!==place))return fail('El lugar admite hasta 120 caracteres.');
   if(!name||!deck)return fail('Escribe el nombre del torneo y tu mazo, hasta 120 caracteres cada uno.');
@@ -500,13 +501,13 @@ async function handle(req,db,url,pages,env,events){
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
   if(method==='PUT'){
-   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,revision=revision+1
+   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=? AND json_array_length(results)<=? RETURNING ${fields}`,
-    name,date,rounds,deck,place,format,owner,id,revision,rounds);
+    name,date,rounds,deck,place,format,cover.trim(),owner,id,revision,rounds);
    return saved?json(summary(saved)):conflict();
   }
-  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format) VALUES(?,?,?,?,?,?,?)
-   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format);
+  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format,cover) VALUES(?,?,?,?,?,?,?,?)
+   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format,cover.trim());
   return json(summary(saved),201);
  }
  if(path==='admin/online'&&method==='GET'){

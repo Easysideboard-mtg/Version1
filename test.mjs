@@ -33,6 +33,7 @@ db.exec(read('drizzle/0024_active_minutes.sql','utf8'));
 db.exec(read('drizzle/0025_tournaments.sql','utf8'));
 db.exec(read('drizzle/0026_tournament_rounds.sql','utf8'));
 db.exec(read('drizzle/0027_tournament_format.sql','utf8'));
+db.exec(read('drizzle/0028_tournament_cover.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -1434,13 +1435,13 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
   assert.equal((await tournaments(undefined,token)).status,403);
   assert.equal((await tournaments(event,token)).status,403);
  }
- for(const fields of [{format:'unknown'},{format:null},{place:'a'.repeat(121)},{deck:''},{name:' '},{name:'a'.repeat(121)},{date:'2027-02-29'},{rounds:0},{rounds:1.5},{rounds:100}]){
+ for(const fields of [{cover:'a'.repeat(201)},{cover:42},{format:'unknown'},{format:null},{place:'a'.repeat(121)},{deck:''},{name:' '},{name:'a'.repeat(121)},{date:'2027-02-29'},{rounds:0},{rounds:1.5},{rounds:100}]){
   assert.equal((await tournaments({...event,...fields},activated.session)).status,400);
  }
  const created=await tournaments(event,activated.session);
  assert.equal(created.status,201);
  const entry=await created.json();
- assert.deepEqual(entry,{id:entry.id,...event,name:'Modern Challenge',played:0,revision:0,record:{wins:0,losses:0,draws:0}});
+ assert.deepEqual(entry,{id:entry.id,...event,name:'Modern Challenge',cover:'',played:0,revision:0,record:{wins:0,losses:0,draws:0}});
  assert.deepEqual(await (await tournaments(undefined,activated.session)).json(),[entry]);
  const update=(body,method='PUT',token=activated.session)=>adminRequest('admin/tournaments',body,token,method);
  const key={id:entry.id,revision:0},first={...key,score:'2-0',opponent:'Burn',round:1};
@@ -1462,11 +1463,12 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
  assert.equal((await adminRequest('admin/tournaments?rounds=1',undefined,normal.session)).status,403);
  assert.equal((await update({...first,revision:7,round:8})).status,409);
  assert.equal((await update({...key,...event,revision:7,rounds:6})).status,409);
- assert.equal((await update({...key,...event,revision:7,deck:'Rakdos',place:'Bilbao',format:'Modern15'})).status,200);
+ assert.equal((await update({...key,...event,revision:7,deck:'Rakdos',place:'Bilbao',format:'Modern15',cover:'Lightning Bolt'})).status,200);
  assert.equal((await update({...first,revision:8,score:'1-1'})).status,200);
  const edited=await (await detail()).json();
  assert.deepEqual((await history()).record,{wins:1,losses:3,draws:3});
  assert.deepEqual((await withRounds()).results,edited.results);
+ assert.equal(edited.cover,'Lightning Bolt');assert.equal((await history()).cover,edited.cover);
  assert.equal(edited.format,'Modern15');assert.equal(edited.place,'Bilbao');assert.equal(edited.deck,'Rakdos');assert.equal(edited.results.length,7);assert.equal(edited.results[0].score,'1-1');
  const deletion={...key,revision:9,confirmName:edited.name};
  assert.equal((await update(deletion,'DELETE',normal.session)).status,403);

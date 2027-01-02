@@ -1053,54 +1053,87 @@
       drawer.inert=!open;
       if(!open)toggle.focus({preventScroll:true});
     }
-    function field(title,type){
-      const label=el('label','',title),input=el('input');
-      input.type=type;input.required=true;
-      label.append(input);form.append(label);return input;
-    }
-    const name=field('Nombre del torneo','text'),place=field('Lugar','text'),deck=field('Tu mazo','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
-    place.required=false;place.maxLength=120;place.placeholder='Ciudad o tienda';
-    const timing=el('div','event-timing');
-    timing.append(date.parentElement,rounds.parentElement);form.append(timing);
-    deck.maxLength=120;deck.placeholder='Ej. Rakdos Midrange';
-    name.maxLength=120;name.placeholder='Ej. Modern Challenge';
-    rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
-    const submit=el('button','create','Guardar torneo'),message=el('p','hint');
-    message.setAttribute('role','status');
-    let format='';
-    const choices=el('div','deck-formats');
-    choices.setAttribute('role','group');choices.setAttribute('aria-label','Formato');
-    const options=formats.map(f=>{
-      const option=button(formatLabel(f),()=>selectFormat(f),'deck-format');
-      option.value=f;choices.append(option);return option;
-    });
-    function selectFormat(value){
-      format=value;
-      for(const option of options)option.setAttribute('aria-pressed',String(option.value===format));
-    }
-    selectFormat('');
-    form.append(choices,submit);
     const list=el('div','tournament-history'),hint=el('p','hint','Cargando torneos…');
-    panel.append(heading,toggle,drawer,message,el('h2','','Mis torneos'),hint,list);
+    panel.append(heading,toggle,drawer,el('h2','','Mis torneos'),hint,list);
     app.append(panel);
-    const events=new Map();
-    let editing=null;
-    const cancel=button('Cancelar',()=>edit(null),'list');
-    cancel.hidden=true;
-    const actions=el('div','actions');
-    actions.append(submit,cancel);form.append(actions);
-    function edit(row){
-      editing=row;form.reset();message.textContent='';
-      toggle.textContent=row?'Modificar torneo':'Nuevo torneo';
-      selectFormat(row?.format||'');
-      expand(!!row);
-      submit.textContent=row?'Guardar cambios':'Guardar torneo';
-      cancel.hidden=!row;
-      rounds.min=Math.max(1,row?.played||0);
-      if(row){
-        name.value=row.name;place.value=row.place||'';date.value=row.date;rounds.value=row.rounds;deck.value=row.deck;
-        name.focus({preventScroll:true});toggle.scrollIntoView({block:'center'});
+    const events=new Map(),editors=new Map(),expanded=new Set();
+    setupForm(form,null);
+    function setupForm(form,editing){
+      function field(title,type){
+        const label=el('label','',title),input=el('input');
+        input.type=type;input.required=true;
+        label.append(input);form.append(label);return input;
       }
+      const name=field('Nombre del torneo','text'),place=field('Lugar','text'),deck=field('Tu mazo','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
+      place.required=false;place.maxLength=120;place.placeholder='Ciudad o tienda';
+      const timing=el('div','event-timing');
+      timing.append(date.parentElement,rounds.parentElement);form.append(timing);
+      deck.maxLength=120;deck.placeholder='Ej. Rakdos Midrange';
+      name.maxLength=120;name.placeholder='Ej. Modern Challenge';
+      rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
+      const submit=el('button','create',editing?'Guardar cambios':'Guardar torneo'),message=el('p','hint');
+      message.setAttribute('role','status');
+      let format='';
+      const choices=el('div','deck-formats');
+      choices.setAttribute('role','group');choices.setAttribute('aria-label','Formato');
+      const options=formats.map(f=>{
+        const option=button(formatLabel(f),()=>selectFormat(f),'deck-format');
+        option.value=f;choices.append(option);return option;
+      });
+      function selectFormat(value){
+        format=value;
+        for(const option of options)option.setAttribute('aria-pressed',String(option.value===format));
+      }
+      const [card,matches]=cardField(),preview=el('div','event-preview');
+      matches.id='event-cards-'+(editing?.id||'new');
+      card.setAttribute('list',matches.id);
+      card.setAttribute('aria-label','Miniatura del mazo');
+      card.maxLength=200;
+      const coverLabel=el('label','event-cover','Miniatura del mazo');
+      coverLabel.append(card,matches,preview);
+      const suggest=card.oninput;
+      card.oninput=()=>{
+        suggest();preview.replaceChildren();
+        const choice=known.get(normalize(card.value));
+        if(choice)preview.append(thumbnail(choice,true));
+      };
+      selectFormat(editing?.format||'');
+      const cancel=button('Cancelar',()=>{editors.delete(editing.id);form.remove()},'list');
+      const actions=el('div','actions');
+      actions.append(submit);
+      if(editing){
+        actions.append(cancel);
+        rounds.min=Math.max(1,editing.played);
+        name.value=editing.name;place.value=editing.place;date.value=editing.date;
+        rounds.value=editing.rounds;deck.value=editing.deck;
+        card.value=editing.cover||'';card.oninput();
+      }
+      form.append(coverLabel,choices,actions,message);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(submit.disabled)return;
+        if(!format){message.textContent='Selecciona el formato del torneo.';options[0].focus();return}
+        const cover=known.get(normalize(card.value))||'';
+        if(card.value.trim()&&!cover){message.textContent='Selecciona una carta de la lista o deja la miniatura vacía.';card.focus();return}
+        const data={format,cover,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:deck.value.trim(),place:place.value.trim()};
+        if(editing)Object.assign(data,{id:editing.id,revision:editing.revision});
+        submit.disabled=true;cancel.disabled=true;message.textContent='Guardando…';
+        try{
+          const saved=await api(editing?'PUT':'POST',data,endpoint);
+          if(editing)editors.delete(editing.id);
+          else{form.reset();selectFormat('');preview.replaceChildren();expand(false)}
+          display([saved]);hint.textContent='Torneo guardado.';message.textContent='';
+        }catch(err){message.textContent=err.message}
+        finally{submit.disabled=false;cancel.disabled=false}
+      };
+    }
+    function edit(row,item){
+      if(!editors.has(row.id)){
+        const editor=el('form','event-editor');
+        editor.setAttribute('aria-label','Modificar '+row.name);
+        setupForm(editor,row);editors.set(row.id,editor);item.append(editor);
+      }
+      editors.get(row.id).querySelector('input').focus();
     }
     function display(rows){
       for(const row of rows)events.set(row.id,row);
@@ -1109,47 +1142,62 @@
       for(const row of [...events.values()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)){
         const item=el('div'),day=el('time','',row.date.split('-').reverse().join('/'));
         day.dateTime=row.date;
-        const info=el('div','event-info'),buttons=el('div','event-buttons');
+        const hasRounds=!!row.results?.length;
+        const entry=el(hasRounds?'details':'div','event-entry'),info=el(hasRounds?'summary':'div','event-info'),buttons=el('div','event-buttons');
+        entry.append(info);
+        if(row.cover)info.append(thumbnail(row.cover,true));
         const details=el('div','event-details');
         details.append(el('b','',row.deck||'Mazo sin indicar'),day);
         info.append(el('strong','',row.name));
         if(row.played&&row.record){
           const {wins,losses,draws}=row.record;
           const record=el('div','event-record');
-          record.append(el('b','',wins+' V'),el('b','',losses+' D'),el('b','',draws+' E'));
+          const labels=[];
+          for(const [count,letter,style,label] of [[wins,'V','won','victorias'],[losses,'D','lost','derrotas'],[draws,'E','drawn','empates']]){
+            if(!count)continue;
+            record.append(el('b',style,count+' '+letter));
+            labels.push(count+' '+label);
+          }
           record.setAttribute('role','img');
-          record.setAttribute('aria-label',wins+' victorias, '+losses+' derrotas, '+draws+' empates');
+          record.setAttribute('aria-label',labels.join(', '));
           record.title='Victorias · Derrotas · Empates';
           info.append(record);
         }
         info.append(details);
         const context=[row.format&&formatLabel(row.format),row.place].filter(Boolean).join(' · ');
         if(context)info.append(el('small','',context));
-        if(row.results?.length){
+        info.append(el('small','event-progress',row.played+'/'+row.rounds+' rondas'));
+        if(hasRounds){
+          entry.open=expanded.has(row.id);
+          entry.ontoggle=()=>{
+            if(entry.isConnected)entry.open?expanded.add(row.id):expanded.delete(row.id);
+          };
           const log=el('ol','event-rounds');
           log.setAttribute('aria-label','Rondas de '+row.name);
           row.results.forEach(({score,opponent},i)=>{
             const line=el('li',outcome(score));
-            line.append(el('small','','R'+(i+1)),el('b','',score),el('div','',opponent));
+            const change=button('Editar',()=>openRounds(row,i),'edit-score');
+            change.setAttribute('aria-label','Editar ronda '+(i+1));
+            line.append(el('small','','R'+(i+1)),el('b','',score),el('div','',opponent),change);
             log.append(line);
           });
-          info.append(log);
+          entry.append(log);
         }
-        const action=!row.played?'Empezar':row.played===row.rounds?'Ver resultados':'Continuar';
-        buttons.append(button(action,()=>openRounds(row),'create'),button('Modificar',()=>edit(row),'list'),
-          button('Borrar',()=>remove(row),'admin-delete'));
-        item.append(info,el('span','',row.played+'/'+row.rounds+' rondas'),buttons);
+        if(row.played<row.rounds)buttons.append(button(row.played?'Continuar':'Empezar',()=>openRounds(row),'create'));
+        buttons.append(button('Modificar',()=>edit(row,item),'list'),button('Borrar',()=>remove(row),'admin-delete'));
+        item.append(entry,buttons);
+        if(editors.has(row.id))item.append(editors.get(row.id));
         list.append(item);
       }
     }
     function remove(row){
       if(!confirm('¿Borrar «'+row.name+'» y todas sus rondas? Esta acción es irreversible.'))return;
       api('DELETE',{id:row.id,revision:row.revision,confirmName:row.name},endpoint).then(()=>{
-        if(editing?.id===row.id)edit(null);
+        editors.delete(row.id);expanded.delete(row.id);
         events.delete(row.id);display([]);
       }).catch(err=>{hint.textContent=err.message});
     }
-    function openRounds(row){
+    function openRounds(row,start){
       const dialog=el('dialog','rival-dialog round-dialog'),body=el('div','','Cargando…');
       dialog.setAttribute('aria-label',row.name);
       dialog.append(dialogClose(dialog,'Cerrar'),el('h2','',row.name),body);
@@ -1158,7 +1206,7 @@
       api('GET',null,endpoint+'&id='+row.id).then(data=>{
         results=data.results;row=data;
         dialog.querySelector('h2').textContent=row.name;
-        renderRound(results.length);
+        renderRound(start??results.length);
       }).catch(err=>{body.textContent=err.message});
       function renderRound(index){
         body.replaceChildren(el('p','hint',row.deck||'Mazo sin indicar'));
@@ -1201,19 +1249,6 @@
     }
     api('GET',null,endpoint).then(rows=>display(rows.filter(row=>!events.has(row.id))))
       .catch(()=>{hint.textContent='No se pudo cargar el historial.'});
-    form.onsubmit=async e=>{
-      e.preventDefault();
-      if(submit.disabled)return;
-      if(!format){message.textContent='Selecciona el formato del torneo.';options[0].focus();return}
-      const data={format,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:deck.value.trim(),place:place.value.trim()};
-      if(editing)Object.assign(data,{id:editing.id,revision:editing.revision});
-      submit.disabled=true;cancel.disabled=true;message.textContent='Guardando…';
-      try{
-        const saved=await api(editing?'PUT':'POST',data,endpoint);
-        display([saved]);edit(null);message.textContent='Torneo guardado.';
-      }catch(err){message.textContent=err.message}
-      finally{submit.disabled=false;cancel.disabled=false}
-    };
   }
   let stopPresence;
   function adminDirectory(){
