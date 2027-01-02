@@ -459,15 +459,17 @@ async function handle(req,db,url,pages,env,events){
    try{return {cover:cover.trim(),print:coverPrint==null?null:JSON.stringify(cleanPrinting(coverPrint))}}
    catch{return}
   }
+  const validFormat=format=>['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format);
   if(url.searchParams.get('decks')==='1'){
    if(method==='GET'){
-    const {results}=await st(`SELECT id,name,cover,cover_print AS coverPrint FROM tournament_decks
+    const {results}=await st(`SELECT id,name,format,cover,cover_print AS coverPrint FROM tournament_decks
      WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
     return page(results,row=>[row.id,''],rows=>rows.map(row=>({...row,coverPrint:JSON.parse(row.coverPrint)})));
    }
    if(!['POST','PUT','DELETE'].includes(method))return fail('Método no permitido.',405);
    const name=text(body.name).replace(/\s+/g,' ');
    if(!name)return fail('Escribe un nombre de hasta 120 caracteres.');
+   if(method!=='DELETE'&&!validFormat(body.format))return fail('Selecciona el formato del mazo.');
    const art=eventArt(body);
    if(!art)return fail('Miniatura no válida.');
    if(method==='PUT'||method==='DELETE'){
@@ -496,12 +498,12 @@ async function handle(req,db,url,pages,env,events){
     }
     if(next!==previous&&results.some(r=>key(r.deck)===next))return fail('Ya tienes un mazo con ese nombre.',409);
     const save=current?
-     st(`UPDATE OR IGNORE tournament_decks SET name=?,name_key=?,cover=?,cover_print=?
+     st(`UPDATE OR IGNORE tournament_decks SET name=?,name_key=?,format=?,cover=?,cover_print=?
          WHERE owner=? AND id=? AND name_key=? AND cover=? AND cover_print IS ?`,
-         name,next,art.cover,art.print,owner,current.id,previous,current.cover,current.cover_print):
-     st(`INSERT OR IGNORE INTO tournament_decks(owner,name,name_key,cover,cover_print)
-         SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)`,
-         owner,name,next,art.cover,art.print,owner,previous);
+         name,next,body.format,art.cover,art.print,owner,current.id,previous,current.cover,current.cover_print):
+     st(`INSERT OR IGNORE INTO tournament_decks(owner,name,name_key,format,cover,cover_print)
+         SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)`,
+         owner,name,next,body.format,art.cover,art.print,owner,previous);
     // Keep individual tournament artwork overrides and all rounds intact.
     const source=current||await one(`SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck_removed=0 AND deck IN
      (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`,owner,JSON.stringify(aliases));
@@ -512,12 +514,12 @@ async function handle(req,db,url,pages,env,events){
      WHERE changes()=1 AND owner=? AND deck_removed=0 AND deck IN (SELECT value FROM json_each(?))`,
      name,source.cover,source.cover_print,art.cover,source.cover,source.cover_print,art.print,owner,JSON.stringify(aliases))]);
     if(!(write.meta?.changes??write.changes))return fail('Nombre ocupado o mazo modificado. Revisa los datos.',409);
-    const updated=await one('SELECT id,name,cover,cover_print AS coverPrint FROM tournament_decks WHERE owner=? AND name_key=?',owner,next);
+    const updated=await one('SELECT id,name,format,cover,cover_print AS coverPrint FROM tournament_decks WHERE owner=? AND name_key=?',owner,next);
     return updated?json({...updated,coverPrint:JSON.parse(updated.coverPrint)}):stale();
    }
-   const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,cover,cover_print) VALUES(?,?,?,?,?)
-    ON CONFLICT(owner,name_key) DO NOTHING RETURNING id,name,cover,cover_print AS coverPrint`,
-    owner,name,name.normalize('NFC').toLowerCase(),art.cover,art.print);
+   const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,format,cover,cover_print) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(owner,name_key) DO NOTHING RETURNING id,name,format,cover,cover_print AS coverPrint`,
+    owner,name,name.normalize('NFC').toLowerCase(),body.format,art.cover,art.print);
    return saved?json({...saved,coverPrint:JSON.parse(saved.coverPrint)},201):fail('Ya tienes un mazo con ese nombre.',409);
   }
   const fields='id,name,event_date AS date,rounds,deck,place,format,cover,cover_print AS coverPrint,results,revision,deck_removed';
@@ -596,17 +598,21 @@ async function handle(req,db,url,pages,env,events){
   const name=text(body.name),deck=text(body.deck),place=text(body.place);
   const {format}=body,art=eventArt(body);
   if(!art)return fail('Miniatura no válida.');
-  if(!['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format))return fail('Selecciona el formato del torneo.');
+  if(!validFormat(format))return fail('Selecciona el formato del torneo.');
   if(body.place!==undefined&&(typeof body.place!=='string'||body.place.trim()!==place))return fail('El lugar admite hasta 120 caracteres.');
   if(!name||!deck)return fail('Escribe el nombre del torneo y tu mazo, hasta 120 caracteres cada uno.');
   if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
   // Tournament forms select a deck. Only the deck library can change artwork.
-  const previous=method==='PUT'?await one('SELECT deck,cover,cover_print,deck_removed FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
+  const previous=method==='PUT'?await one('SELECT deck,format,cover,cover_print,deck_removed FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
   if(method==='PUT'&&!previous)return conflict();
-  const source=previous&&key(previous.deck)===key(deck)?previous:
-   await one('SELECT cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,key(deck))||
+  const sameDeck=previous&&key(previous.deck)===key(deck);
+  const savedDeck=await one('SELECT format,cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,key(deck));
+  // Editing other fields must not invalidate historical tournament formats.
+  if(savedDeck?.format&&savedDeck.format!==format&&!(sameDeck&&previous.format===format))
+   return fail('El mazo no corresponde al formato del torneo.');
+  const source=sameDeck?previous:savedDeck||
    await one('SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck=? ORDER BY id DESC LIMIT 1',owner,deck);
   const cover=source?.cover||'',print=source?.cover_print??null;
   if(('cover' in body&&art.cover!==cover)||('coverPrint' in body&&art.print!==print))

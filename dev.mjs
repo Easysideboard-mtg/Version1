@@ -36,6 +36,7 @@ db.exec(readFileSync('drizzle/0029_tournament_print.sql','utf8'));
 db.exec(readFileSync('drizzle/0030_tournament_decks.sql','utf8'));
 db.exec(readFileSync('drizzle/0031_side_shares.sql','utf8'));
 db.exec(readFileSync('drizzle/0032_removed_decks.sql','utf8'));
+db.exec(readFileSync('drizzle/0033_tournament_deck_format.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
