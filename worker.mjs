@@ -61,7 +61,7 @@ async function readBody(req,limit){
  return fail('Solicitud no válida.');
 }
 const bodyLimit=path=>path==='admin/banner'?1250000:['guides','drafts'].includes(path)?225000:
- ['avatar','register','profile'].includes(path)?90000:16384;
+ ['avatar','register','profile','admin/tournaments'].includes(path)?90000:16384;
 const clock=env=>typeof env.clock==='function'?env.clock():Date.now();
 function securityEvents(env){
  const correlation=crypto.randomUUID();
@@ -305,8 +305,8 @@ async function handle(req,db,url,pages,env,events){
   st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
  ];
  const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
- if(method!=='GET'&&['members','guides','drafts','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/tournaments','admin/feedback','profile'].includes(path)){
-  const limit=['members','avatar','admin/banner','feedback/thread','admin/tournaments','admin/feedback','profile'].includes(path)?30:300;
+ if(method!=='GET'&&['shares','members','guides','drafts','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/tournaments','admin/feedback','profile'].includes(path)){
+  const limit=['shares','members','avatar','admin/banner','feedback/thread','admin/tournaments','admin/feedback','profile'].includes(path)?30:300;
   const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
   if(rate.hits>limit)return fail('Demasiadas solicitudes. Espera un minuto.',429);
@@ -465,12 +465,12 @@ async function handle(req,db,url,pages,env,events){
      WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
     return page(results,row=>[row.id,''],rows=>rows.map(row=>({...row,coverPrint:JSON.parse(row.coverPrint)})));
    }
-   if(!['POST','PUT'].includes(method))return fail('Método no permitido.',405);
+   if(!['POST','PUT','DELETE'].includes(method))return fail('Método no permitido.',405);
    const name=text(body.name).replace(/\s+/g,' ');
    if(!name)return fail('Escribe un nombre de hasta 120 caracteres.');
    const art=eventArt(body);
    if(!art)return fail('Miniatura no válida.');
-   if(method==='PUT'){
+   if(method==='PUT'||method==='DELETE'){
     const original=text(body.original);
     const key=value=>value.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
     const previous=key(original),next=key(name);
@@ -479,9 +479,21 @@ async function handle(req,db,url,pages,env,events){
     const current=await one('SELECT id,cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,previous);
     if((current?.id??null)!==(body.id??null))return stale();
     // Older tournaments store only a display name. Match the same variants as Stats.
-    const {results}=await st('SELECT DISTINCT deck FROM tournaments WHERE owner=?',owner).all();
+    const {results}=await st('SELECT DISTINCT deck FROM tournaments WHERE owner=? AND deck_removed=0',owner).all();
     const aliases=results.filter(r=>key(r.deck)===previous).map(r=>r.deck);
     if(!current&&!aliases.length)return stale();
+    if(method==='DELETE'){
+     if(next!==previous)return fail('Confirma el nombre del mazo.');
+     // Keep tournament snapshots, but never import them back into the picker.
+     const ops=[];
+     if(current)ops.push(st('DELETE FROM tournament_decks WHERE owner=? AND id=? AND name_key=?',owner,current.id,previous));
+     ops.push(st(`UPDATE tournaments SET deck_removed=1,revision=revision+1
+      WHERE owner=? AND deck_removed=0 AND deck IN (SELECT value FROM json_each(?))
+      AND ${current?'changes()=1':'NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)'}`,
+      owner,JSON.stringify(aliases),...(current?[]:[owner,previous])));
+     const [removed]=await db.batch(ops);
+     return (removed.meta?.changes??removed.changes)?json({ok:true}):stale();
+    }
     if(next!==previous&&results.some(r=>key(r.deck)===next))return fail('Ya tienes un mazo con ese nombre.',409);
     const save=current?
      st(`UPDATE OR IGNORE tournament_decks SET name=?,name_key=?,cover=?,cover_print=?
@@ -491,13 +503,13 @@ async function handle(req,db,url,pages,env,events){
          SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)`,
          owner,name,next,art.cover,art.print,owner,previous);
     // Keep individual tournament artwork overrides and all rounds intact.
-    const source=current||await one(`SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck IN
+    const source=current||await one(`SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck_removed=0 AND deck IN
      (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`,owner,JSON.stringify(aliases));
     if(!source)return stale();
     const [write]=await db.batch([save,st(`UPDATE tournaments SET deck=?,revision=revision+1,
      cover=CASE WHEN cover=? AND cover_print IS ? THEN ? ELSE cover END,
      cover_print=CASE WHEN cover=? AND cover_print IS ? THEN ? ELSE cover_print END
-     WHERE changes()=1 AND owner=? AND deck IN (SELECT value FROM json_each(?))`,
+     WHERE changes()=1 AND owner=? AND deck_removed=0 AND deck IN (SELECT value FROM json_each(?))`,
      name,source.cover,source.cover_print,art.cover,source.cover,source.cover_print,art.print,owner,JSON.stringify(aliases))]);
     if(!(write.meta?.changes??write.changes))return fail('Nombre ocupado o mazo modificado. Revisa los datos.',409);
     const updated=await one('SELECT id,name,cover,cover_print AS coverPrint FROM tournament_decks WHERE owner=? AND name_key=?',owner,next);
@@ -508,15 +520,15 @@ async function handle(req,db,url,pages,env,events){
     owner,name,name.normalize('NFC').toLowerCase(),art.cover,art.print);
    return saved?json({...saved,coverPrint:JSON.parse(saved.coverPrint)},201):fail('Ya tienes un mazo con ese nombre.',409);
   }
-  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,cover_print AS coverPrint,results,revision';
-  function summary({results,...event},detail=url.searchParams.get('rounds')==='1'){
+  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,cover_print AS coverPrint,results,revision,deck_removed';
+  function summary({results,deck_removed,...event},detail=url.searchParams.get('rounds')==='1'){
    const rounds=JSON.parse(results);
    const record={wins:0,losses:0,draws:0};
-   for(const {score} of rounds){
+   for(const {score} of rounds.filter(Boolean)){
     const [ours,theirs]=score.split('-').map(Number);
     record[ours>theirs?'wins':ours<theirs?'losses':'draws']++;
    }
-   return {...event,coverPrint:JSON.parse(event.coverPrint),played:rounds.length,record,...(detail?{results:rounds}:{})};
+   return {...event,...(deck_removed?{removed:true}:{}),coverPrint:JSON.parse(event.coverPrint),played:record.wins+record.losses+record.draws,record,...(detail?{results:rounds}:{})};
   }
   if(method==='GET'){
    if(url.searchParams.has('id')){
@@ -531,17 +543,49 @@ async function handle(req,db,url,pages,env,events){
    return page(results,row=>[row.id,''],rows=>rows.map(row=>summary(row)));
   }
   const {id,revision,round,score,date,rounds}=body;
+  const key=value=>value.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
+  // Preserve a legacy deck before its last tournament can disappear or change decks.
+  async function preserveDeck(row){
+   if(!row?.deck||row.deck_removed)return;
+   const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,cover,cover_print)
+    SELECT owner,deck,?,cover,cover_print FROM tournaments
+    WHERE owner=? AND id=? AND revision=? AND deck_removed=0
+    ON CONFLICT(owner,name_key) DO NOTHING RETURNING id`,key(row.deck),owner,id,revision);
+   return saved?.id;
+  }
   const conflict=()=>fail('El torneo ha cambiado. Recarga la página para ver la última versión.',409);
   if(method!=='POST'){
    if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(revision)||revision<0)return fail('Torneo no válido.');
    if(method==='DELETE'){
+    const previous=await one('SELECT deck,deck_removed FROM tournaments WHERE owner=? AND id=? AND revision=? AND name=?',owner,id,revision,text(body.confirmName));
+    if(!previous)return conflict();
+    const savedDeckId=await preserveDeck(previous);
     const deleted=await one('DELETE FROM tournaments WHERE owner=? AND id=? AND revision=? AND name=? RETURNING id',owner,id,revision,text(body.confirmName));
-    return deleted?json({ok:true}):conflict();
+    return deleted?json({ok:true,savedDeckId}):conflict();
    }
    if(method!=='PUT')return fail('Método no permitido.',405);
+   const validScore=value=>['2-0','2-1','1-0','1-1','0-0','0-1','0-2','1-2'].includes(value);
+   if(body.edits!==undefined){
+    const edits=body.edits;
+    if(round!==undefined||!Array.isArray(edits)||!edits.length||edits.length>99)return fail('Revisa las rondas.');
+    const current=await one('SELECT results,rounds FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision);
+    if(!current)return conflict();
+    const results=JSON.parse(current.results),seen=new Set();
+    for(const edit of edits){
+     const n=edit?.round,opponent=text(edit?.opponent);
+     if(!Number.isInteger(n)||n<1||n>current.rounds||seen.has(n)||!validScore(edit.score)||!opponent)
+      return fail('Comprueba la ronda, el resultado y el mazo rival.');
+     seen.add(n);
+     // Keep the actual round number. Gaps serialize as null and never count as draws.
+     results[n-1]={score:edit.score,opponent};
+    }
+    const saved=await one(`UPDATE tournaments SET results=?,revision=revision+1
+     WHERE owner=? AND id=? AND revision=? RETURNING ${fields}`,JSON.stringify(results),owner,id,revision);
+    return saved?json(summary(saved,true)):conflict();
+   }
    if(round!==undefined){
     const opponent=text(body.opponent);
-    if(!opponent||!['2-0','2-1','1-1','0-0','0-1','1-2','0-2'].includes(score)||
+    if(!opponent||!validScore(score)||
        !Number.isInteger(round)||round<1||round>99)return fail('Comprueba la ronda, el resultado y el mazo rival.');
     const saved=await one(`UPDATE tournaments SET results=json_set(results,?,json_object('score',?,'opponent',?)),revision=revision+1
      WHERE owner=? AND id=? AND revision=? AND rounds>=? AND json_array_length(results)>=? RETURNING ${fields}`,
@@ -559,8 +603,7 @@ async function handle(req,db,url,pages,env,events){
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
   // Tournament forms select a deck. Only the deck library can change artwork.
-  const key=value=>value.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
-  const previous=method==='PUT'?await one('SELECT deck,cover,cover_print FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
+  const previous=method==='PUT'?await one('SELECT deck,cover,cover_print,deck_removed FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
   if(method==='PUT'&&!previous)return conflict();
   const source=previous&&key(previous.deck)===key(deck)?previous:
    await one('SELECT cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,key(deck))||
@@ -569,10 +612,11 @@ async function handle(req,db,url,pages,env,events){
   if(('cover' in body&&art.cover!==cover)||('coverPrint' in body&&art.print!==print))
    return fail('Cambia la miniatura desde Editar mazos.');
   if(method==='PUT'){
-   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,cover_print=?,revision=revision+1
+   const savedDeckId=key(previous.deck)!==key(deck)?await preserveDeck(previous):undefined;
+   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,cover_print=?,deck_removed=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=? AND json_array_length(results)<=? RETURNING ${fields}`,
-    name,date,rounds,deck,place,format,cover.trim(),print,owner,id,revision,rounds);
-   return saved?json(summary(saved)):conflict();
+    name,date,rounds,deck,place,format,cover.trim(),print,source===previous?previous.deck_removed:0,owner,id,revision,rounds);
+   return saved?json({...summary(saved),savedDeckId}):conflict();
   }
   const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format,cover,cover_print) VALUES(?,?,?,?,?,?,?,?,?)
    RETURNING ${fields}`,owner,name,date,rounds,deck,place,format,cover.trim(),print);
@@ -819,6 +863,17 @@ async function handle(req,db,url,pages,env,events){
  if(!owner)return fail('Inicia sesión.',401);
  if(!profile)return fail('Crea tu perfil.',403);
  const cutoff=now-48*3600000;
+ if(path==='shares'&&method==='POST'){
+  if(typeof id!=='string'||!id||id.length>128||typeof body.playerId!=='string'||!body.playerId||body.playerId.length>128)
+   return fail('Selecciona un side y un jugador.');
+  // Resolve both participants and the public side in the same write. Never accept a URL.
+  const sent=await one(`INSERT INTO notifications(recipient,actor,guide,shared_side,created)
+   SELECT p.owner,f.follower,g.id,?,? FROM follows f
+   JOIN profiles p ON p.owner=f.followed LEFT JOIN guides g ON g.id=?
+   WHERE f.follower=? AND p.public_id=? AND p.owner<>f.follower AND instr(p.name,'@')=0
+   AND (g.id IS NOT NULL OR ?=1) RETURNING id`,id,now,id,owner,body.playerId,Number(catalog));
+  return sent?json({ok:true},201):fail('Comprueba que el side sea público y que sigas al destinatario.',404);
+ }
  if(path==='members'){
   if(method==='POST'&&['accept','reject'].includes(body.action)){
    if(typeof body.invitation!=='string')return fail('Invitación no válida.');
@@ -863,22 +918,22 @@ async function handle(req,db,url,pages,env,events){
    st('DELETE FROM welcome_notices WHERE owner=? AND seen_at<=?',owner,cutoff)
   ]);
   const {results}=await st(`SELECT * FROM (SELECT n.id AS id,n.created AS created,n.unread,n.guide,n.score,json_extract(g.payload,'$.name') AS title,
-    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN p.public_id END AS playerId,
-    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
-    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt,n.suggestion AS suggestion,NULL AS reply
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL OR n.shared_side IS NOT NULL THEN p.public_id END AS playerId,
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL OR n.shared_side IS NOT NULL THEN CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END END AS name,
+    CASE WHEN n.guide IS NULL OR n.suggestion IS NOT NULL OR n.shared_side IS NOT NULL THEN a.version END AS avatar,0 AS portrait,n.seen_at AS seenAt,n.suggestion AS suggestion,NULL AS reply,n.shared_side AS sharedSide
     FROM notifications n JOIN profiles p ON p.owner=n.actor
     LEFT JOIN avatars a ON a.owner=n.actor LEFT JOIN guides g ON n.guide=g.id
     WHERE n.recipient=?
-    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at,NULL,NULL
+    UNION ALL SELECT 0,created,unread,NULL,NULL,NULL,NULL,NULL,NULL,1,seen_at,NULL,NULL,NULL
     FROM portrait_notices WHERE owner=?
-    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at,NULL,NULL
+    UNION ALL SELECT 'welcome',created,1,NULL,NULL,NULL,NULL,NULL,NULL,0,seen_at,NULL,NULL,NULL
     FROM welcome_notices WHERE owner=?
     UNION ALL SELECT m.invitation,m.created,1,m.guide,NULL,json_extract(g.payload,'$.name'),p.public_id,
-     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at,NULL,NULL
+     CASE WHEN p.name LIKE '%@%' THEN 'Jugador' ELSE p.name END,a.version,0,m.seen_at,NULL,NULL,NULL
      FROM guide_members m JOIN guides g ON g.id=m.guide JOIN profiles p ON p.owner=g.owner
      LEFT JOIN avatars a ON a.owner=p.owner WHERE m.recipient=? AND m.accepted=0
     UNION ALL SELECT r.id,r.created,1,NULL,NULL,substr(f.message,1,120),NULL,NULL,NULL,0,r.seen_at,NULL,
-     json_object('reply',r.message,'entry',r.entry,'fromUser',r.from_user)
+     json_object('reply',r.message,'entry',r.entry,'fromUser',r.from_user),NULL
      FROM feedback_replies r JOIN feedback f ON f.id=r.entry WHERE r.recipient=? AND r.dismissed=0
      AND ((r.from_user=0 AND f.owner=r.recipient) OR (r.from_user=1 AND ?=1)))
     WHERE unread=1 AND (seenAt IS NULL OR seenAt>?)

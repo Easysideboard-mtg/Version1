@@ -36,6 +36,8 @@ db.exec(read('drizzle/0027_tournament_format.sql','utf8'));
 db.exec(read('drizzle/0028_tournament_cover.sql','utf8'));
 db.exec(read('drizzle/0029_tournament_print.sql','utf8'));
 db.exec(read('drizzle/0030_tournament_decks.sql','utf8'));
+db.exec(read('drizzle/0031_side_shares.sql','utf8'));
+db.exec(read('drizzle/0032_removed_decks.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -1503,6 +1505,16 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
   {deck:'Dimir Control',cover:'Opt',revision:1,results},
   {deck:'Elves',cover:'Plains',revision:1,results}
  ]);
+ const deletedDeck={id:stored.id,name:'Dimir Control',original:'Dimir Control'};
+ const removeDeck=(body,token=activated.session)=>adminRequest(library,body,token,'DELETE');
+ assert.equal((await removeDeck(deletedDeck,normal.session)).status,403);
+ assert.equal((await removeDeck({...deletedDeck,id:99999})).status,409);
+ assert.equal((await removeDeck(deletedDeck)).status,200);
+ assert.equal((await removeDeck(deletedDeck)).status,409);
+ assert(!(await (await adminRequest(library,undefined,activated.session)).json()).some(d=>d.id===stored.id));
+ const archived=await (await adminRequest('admin/tournaments?rounds=1',undefined,activated.session)).json();
+ assert.equal(archived.filter(t=>t.removed&&t.deck==='Dimir Control'&&t.results[0].score==='2-1').length,2);
+ assert.equal(archived.filter(t=>!t.removed).length,1);
  db.prepare("DELETE FROM tournaments WHERE name='Test edit'").run();
  delete admEnv.clock;
  const event={format:'Modern',name:' Modern Challenge ',deck:'Dimir',place:'Madrid',date:'2028-02-29',rounds:7};
@@ -1523,7 +1535,7 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
  const update=(body,method='PUT',token=activated.session)=>adminRequest('admin/tournaments',body,token,method);
  const key={id:entry.id,revision:0},first={...key,score:'2-0',opponent:'Burn',round:1};
  assert.equal((await update(first,'PUT',normal.session)).status,403);
- assert.equal((await update({...first,score:'1-0'})).status,400);
+ assert.equal((await update({...first,score:'3-0'})).status,400);
  assert.equal((await update({...first,opponent:' '})).status,400);
  assert.equal((await update({...first,round:2})).status,409);
  assert.equal((await update(first)).status,200);
@@ -1557,11 +1569,46 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
  assert.deepEqual(edited.coverPrint,coverPrint);
  assert.equal(edited.cover,'Lightning Bolt');assert.equal((await history()).cover,edited.cover);
  assert.equal(edited.format,'Modern15');assert.equal(edited.place,'Bilbao');assert.equal(edited.deck,'Rakdos');assert.equal(edited.results.length,7);assert.equal(edited.results[0].score,'1-1');
- const deletion={...key,revision:9,confirmName:edited.name};
+ assert.equal((await update({...first,revision:9,score:'1-0'})).status,200);
+ const oneZero=await withRounds();
+ assert.equal(oneZero.results[0].score,'1-0');
+ assert.deepEqual(oneZero.record,{wins:2,losses:3,draws:2});
+ assert.deepEqual(tournamentWinrates([{...oneZero,results:oneZero.results.slice(0,1)}]),[
+  {format:'Modern15',wins:1,losses:0,rate:100}
+ ]);
+ const deletion={...key,revision:10,confirmName:edited.name};
  assert.equal((await update(deletion,'DELETE',normal.session)).status,403);
  assert.equal((await update({...deletion,confirmName:'wrong'},'DELETE')).status,409);
  assert.equal((await update(deletion,'DELETE')).status,200);
  assert.equal((await detail()).status,404);
+ const savedNames=async()=> (await (await adminRequest(library,undefined,activated.session)).json()).map(row=>row.name);
+ assert((await savedNames()).includes('Rakdos'));
+ assert((await savedNames()).includes('Dimir'));
+ const legacyTournament=await (await tournaments({...event,deck:'Old library'},activated.session)).json();
+ assert.equal((await update({id:legacyTournament.id,revision:0,confirmName:legacyTournament.name},'DELETE')).status,200);
+ assert((await savedNames()).includes('Old library'));
+ assert(!(await savedNames()).includes('Dimir Control'));
+ admEnv.clock=()=>Date.now()+240000;
+ const jumping=await (await tournaments({...event,rounds:3},activated.session)).json();
+ const batch={id:jumping.id,revision:0,edits:[{round:3,score:'1-0',opponent:'Burn'}]};
+ assert.equal((await update(batch,'PUT',normal.session)).status,403);
+ for(const invalid of [{round:4},{score:'4-1'},{opponent:''},{round:3}]){
+  assert.equal((await update({...batch,edits:[...batch.edits,{...batch.edits[0],round:1,...invalid}]})).status,400);
+ }
+ const jumped=await (await update(batch)).json();
+ assert.deepEqual(jumped.results,[null,null,{score:'1-0',opponent:'Burn'}]);
+ assert.equal(jumped.played,1);
+ assert.deepEqual(jumped.record,{wins:1,losses:0,draws:0});
+ assert.equal(tournamentWinrates([jumped])[0].rate,100);
+ assert.equal((await update(batch)).status,409);
+ assert.equal((await update({...event,id:jumping.id,revision:1,rounds:2})).status,409);
+ const complete=await (await update({...batch,revision:1,edits:[
+  {round:2,opponent:'Elves',score:'2-1'},{round:3,opponent:'Zoo',score:'1-1'},{round:1,opponent:'Burn',score:'0-2'}
+ ]})).json();
+ assert.deepEqual(complete.results.map(r=>r.score),['0-2','2-1','1-1']);
+ assert.equal(complete.played,3);
+ assert.deepEqual(complete.record,{wins:1,losses:1,draws:1});
+ assert.equal((await update({id:jumping.id,revision:2,confirmName:jumping.name},'DELETE')).status,200);
  delete admEnv.clock;
 
 }

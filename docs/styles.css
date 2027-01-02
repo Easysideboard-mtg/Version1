@@ -1672,7 +1672,7 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .new-tournament[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 .event-drawer{display:grid;grid-template-rows:0fr;transition:grid-template-rows 260ms ease-in-out}
 .event-drawer>div{min-height:0;overflow:clip}
-.new-tournament[aria-expanded=true]+.event-drawer{grid-template-rows:1fr}
+.event-drawer.expanded{grid-template-rows:1fr}
 @media(prefers-reduced-motion:reduce){.event-drawer{transition:none}}
 .tournament-history .event-info strong{display:block;color:var(--acid);font-size:17px}
 .event-details{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;margin-top:5px}
@@ -1682,7 +1682,7 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .tournament-stats input{display:block;width:100%;min-width:0;margin:8px 0 0;font-size:16px;height:46px}
 .tournament-tabs{--first:50%;width:min(100%,360px);margin:18px 0 22px}
 .tournament-stats button:not(.deck-format,.board-choice,.rate-tab){margin:0;width:auto;justify-self:start;grid-column:1/-1}
-.tournament-history>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tournament-history>div{--controls:80px;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
 .tournament-history strong{margin-right:auto;overflow-wrap:anywhere}
 .tournament-history time{color:var(--muted)}
 .tournament-history span{white-space:nowrap}
@@ -1701,9 +1701,23 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .tournament-stats input[type=date]{appearance:none;padding-inline:8px}
 .event-info{min-width:0;margin-right:auto;overflow-wrap:anywhere}
 .event-details small{color:var(--muted);font-size:13px;min-width:0}
-.event-buttons{display:flex;gap:6px;flex-wrap:wrap}
+.event-buttons{position:absolute;left:0;top:16px;z-index:1;width:var(--controls);display:flex;gap:5px;flex-direction:column}
+.tournament-stats .event-buttons button:not(.create){width:100%;margin:0}
+.tournament-history .event-entry{min-width:0;grid-column:1}
+.tournament-history .event-info{padding-left:calc(var(--controls) + 12px);min-height:69px}
+.tournament-stats .tournament-history .event-start{grid-column:2;grid-row:1;align-self:start;padding:9px 11px;font-size:13px;min-height:38px}
 .event-buttons button{padding:9px 11px;font-size:13px;min-height:38px}
 .round-dialog{overflow-wrap:anywhere;max-height:90dvh}
+.round-dialog>h2{padding-right:34px}
+.round-dialog>button[data-dialog-close]{position:absolute;top:8px;right:8px;margin:0}
+@media(min-width:740px){
+ .round-dialog button[data-dialog-close],.round-dialog button[data-dialog-close]:hover{
+   display:grid;place-items:center;flex:none;width:40px;height:40px;min-height:40px;padding:0;background:transparent;border:0;box-shadow:none;font-size:0;letter-spacing:0;color:var(--muted)
+ }
+ .round-dialog button[data-dialog-close]::before{content:'';width:16px;height:16px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2 2l12 12M14 2L2 14'/%3E%3C/svg%3E") center/contain no-repeat}
+ .round-dialog button[data-dialog-close]:focus-visible{outline:2px solid var(--acid)}
+}
+.round-dialog>button[data-dialog-close]:hover{color:var(--acid)}
 .round-dialog select,.round-dialog input{width:100%;margin:6px 0 0;font-size:16px;min-height:44px}
 .round-dialog form button{display:inline-flex;margin:8px 8px 16px 0}
 .round-entry{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:13px 0;border-top:1px solid var(--line);font-size:14px}
@@ -1711,39 +1725,40 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .round-entry small,.round-entry b{flex:none}
 @media(max-width:850px){
  .tournament-stats form{gap:12px}
- .event-deck,.event-timing,.event-buttons{grid-column:1/-1}
+ .event-deck,.event-timing{grid-column:1/-1}
  .tournament-history>div{grid-template-columns:minmax(0,1fr);gap:10px}
- .event-buttons button.create{flex:auto;padding-inline:7px}
+ .tournament-history>div{--controls:72px}
+ .tournament-stats .tournament-history .event-start{grid-column:1;grid-row:2;justify-self:end}
+ .tournament-history .event-info{padding-left:calc(var(--controls) + 8px)}
+ .tournament-history .event-info>.thumb{width:48px;height:54px;margin-right:8px}
 }
 
 .event-record{display:flex;gap:12px;margin:6px 0;font-size:15px;font-variant-numeric:tabular-nums}
 .event-record b{display:inline-flex;align-items:center;gap:5px;color:white}
 .event-record b::before{content:"";width:9px;height:9px;border-radius:50%;background:white}
 .event-record .won::before{background:var(--acid)}
-.event-record .lost::before{background:#ffcf42}
+.event-record .lost::before{background:#ff737c}
+.event-record .drawn::before{background:#ffcf42}
 .event-rounds{display:grid;gap:4px;padding:0;margin:10px 0 0;list-style:none}
 .event-rounds li{display:grid;grid-template-columns:3ch 4ch minmax(0,1fr) auto;gap:8px;align-items:baseline;font-variant-numeric:tabular-nums}
 .event-rounds li small{margin:0;font-size:12px}
-:is(.event-rounds li,.round-entry).won{color:var(--acid)}
-:is(.event-rounds li,.round-entry).lost{color:#ff737c}
-:is(.event-rounds li,.round-entry).drawn{color:#d5dad6}
+:is(.event-rounds li,.round-entry,.round-dialog .score-picker summary,.round-dialog form .score-options button).won{color:var(--acid)}
+:is(.event-rounds li,.round-entry,.round-dialog .score-picker summary,.round-dialog form .score-options button).lost{color:#ff737c}
+:is(.event-rounds li,.round-entry,.round-dialog .score-picker summary,.round-dialog form .score-options button).drawn{color:#ffcf42}
 .round-entry:is(.won,.lost,.drawn) span{color:inherit}
 
 .event-info{display:flow-root;list-style:none;position:relative}
-summary.event-info{cursor:pointer;padding-right:24px}
+summary.event-info{cursor:pointer}
 summary.event-info::-webkit-details-marker{display:none}
-summary.event-info:after{content:'';position:absolute;right:5px;top:6px;width:8px;height:8px;border:solid var(--acid);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .18s}
-details[open]:not(.closing)>.event-info:after{transform:rotate(225deg)}
+.event-info .round-chevron{display:inline-block;margin:0 4px 3px 10px;width:8px;height:8px;border:solid var(--acid);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .18s}
+details[open]:not(.closing)>.event-info .round-chevron{transform:rotate(225deg)}
 .rounds-drawer:not([hidden]){display:flow-root;overflow:clip}
-@media(prefers-reduced-motion:reduce){summary.event-info:after{transition:none}}
+@media(prefers-reduced-motion:reduce){.round-chevron{transition:none}}
 .event-details .event-progress{color:var(--acid);white-space:nowrap;flex:none}
 .event-info .thumb,.event-preview .thumb{width:64px;height:64px;object-fit:cover;border-radius:8px}
 .event-cover label{display:block}
-.event-preview .choose-print{position:absolute;right:5px;bottom:4px}
 .event-cover,.event-editor,.tournament-stats form .hint{grid-column:1/-1}
 .event-cover{position:relative}
-.event-cover input{padding-right:70px}
-.event-preview .thumb{width:58px;height:38px}
 .event-buttons{align-items:center}
 .event-buttons button:not(.create){min-height:32px;font-size:12px;padding:5px 9px;letter-spacing:0}
 .tournament-stats .event-rounds .edit-score{grid-column:4;color:var(--muted);font-size:12px;min-height:32px;padding:5px}
@@ -1783,13 +1798,31 @@ details[open]:not(.closing)>.event-info:after{transform:rotate(225deg)}
 .event-deck,.event-timing{align-self:start;min-width:0}
 .event-deck label,.event-deck-select{display:block;width:100%}
 .event-deck-select{height:46px;font-size:16px;margin:8px 0;overflow:hidden;text-overflow:ellipsis}
-.event-deck-tools{display:flex;gap:8px;flex-wrap:wrap}
-.tournament-stats .event-deck-tools button:not(.deck-format){min-height:34px;padding:6px 12px;color:var(--acid);font-size:13px}
+.event-deck-tools{display:flex;align-items:stretch;gap:12px}
+.tournament-stats .event-deck-tools button:not(.deck-format){padding:9px 14px;min-height:42px;font-size:14px}
 .event-deck-tools button:disabled{opacity:.5;cursor:default}
+.event-deck-select{text-align:center;text-align-last:center;padding-inline:24px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:5px 5px;background-position:calc(100% - 16px) center,calc(100% - 11px) center;background-repeat:no-repeat}
 .event-deck-dialog form{margin:0;max-width:none}
 .event-deck-dialog label{display:block;margin:16px 0 0}
 .event-deck-dialog input{width:100%;margin:8px 0 0;height:46px;font-size:16px}
-.event-deck-dialog .choose-print{padding:0;margin:0;overflow:hidden;border-radius:8px;height:38px;min-height:0;width:58px}
+.event-deck-dialog .card-search{display:flex;align-items:center;gap:10px;margin-top:8px}
+.event-deck-dialog .card-search input{margin:0;min-width:0;flex:1}
+.event-preview:empty{display:none}
+.event-preview .choose-print{display:block;padding:0;position:relative;margin:0;overflow:hidden;border-radius:8px;height:46px;min-height:0;width:64px}
+.event-preview .thumb{width:100%;height:100%;margin:0}
+.event-deck-dialog .card-result img{height:40px;margin:0}
+.event-deck-dialog .floating-card{height:auto;max-height:none;object-fit:contain;margin:0}
+.event-deck-dialog .card-suggestions{position:static;flex:1 0 100%;max-height:min(230px,30dvh)}
+.event-deck-dialog .card-search{flex-wrap:wrap}
+.event-dialog-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:20px}
+.event-dialog-actions button{width:auto;flex:1 0 auto;padding:10px 12px}
+.event-deck-dialog .remove-event-deck{margin:16px auto 0;background:none;color:#ff737c;padding:6px;border:0;text-decoration:underline;text-underline-offset:3px;font-size:14px}
+@media(max-width:540px){
+ .event-deck-tools{gap:6px}
+ .tournament-stats .event-deck-tools button:not(.deck-format){flex:1 1 auto;padding:6px 4px;letter-spacing:0;font:650 clamp(11px,3.2vw,14px)/1.2 system-ui}
+ .event-deck-tools .new-tournament::after{margin-left:5px;width:5px;height:5px}
+ .event-deck-dialog{padding:16px}
+}
 .event-info>.thumb{float:left;margin:0 12px 6px 0}
 .format-rate strong{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;min-width:0}
 .format-rate .thumb{width:48px;height:38px;flex:none;border-radius:6px;object-fit:cover}
@@ -1800,3 +1833,25 @@ details[open]:not(.closing)>.event-info:after{transform:rotate(225deg)}
 @media(max-width:900px){
  .deck-toolbar .filters.rate-formats{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+.share-options{display:grid;gap:10px;margin:16px 0}
+.share-options>button,.share-options>.share-search{width:100%;margin:0}
+.share-options .invite-link:disabled{opacity:.75;cursor:default}
+.score-picker{margin-top:6px;border:1px solid var(--line);border-radius:8px;background:#090d08;font-size:16px}
+.score-picker summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:44px;padding:0 12px;list-style:none}
+.score-picker summary::-webkit-details-marker{display:none}
+.score-picker summary::after{content:'';border:solid var(--muted);border-width:0 2px 2px 0;width:7px;height:7px;transform:rotate(45deg)}
+.score-picker[open] summary::after{transform:rotate(225deg)}
+.score-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:5px;background:#030503}
+.round-dialog form .score-options button{margin:0;min-height:42px;align-items:center;justify-content:center;background:#10150e;font-size:16px}
+.round-dialog form .score-options button:is(:hover,:focus-visible,[aria-pressed=true]){box-shadow:inset 0 0 0 1px currentColor}
+
+.round-menu{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(46px,1fr));gap:6px;margin:18px 0 0;max-height:174px;overflow:auto;overscroll-behavior:contain}
+.round-dialog form .round-tab{position:relative;display:grid;justify-items:center;gap:3px;margin:0;padding:7px 2px;background:#080b08;color:var(--muted);border:1px solid var(--line);font-size:14px}
+.round-dialog .round-tab[aria-pressed=true],.round-dialog .round-tab:hover{border-color:var(--acid);background:#20281c;color:white}
+.round-tab.dirty::after{content:'';position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--acid)}
+.round-tab .won{color:var(--acid)}
+.round-tab .drawn{color:#ffcf42}
+.round-tab .lost{color:#ff737c}
+.round-dialog .feedback:empty{display:none}
+.round-dialog form>.create{display:flex;width:100%;margin:16px 0 0;justify-content:center}

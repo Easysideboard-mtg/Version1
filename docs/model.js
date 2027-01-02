@@ -17,7 +17,9 @@ function tournamentWinrates(events,library,formatFilter=''){
  for(const event of events){
   const tally=totals.get(library?tournamentDeckKey(event.deck):event.format);
   if(!tally)continue;
-  for(const {score} of event.results||[]){
+  for(const result of event.results||[]){
+   if(!result)continue;
+   const {score}=result;
    const [wins,losses]=score.split('-').map(Number);
    tally.wins+=wins;
    tally.losses+=losses;

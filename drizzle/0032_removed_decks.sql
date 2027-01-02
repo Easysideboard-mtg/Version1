@@ -1,0 +1,1 @@
+ALTER TABLE tournaments ADD COLUMN deck_removed INTEGER NOT NULL DEFAULT 0;
