@@ -1633,11 +1633,7 @@ button.favorite-star:hover::before{transform:scale(1.12)}
 @media(max-width:740px){
  .sideboard-actions .list-links{flex:1 0 100%}
  .sideboard-actions .list-links a:is(.list,.create){flex:1 1 0;padding:10px 4px;letter-spacing:0;font-size:12px}
- dialog button[data-dialog-close],dialog button[data-dialog-close]:hover{
-   display:grid;place-items:center;flex:none;width:40px;height:40px;min-height:40px;padding:0;background:transparent;border:0;box-shadow:none;font-size:0;letter-spacing:0;color:var(--muted)
- }
- dialog button[data-dialog-close]::before{content:'';width:16px;height:16px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2 2l12 12M14 2L2 14'/%3E%3C/svg%3E") center/contain no-repeat}
- dialog button[data-dialog-close]:focus-visible{outline:2px solid var(--acid)}
+
 }
 
 .save-private{color:var(--acid)}
@@ -1712,15 +1708,15 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .event-buttons button{padding:9px 11px;font-size:13px;min-height:38px}
 .round-dialog{overflow-wrap:anywhere;max-height:90dvh}
 .round-dialog>h2{padding-right:34px}
-.round-dialog>button[data-dialog-close]{position:absolute;top:8px;right:8px;margin:0}
-@media(min-width:740px){
- .round-dialog button[data-dialog-close],.round-dialog button[data-dialog-close]:hover{
+ dialog[open]>button[data-dialog-close],dialog[open]>button[data-dialog-close]:hover{
    display:grid;place-items:center;flex:none;width:40px;height:40px;min-height:40px;padding:0;background:transparent;border:0;box-shadow:none;font-size:0;letter-spacing:0;color:var(--muted)
  }
- .round-dialog button[data-dialog-close]::before{content:'';width:16px;height:16px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2 2l12 12M14 2L2 14'/%3E%3C/svg%3E") center/contain no-repeat}
- .round-dialog button[data-dialog-close]:focus-visible{outline:2px solid var(--acid)}
-}
-.round-dialog>button[data-dialog-close]:hover{color:var(--acid)}
+ dialog[open]>button[data-dialog-close]::before{content:'';width:16px;height:16px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2 2l12 12M14 2L2 14'/%3E%3C/svg%3E") center/contain no-repeat}
+ dialog[open]>button[data-dialog-close]:focus-visible{outline:2px solid var(--acid)}
+dialog[open]>button[data-dialog-close]{position:absolute;top:8px;right:8px;z-index:10;margin:0;cursor:pointer;text-transform:none}
+dialog[open]>button[data-dialog-close]:hover{color:var(--acid)}
+dialog[open] h2:first-of-type{padding-right:34px}
+dialog[open]:is(.card-dialog,.stack-dialog)>button[data-dialog-close]{background:#090e08dd;border-radius:50%;color:white}
 .round-dialog select,.round-dialog input{width:100%;margin:6px 0 0;font-size:16px;min-height:44px}
 .round-dialog form button{display:inline-flex;margin:8px 8px 16px 0}
 .round-entry{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:13px 0;border-top:1px solid var(--line);font-size:14px}
@@ -1759,9 +1755,9 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .round-entry:is(.won,.lost,.drawn) span{color:inherit}
 
 .event-info{display:flex;align-items:center;gap:12px}
-.event-info[role=button]{cursor:pointer}
+.event-info:has([role=button]){cursor:pointer}
 .event-info .round-chevron{display:inline-block;margin:0 4px 3px 10px;width:8px;height:8px;border:solid var(--acid);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .18s}
-.event-info[aria-expanded=true] .round-chevron{transform:rotate(225deg)}
+.event-info [aria-expanded=true] .round-chevron{transform:rotate(225deg)}
 .rounds-drawer:not([hidden]){display:flow-root;overflow:clip}
 @media(prefers-reduced-motion:reduce){.round-chevron{transition:none}}
 .event-details .event-progress{color:var(--acid);white-space:nowrap;flex:none}
@@ -1862,3 +1858,27 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .round-tab .lost{color:#ff737c}
 .round-dialog form .feedback{display:block;min-height:1.5em;margin:8px 0 0}
 .round-dialog form>.create{display:flex;width:100%;margin:16px 0 0;justify-content:center}
+
+.deck-toolbar .filters.signed>button.mine[aria-pressed]{background:var(--acid);color:#101508}
+.deck-toolbar .filters.signed>button.mine[aria-pressed=true]{box-shadow:inset 0 0 0 2px #fff9}
+.deck-toolbar .filters.signed>button.mine::before{background:none}
+.tournament-history .event-info>img.full-card{width:clamp(42px,8vw,68px);height:auto;aspect-ratio:5/7;object-fit:contain;border-radius:4px}
+.tournament-stats .event-details .event-list-link{padding:0;background:none;color:var(--acid);font:600 13px/1.35 system-ui;text-decoration:underline;text-underline-offset:3px}
+.event-sources{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.event-sources .source{color:var(--acid);font-size:13px;margin:0;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
+.event-sources .source:first-child{width:100%;text-align:left}
+.event-sources [hidden]{display:none}
+.event-sources textarea{width:100%;resize:vertical;font-size:16px}
+.event-sources .hint:empty{display:none}
+.played-list{width:min(94%,760px)}
+.played-list .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));align-items:start;gap:14px}
+.played-list .list-card img{height:42px;width:56px;margin:0}
+.feedback-thread{border-top:1px solid var(--line);margin-top:8px}
+.feedback-thread summary{cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 0;list-style:none}
+.feedback-thread summary::-webkit-details-marker{display:none}
+.feedback-thread summary>.player-link{margin-right:auto;overflow-wrap:anywhere;min-width:0;color:var(--acid)}
+.feedback-thread summary::after{content:'';flex:none;width:7px;height:7px;border:solid var(--acid);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:5px}
+.feedback-thread[open] summary::after{transform:rotate(225deg)}
+.feedback-thread article{margin:0;padding:0 0 14px;border:0}
+.played-list img.floating-card{height:auto;max-height:none;object-fit:contain;margin:0}
+.event-sources .hint{margin:0}

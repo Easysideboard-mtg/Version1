@@ -460,11 +460,23 @@ async function handle(req,db,url,pages,env,events){
    catch{return}
   }
   const validFormat=format=>['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format);
+  async function profileList(id,format){
+   if(typeof id!=='string'||!id||id.length>100)return;
+   const source=id.startsWith('draft-')?
+    await one('SELECT payload FROM private_drafts WHERE id=? AND owner=?',id,owner):
+    await one(`SELECT payload FROM guides WHERE id=? AND (owner=? OR EXISTS(
+     SELECT 1 FROM guide_members WHERE guide=guides.id AND recipient=? AND accepted=1))`,id,owner,owner);
+   if(!source)return;
+   const guide=JSON.parse(source.payload);
+   if(guide.format===format)return JSON.stringify(guide.deck);
+  }
+  const deckInfo=({linked,has_list,coverPrint,...row})=>({...row,coverPrint:JSON.parse(coverPrint),
+    ...(has_list||linked?{hasList:true}:{}),...(linked?{sourceId:linked}:{})});
   if(url.searchParams.get('decks')==='1'){
    if(method==='GET'){
-    const {results}=await st(`SELECT id,name,format,cover,cover_print AS coverPrint FROM tournament_decks
+    const {results}=await st(`SELECT id,name,format,cover,cover_print AS coverPrint,source_id AS linked,card_list IS NOT NULL AS has_list FROM tournament_decks
      WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
-    return page(results,row=>[row.id,''],rows=>rows.map(row=>({...row,coverPrint:JSON.parse(row.coverPrint)})));
+    return page(results,row=>[row.id,''],rows=>rows.map(deckInfo));
    }
    if(!['POST','PUT','DELETE'].includes(method))return fail('Método no permitido.',405);
    const name=text(body.name).replace(/\s+/g,' ');
@@ -472,13 +484,26 @@ async function handle(req,db,url,pages,env,events){
    if(method!=='DELETE'&&!validFormat(body.format))return fail('Selecciona el formato del mazo.');
    const art=eventArt(body);
    if(!art)return fail('Miniatura no válida.');
+   let list=null,link=null;
+   const replaceList='sourceId' in body||'cardList' in body;
+   if(method!=='DELETE'&&replaceList){
+    if('sourceId' in body){
+     if('cardList' in body)return fail('Elige una sola lista.');
+     link=body.sourceId;
+     if(!await profileList(link,body.format))return fail('Elige una lista de tu perfil del mismo formato.');
+    }else if(body.cardList!==null){
+     const checked=cleanGuide({name:'Lista',format:body.format,deck:body.cardList},true);
+     if(!checked)return fail('Revisa las cartas y las cantidades de la lista.');
+     list=JSON.stringify(checked.deck);
+    }
+   }
    if(method==='PUT'||method==='DELETE'){
     const original=text(body.original);
     const key=value=>value.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
     const previous=key(original),next=key(name);
     if(!original||body.id!=null&&(!Number.isSafeInteger(body.id)||body.id<1))return fail('Mazo no válido.');
     const stale=()=>fail('El mazo ha cambiado. Recarga la página.',409);
-    const current=await one('SELECT id,cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,previous);
+    const current=await one('SELECT id,cover,cover_print,format,source_id,card_list FROM tournament_decks WHERE owner=? AND name_key=?',owner,previous);
     if((current?.id??null)!==(body.id??null))return stale();
     // Older tournaments store only a display name. Match the same variants as Stats.
     const {results}=await st('SELECT DISTINCT deck FROM tournaments WHERE owner=? AND deck_removed=0',owner).all();
@@ -497,13 +522,18 @@ async function handle(req,db,url,pages,env,events){
      return (removed.meta?.changes??removed.changes)?json({ok:true}):stale();
     }
     if(next!==previous&&results.some(r=>key(r.deck)===next))return fail('Ya tienes un mazo con ese nombre.',409);
+    if(current&&!replaceList){
+     list=current.card_list;
+     if(current.source_id&&current.format!==body.format)return fail('Quita la lista vinculada para cambiar el formato.');
+     link=current.source_id;
+    }
     const save=current?
-     st(`UPDATE OR IGNORE tournament_decks SET name=?,name_key=?,format=?,cover=?,cover_print=?
+     st(`UPDATE OR IGNORE tournament_decks SET name=?,name_key=?,format=?,cover=?,cover_print=?,source_id=?,card_list=?
          WHERE owner=? AND id=? AND name_key=? AND cover=? AND cover_print IS ?`,
-         name,next,body.format,art.cover,art.print,owner,current.id,previous,current.cover,current.cover_print):
-     st(`INSERT OR IGNORE INTO tournament_decks(owner,name,name_key,format,cover,cover_print)
-         SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)`,
-         owner,name,next,body.format,art.cover,art.print,owner,previous);
+         name,next,body.format,art.cover,art.print,link,list,owner,current.id,previous,current.cover,current.cover_print):
+     st(`INSERT OR IGNORE INTO tournament_decks(owner,name,name_key,format,cover,cover_print,source_id,card_list)
+         SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)`,
+         owner,name,next,body.format,art.cover,art.print,link,list,owner,previous);
     // Keep individual tournament artwork overrides and all rounds intact.
     const source=current||await one(`SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck_removed=0 AND deck IN
      (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`,owner,JSON.stringify(aliases));
@@ -514,29 +544,29 @@ async function handle(req,db,url,pages,env,events){
      WHERE changes()=1 AND owner=? AND deck_removed=0 AND deck IN (SELECT value FROM json_each(?))`,
      name,source.cover,source.cover_print,art.cover,source.cover,source.cover_print,art.print,owner,JSON.stringify(aliases))]);
     if(!(write.meta?.changes??write.changes))return fail('Nombre ocupado o mazo modificado. Revisa los datos.',409);
-    const updated=await one('SELECT id,name,format,cover,cover_print AS coverPrint FROM tournament_decks WHERE owner=? AND name_key=?',owner,next);
-    return updated?json({...updated,coverPrint:JSON.parse(updated.coverPrint)}):stale();
+    const updated=await one('SELECT id,name,format,cover,cover_print AS coverPrint,source_id AS linked,card_list IS NOT NULL AS has_list FROM tournament_decks WHERE owner=? AND name_key=?',owner,next);
+    return updated?json(deckInfo(updated)):stale();
    }
-   const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,format,cover,cover_print) VALUES(?,?,?,?,?,?)
-    ON CONFLICT(owner,name_key) DO NOTHING RETURNING id,name,format,cover,cover_print AS coverPrint`,
-    owner,name,name.normalize('NFC').toLowerCase(),body.format,art.cover,art.print);
-   return saved?json({...saved,coverPrint:JSON.parse(saved.coverPrint)},201):fail('Ya tienes un mazo con ese nombre.',409);
+   const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,format,cover,cover_print,source_id,card_list) VALUES(?,?,?,?,?,?,?,?)
+    ON CONFLICT(owner,name_key) DO NOTHING RETURNING id,name,format,cover,cover_print AS coverPrint,source_id AS linked,card_list IS NOT NULL AS has_list`,
+    owner,name,name.normalize('NFC').toLowerCase(),body.format,art.cover,art.print,link,list);
+   return saved?json(deckInfo(saved),201):fail('Ya tienes un mazo con ese nombre.',409);
   }
-  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,cover_print AS coverPrint,results,revision,deck_removed';
-  function summary({results,deck_removed,...event},detail=url.searchParams.get('rounds')==='1'){
+  const fields='id,name,event_date AS date,rounds,deck,place,format,cover,cover_print AS coverPrint,results,revision,deck_removed,card_list IS NOT NULL AS has_list';
+  function summary({results,deck_removed,has_list,card_list,...event},detail=url.searchParams.get('rounds')==='1'){
    const rounds=JSON.parse(results);
    const record={wins:0,losses:0,draws:0};
    for(const {score} of rounds.filter(Boolean)){
     const [ours,theirs]=score.split('-').map(Number);
     record[ours>theirs?'wins':ours<theirs?'losses':'draws']++;
    }
-   return {...event,...(deck_removed?{removed:true}:{}),coverPrint:JSON.parse(event.coverPrint),played:record.wins+record.losses+record.draws,record,...(detail?{results:rounds}:{})};
+   return {...event,...(has_list?{hasList:true}:{}),...(card_list?{cardList:JSON.parse(card_list)}:{}),...(deck_removed?{removed:true}:{}),coverPrint:JSON.parse(event.coverPrint),played:record.wins+record.losses+record.draws,record,...(detail?{results:rounds}:{})};
   }
   if(method==='GET'){
    if(url.searchParams.has('id')){
     const id=Number(url.searchParams.get('id'));
     if(!Number.isSafeInteger(id)||id<1)return fail('Torneo no válido.');
-    const event=await one(`SELECT ${fields} FROM tournaments WHERE owner=? AND id=?`,owner,id);
+    const event=await one(`SELECT ${fields},card_list FROM tournaments WHERE owner=? AND id=?`,owner,id);
     if(!event)return fail('Torneo no encontrado.',404);
     return json(summary(event,true));
    }
@@ -605,27 +635,33 @@ async function handle(req,db,url,pages,env,events){
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
   // Tournament forms select a deck. Only the deck library can change artwork.
-  const previous=method==='PUT'?await one('SELECT deck,format,cover,cover_print,deck_removed FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
+  const previous=method==='PUT'?await one('SELECT deck,format,cover,cover_print,deck_removed,card_list FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
   if(method==='PUT'&&!previous)return conflict();
   const sameDeck=previous&&key(previous.deck)===key(deck);
-  const savedDeck=await one('SELECT format,cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,key(deck));
+  const savedDeck=await one('SELECT format,cover,cover_print,source_id,card_list FROM tournament_decks WHERE owner=? AND name_key=?',owner,key(deck));
   // Editing other fields must not invalidate historical tournament formats.
   if(savedDeck?.format&&savedDeck.format!==format&&!(sameDeck&&previous.format===format))
    return fail('El mazo no corresponde al formato del torneo.');
   const source=sameDeck?previous:savedDeck||
    await one('SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck=? ORDER BY id DESC LIMIT 1',owner,deck);
+  // A tournament keeps the list played, even after edits to its source.
+  let snapshot=source?.card_list??null;
+  if(!sameDeck&&savedDeck?.source_id){
+   snapshot=await profileList(savedDeck.source_id,format);
+   if(!snapshot)return fail('La lista vinculada ya no está disponible en este formato. Actualiza el mazo en Editar mazos.');
+  }
   const cover=source?.cover||'',print=source?.cover_print??null;
   if(('cover' in body&&art.cover!==cover)||('coverPrint' in body&&art.print!==print))
    return fail('Cambia la miniatura desde Editar mazos.');
   if(method==='PUT'){
    const savedDeckId=key(previous.deck)!==key(deck)?await preserveDeck(previous):undefined;
-   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,cover_print=?,deck_removed=?,revision=revision+1
+   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,cover_print=?,card_list=?,deck_removed=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=? AND json_array_length(results)<=? RETURNING ${fields}`,
-    name,date,rounds,deck,place,format,cover.trim(),print,source===previous?previous.deck_removed:0,owner,id,revision,rounds);
+    name,date,rounds,deck,place,format,cover.trim(),print,snapshot,source===previous?previous.deck_removed:0,owner,id,revision,rounds);
    return saved?json({...summary(saved),savedDeckId}):conflict();
   }
-  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format,cover,cover_print) VALUES(?,?,?,?,?,?,?,?,?)
-   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format,cover.trim(),print);
+  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format,cover,cover_print,card_list) VALUES(?,?,?,?,?,?,?,?,?,?)
+   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format,cover.trim(),print,snapshot);
   return json(summary(saved),201);
  }
  if(path==='admin/online'&&method==='GET'){

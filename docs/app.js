@@ -22,6 +22,15 @@
   function button(label,fn,cls='list'){
     const b=el('button',cls,label);b.type='button';b.onclick=fn;return b;
   }
+  function openDialog(dialog){
+    const close=dialog.querySelector('[data-dialog-close]');
+    if(close){
+      close.textContent='';
+      dialog.prepend(close);
+      dialog.addEventListener('scroll',()=>{close.style.translate='0 '+dialog.scrollTop+'px'});
+    }
+    dialog.showModal();
+  }
   function dialogClose(dialog,label,cls){
     const close=button(label,()=>dialog.close(),cls);
     close.setAttribute('aria-label','Cerrar');
@@ -477,7 +486,7 @@
     dialog.setAttribute('aria-label','Foto de perfil');
     dialog.append(el('h2','','Foto de perfil'),el('p','hint','Tu foto será pública. JPG, PNG o WebP de hasta 30 MB.'),picker,msg,actions);
     dialog.onclose=()=>dialog.remove();
-    document.body.append(dialog);dialog.showModal();
+    document.body.append(dialog);openDialog(dialog);
   }
   function followPlayer(player,onChange){
     const change=button('',async()=>{
@@ -569,7 +578,7 @@
         }catch(err){message.textContent=err.message}
       },'list');
       body.append(copy,send);
-      document.body.append(dialog);dialog.showModal();
+      document.body.append(dialog);openDialog(dialog);
     });
     return icon?sideIcon(share,'share'):share;
   }
@@ -927,7 +936,7 @@
       }
     };
     dialog.onclose=()=>dialog.remove();
-    dialog.append(form);document.body.append(dialog);dialog.showModal();input.focus();
+    dialog.append(form);document.body.append(dialog);openDialog(dialog);input.focus();
   }
   function showBetaNotice(){
     const betaNotice=el('aside','announcements');
@@ -964,8 +973,18 @@
           const item=el('article'),head=el('div'),date=new Date(row.created);
           const time=el('time','',date.toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'}));
           time.dateTime=date.toISOString();
-          head.append(!admin?el('strong','','Tú'):row.name?playerLink(row):el('strong','','Cuenta no disponible'),time);
-          item.append(head,el('p','',row.message));list.append(item);
+          if(admin){
+            const thread=el('details','feedback-thread'),summary=el('summary');
+            const user=el('strong','player-link',row.name||'Cuenta no disponible');
+            identify(user,row.name,row.id,row.avatar);
+            summary.append(user,time);
+            thread.open=!!entry;
+            thread.append(summary,item);list.append(thread);
+          }else{
+            head.append(el('strong','','Tú'),time);
+            item.append(head);list.append(item);
+          }
+          item.append(el('p','',row.message));
           if(!row.id)continue;
           if(!admin&&!row.repliedAt){
             item.append(el('small','hint','Pendiente de respuesta del administrador'));
@@ -1238,6 +1257,84 @@
       error.setAttribute('role','alert');
       const close=dialogClose(dialog,'Cancelar','list');
       entry.append(el('h2','',title));
+      const sources=el('div','event-sources'),sourceSelect=el('select','event-deck-select');
+      const status=el('small','hint'),upload=el('input'),paste=el('textarea');
+      let attachment={},sourceFormat='',request=0,txtChanged=false;
+      const unlink=button('Quitar lista',()=>resetList(null,true),'source');
+      function resetList(deck,remove=false){
+        request++;
+        sourceSelect.hidden=paste.hidden=true;
+        upload.value=paste.value='';
+        txtChanged=false;
+        attachment=remove?{cardList:null}:{};
+        sourceFormat=deck?.sourceId?deck.format:'';
+        status.textContent=deck?.sourceId?'Lista vinculada al perfil':deck?.hasList?'Lista TXT guardada':'';
+        unlink.hidden=!deck?.hasList;
+      }
+      resetList();
+      const profile=button('O selecciona un deck de tu perfil',async()=>{
+        if(!sourceSelect.hidden){sourceSelect.hidden=true;return}
+        const revision=++request;
+        error.textContent='';
+        try{
+          const drafts=await api('GET',null,'/api/drafts');
+          if(revision!==request)return;
+          const choices=[...decks.filter(canEdit).map(d=>d.raw),...drafts];
+          sourceSelect.replaceChildren(new Option(choices.length?'Selecciona una lista':'No tienes listas en tu perfil',''));
+          for(const d of choices){
+            const label=d.name+' · '+formatLabel(d.format)+(d.id.startsWith('draft-')?' · Borrador':'');
+            sourceSelect.append(new Option(label,d.id));
+          }
+          sourceSelect.hidden=false;
+          sourceSelect.focus();
+          sourceSelect.onchange=async()=>{
+            const id=sourceSelect.value;
+            if(!id)return;
+            const rev=++request;
+            const draft=id.startsWith('draft-');
+            save.disabled=true;
+            try{
+              const response=await api('GET',null,(draft?'/api/drafts?id=':'/api/community?id=')+encodeURIComponent(id));
+              if(rev!==request)return;
+              const g=draft?response:response[0];
+              if(!g?.deck)throw Error('No se pudo cargar la lista.');
+              if(!name.value.trim())name.value=g.name;
+              deckFormat.value=sourceFormat=g.format;
+              choice=card.value=g.cover||g.deck.main[0]?.name||g.deck.sideboard[0]?.name||'';
+              printing=deckPrint(g.deck,choice)||null;
+              paint();
+              txtChanged=false;attachment={sourceId:id};
+              paste.hidden=true;paste.value=upload.value='';
+              status.textContent='Vinculado a '+g.name+' · '+formatLabel(g.format);
+              unlink.hidden=false;sourceSelect.hidden=true;
+              error.textContent='';
+            }catch(err){error.textContent=err.message}
+            finally{save.disabled=false}
+          };
+        }catch(err){error.textContent=err.message}
+      },'source');
+      sourceSelect.setAttribute('aria-label','Listas de tu perfil');
+      upload.type='file';upload.accept='.txt,text/plain';upload.hidden=true;
+      const fromFile=button('Importar TXT',()=>upload.click(),'source');
+      const fromText=button('Pegar lista',()=>{paste.hidden=false;paste.focus()},'source');
+      paste.placeholder='Deck\n4 Lightning Bolt\n…\n\nSideboard\n2 Pyroblast';
+      paste.setAttribute('aria-label','Lista en texto');paste.rows=5;paste.maxLength=60000;
+      upload.onchange=async()=>{
+        const file=upload.files[0];if(!file)return;
+        if(file.size>60000){error.textContent='El TXT no puede superar los 60 KB.';return}
+        const rev=++request;
+        try{
+          const text=await file.text();
+          if(rev!==request)return;
+          paste.hidden=false;paste.value=text;paste.oninput();
+        }catch{error.textContent='No se pudo leer el TXT.'}
+      };
+      paste.oninput=()=>{
+        request++;sourceSelect.hidden=true;
+        txtChanged=true;attachment={};sourceFormat='';unlink.hidden=false;error.textContent='';
+        status.textContent='Lista TXT';
+      };
+      sources.append(profile,sourceSelect,fromFile,fromText,upload,paste,status,unlink);
       const picker=el('select','event-deck-select');
       if(editing){
         const label=el('label','','Mazo que quieres editar');
@@ -1247,6 +1344,7 @@
         picker.onchange=()=>{
           const deck=library.get(picker.value);
           name.value=deck.name;
+          resetList(deck);
           deckFormat.value=deck.format||'';
           choice=card.value=deck.cover||'';
           printing=deck.coverPrint||null;
@@ -1256,7 +1354,7 @@
       }
       const actions=el('div','event-dialog-actions');
       actions.append(save,close);
-      entry.append(nameLabel,formatLabelBox,coverLabel,error,actions);
+      entry.append(nameLabel,sources,formatLabelBox,coverLabel,error,actions);
       if(editing){
         const remove=button('Borrar mazo',async()=>{
           const old=library.get(picker.value);
@@ -1277,7 +1375,7 @@
       dialog.append(entry);document.body.append(dialog);
       dialog.onclose=()=>dialog.remove();
       dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
-      dialog.showModal();
+      openDialog(dialog);
       entry.onsubmit=async e=>{
         e.preventDefault();
         if(save.disabled)return;
@@ -1285,11 +1383,26 @@
         if(!key){error.textContent='Escribe un nombre para tu mazo.';return}
         if(library.has(key)&&key!==picker.value){error.textContent='Ya tienes un mazo con ese nombre.';return}
         if(card.value.trim()&&!choice){error.textContent='Selecciona una carta de la lista.';return}
+        if(txtChanged&&!paste.value.trim()){
+          error.textContent='Pega una lista o pulsa Quitar lista para continuar.';return;
+        }
         const old=library.get(picker.value);
         const data={name:name.value.trim(),format:deckFormat.value,cover:choice,coverPrint:printing};
+        if(sourceFormat&&sourceFormat!==deckFormat.value){
+          error.textContent='El formato debe coincidir con la lista vinculada. Puedes quitar la lista para cambiarlo.';return;
+        }
         if(editing)Object.assign(data,{original:old.name,id:old.id});
         save.disabled=close.disabled=picker.disabled=true;
         try{
+          if(!paste.hidden&&paste.value.trim()){
+            const raw=paste.value.trim();
+            const text=/^(sideboard|banquillo):?\s*$/im.test(raw)?raw:raw.replace(/\r?\n[ \t]*\r?\n(?=\s*\d)/,'\nSideboard\n');
+            const list=parseDeckText(text);
+            if(!list.main.length||total(list.main)>250||total(list.sideboard)>15)throw Error('Revisa el mazo principal y el banquillo (máximo 15).');
+            sources.inert=true;
+            await resolveCards(list,t=>error.textContent=t);
+            data.cardList=list;
+          }else Object.assign(data,attachment);
           const saved=await api(editing?'PUT':'POST',data,deckEndpoint);
           const next=tournamentDeckKey(saved.name);
           if(editing){
@@ -1308,7 +1421,7 @@
           }
           if(editing)display([]);else showWinrates();
           dialog.close();select.focus();
-        }catch(err){error.textContent=err.message;save.disabled=close.disabled=picker.disabled=false}
+        }catch(err){sources.inert=false;error.textContent=err.message;save.disabled=close.disabled=picker.disabled=false}
       };
     }
     setupForm(form,null);
@@ -1446,6 +1559,17 @@
         target.append(line);
       }
     }
+    async function viewEventList(row){
+      const dialog=el('dialog','rival-dialog played-list'),body=el('div','plans','Cargando lista…');
+      dialog.append(dialogClose(dialog,'Cerrar'),el('h2','',row.deck),el('p','hint',row.name),body);
+      document.body.append(dialog);dialog.onclose=()=>{hideCard();dialog.remove()};openDialog(dialog);
+      try{
+        const {cardList}=await api('GET',null,endpoint+'&id='+row.id);
+        if(!dialog.open)return;
+        if(!cardList)throw Error('La lista ya no está disponible.');
+        body.replaceChildren(cardPanel(cardList.main,'Mainboard','main'),cardPanel(cardList.sideboard,'Sideboard','side'));
+      }catch(err){body.textContent=err.message}
+    }
     function display(rows){
       for(const row of rows)events.set(row.id,row);
       showWinrates();
@@ -1459,9 +1583,17 @@
         const text=el('div','event-text');
         item.append(buttons,entry);
         entry.append(info);
-        if(row.cover)info.append(thumbnail(row.cover,true,row.coverPrint));
+        if(row.cover){
+          const image=fullCard(row.cover,row.coverPrint);
+          image.classList.add('thumb');image.loading='lazy';info.append(image);
+        }
         const details=el('div','event-details');
-        details.append(el('b','',row.deck||'Mazo sin indicar'),day);
+        details.append(el('b','',row.deck||'Mazo sin indicar'));
+        if(row.hasList){
+          const view=button('Ver lista',e=>{e.stopPropagation();viewEventList(row)},'event-list-link');
+          details.append(view);
+        }
+        details.append(day);
         const title=el('strong','',row.name);
         if(hasRounds)title.append(el('span','round-chevron'));
         info.append(text);text.append(title);
@@ -1486,10 +1618,10 @@
         if(row.format)details.append(el('small','',formatLabel(row.format)));
         text.append(details);
         if(hasRounds){
-          info.setAttribute('role','button');
-          info.tabIndex=0;
-          info.setAttribute('aria-expanded',String(expanded.has(row.id)));
-          info.onkeydown=e=>{
+          title.setAttribute('role','button');
+          title.tabIndex=0;
+          title.setAttribute('aria-expanded',String(expanded.has(row.id)));
+          title.onkeydown=e=>{
             if(e.key==='Enter'||e.key===' '){e.preventDefault();info.click()}
           };
           const drawer=el('div','rounds-drawer');
@@ -1502,7 +1634,7 @@
             const from=!drawer.hidden?drawer.getBoundingClientRect().height:0;
             slide?.cancel();
             drawer.inert=!open;
-            info.setAttribute('aria-expanded',String(open));
+            title.setAttribute('aria-expanded',String(open));
             function finish(){
               drawer.hidden=!open;
               slide=null;
@@ -1545,7 +1677,7 @@
       const dialog=el('dialog','rival-dialog round-dialog'),body=el('div','','Cargando…');
       dialog.setAttribute('aria-label',row.name);
       dialog.append(dialogClose(dialog,'Cerrar'),el('h2','',row.name),body);
-      document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+      document.body.append(dialog);dialog.onclose=()=>dialog.remove();openDialog(dialog);
       api('GET',null,endpoint+'&id='+row.id).then(data=>{
         row=data;
         dialog.querySelector('h2').textContent=row.name;
@@ -1776,7 +1908,7 @@
       };
       dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault()};
       dialog.onclose=()=>dialog.remove();
-      document.body.append(dialog);dialog.showModal();input.focus();
+      document.body.append(dialog);openDialog(dialog);input.focus();
     }
     search.oninput=render;
     api('GET',null,'/api/admin/users').then(data=>{users=data.sort((a,b)=>b.guides.length-a.guides.length||a.name.localeCompare(b.name,'es',{sensitivity:'base'}));render()}).catch(err=>{status.textContent=err.message});
@@ -1816,7 +1948,7 @@
     dialog.append(el('p','','Esta opción no está disponible en la fase beta. dispondremos de esta opción en el futuro, gracias por tu paciencia'),
       dialogClose(dialog,'Entendido','create'));
     dialog.onclose=()=>dialog.remove();
-    document.body.append(dialog);dialog.showModal();
+    document.body.append(dialog);openDialog(dialog);
   }
   function accountSettings(password=false){
     const section=el('section','account-settings');
@@ -1981,7 +2113,7 @@
       };
       dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
       dialog.onclose=()=>dialog.remove();
-      dialog.append(form);document.body.append(dialog);dialog.showModal();
+      dialog.append(form);document.body.append(dialog);openDialog(dialog);
       card.focus();card.select();
     }
   }
@@ -2900,7 +3032,7 @@
       dialog.append(title,el('p','hint',original?'Quienes acepten podrán editar la lista y los emparejamientos.':'Las invitaciones se enviarán al publicar. Quienes acepten podrán editar la lista y los emparejamientos.'),
         search,content,message,dialogClose(dialog,'Listo','create'));
       dialog.onclose=()=>dialog.remove();
-      document.body.append(dialog);dialog.showModal();
+      document.body.append(dialog);openDialog(dialog);
       try{
         const [players,members]=await Promise.all([api('GET',null,'/api/players'),original?api('GET',null,'/api/members?id='+encodeURIComponent(original.id)):[]]);
         const people=new Map([...members,...players].map(p=>[p.id,p]));
@@ -3206,7 +3338,7 @@
         }
         dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
         dialog.onclose=()=>dialog.remove();
-        document.body.append(dialog);dialog.showModal();
+        document.body.append(dialog);openDialog(dialog);
       }
       const drawer=el('div','editor-options');
       drawer.append(metadata,imports);
@@ -3297,7 +3429,7 @@
         dialog.append(dialogClose(dialog,'Cerrar ×','stack-close'),fullCard(c.name,printing),controls);
         dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
         dialog.onclose=()=>dialog.remove();
-        document.body.append(dialog);dialog.showModal();
+        document.body.append(dialog);openDialog(dialog);
       }
       function stackTools(zone,c,printing){
         const tools=el('div','stack-tools');
@@ -3577,7 +3709,7 @@
           dialog.close();redraw();
         };
         dialog.onclose=()=>dialog.remove();
-        dialog.append(form);document.body.append(dialog);dialog.showModal();name.focus();
+        dialog.append(form);document.body.append(dialog);openDialog(dialog);name.focus();
       }
 
       function redraw(){
@@ -3946,7 +4078,7 @@
       const r=modal.getBoundingClientRect();
       if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();
     };
-    document.body.append(modal);modal.showModal();
+    document.body.append(modal);openDialog(modal);
     let page=1,loading=false,hasMore=true,failed=false,timer;
     controller.signal.addEventListener('abort',()=>clearTimeout(timer));
     search.oninput=()=>{modal.scrollTop=0;filterEditions()};
@@ -4062,7 +4194,7 @@
       }catch(err){msg.textContent=err.message;save.disabled=false}
     };
     dialog.onclose=()=>dialog.remove();
-    dialog.append(form);document.body.append(dialog);dialog.showModal();name.focus();name.select();
+    dialog.append(form);document.body.append(dialog);openDialog(dialog);name.focus();name.select();
   }
   function editMatchups(d,m){
     const path='editar/'+d.id+'/emparejamientos';
@@ -4341,7 +4473,7 @@
     }),note);
     dialog.append(title,el('p','','Todos los campos son opcionales. «Exportar con datos» incluye lo que rellenes en el enlace a Decklist.org, que puede quedar en el historial y los registros del sitio. «Solo mazo» envía únicamente la lista y su título.'),form);
     dialog.onclose=()=>dialog.remove();
-    document.body.append(dialog);dialog.showModal();
+    document.body.append(dialog);openDialog(dialog);
   }
   function chooseDownload(d,list=false){
     const dialog=el('dialog','pdf-picker');
@@ -4373,7 +4505,7 @@
     }
     dialog.append(dialogClose(dialog,'Cancelar','pdf-cancel'));
     dialog.onclose=()=>dialog.remove();
-    document.body.append(dialog);dialog.showModal();
+    document.body.append(dialog);openDialog(dialog);
   }
   function showCommunityStats(d,opponents,position,container){
     const section=el('section','swap-stats peer-stats');
@@ -4765,11 +4897,11 @@
       dialog.onclick=ev=>{if(ev.target===dialog)dialog.close()};
       dialog.onclose=()=>dialog.remove();
       document.body.append(dialog);
-      dialog.showModal();
+      openDialog(dialog);
     };
   }
   window.onscroll=window.onresize=()=>{hideCard();hideOpponent?.()};
-  function panel(items,title,key){
+  function cardPanel(items,title,key){
     const section=el('section',key);
     const h=el('h2','',title);
     h.append(el('b','',total(items)));
@@ -4795,7 +4927,7 @@
   function swapStacks(container,plan){
     const logo=document.querySelector('.brand svg').cloneNode(true);
     logo.setAttribute('aria-hidden','true');
-    container.append(panel(plan.in,'In','in'),logo,panel(plan.out,'Out','out'));
+    container.append(cardPanel(plan.in,'In','in'),logo,cardPanel(plan.out,'Out','out'));
   }
   let navigation=0;
   async function route(restoring=false){
@@ -4984,7 +5116,7 @@
             plans.replaceChildren();
             plans.className=view==='stacks'?'deck-stacks':'plans deck-list';
             if(view==='stacks')renderStacks(plans,deck);
-            else plans.append(panel(deck.main,'Mainboard','main'),panel(deck.sideboard,'Sideboard','side'));
+            else plans.append(cardPanel(deck.main,'Mainboard','main'),cardPanel(deck.sideboard,'Sideboard','side'));
           }
           controls.append(summary,deckViewToggle('list',display));
           app.append(controls);

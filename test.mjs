@@ -39,6 +39,7 @@ db.exec(read('drizzle/0030_tournament_decks.sql','utf8'));
 db.exec(read('drizzle/0031_side_shares.sql','utf8'));
 db.exec(read('drizzle/0032_removed_decks.sql','utf8'));
 db.exec(read('drizzle/0033_tournament_deck_format.sql','utf8'));
+db.exec(read('drizzle/0034_tournament_lists.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -1465,6 +1466,46 @@ assert.equal((await adminRequest('admin/users')).status,403);
 assert.equal((await adminRequest('admin/users',undefined,normal.session)).status,403);
 {
  admEnv.clock=()=>Date.now()+180000;
+ const path='admin/tournaments',catalogPath=path+'?decks=1';
+ const request=(endpoint,data,method='POST')=>adminRequest(endpoint,data,activated.session,method);
+ const draftId='draft-'+crypto.randomUUID();
+ const cards={main:[{name:'Island',quantity:60}],sideboard:[{name:'Opt',quantity:2}]};
+ const source={format:'Modern',name:'Source',deck:cards};
+ const eventData={format:'Modern',name:'Snapshot',deck:'Linked',date:'2027-01-03',rounds:3};
+ const linked={format:'Modern',name:'Linked',sourceId:draftId};
+ db.prepare('INSERT INTO private_drafts(owner,id,payload,updated) VALUES(?,?,?,?)').run(admEnv.ADMIN_OWNER,draftId,JSON.stringify(source),Date.now());
+ assert.equal((await request(catalogPath,{...linked,sourceId:'draft-unknown'})).status,400);
+ assert.equal((await request(catalogPath,{...linked,format:'Legacy'})).status,400);
+ assert.equal((await request(catalogPath,{...linked,name:'TXT',cardList:cards})).status,400);
+ assert.equal((await request(catalogPath,{name:'TXT',format:'Modern',cardList:{main:[],sideboard:[]}})).status,400);
+ assert.equal((await request(catalogPath,{name:'TXT',format:'Modern',cardList:cards})).status,201);
+ const publicId='u-'+crypto.randomUUID();
+ db.prepare('INSERT INTO guides(owner,id,payload,created) VALUES(?,?,?,?)').run('different-owner',publicId,JSON.stringify(source),Date.now());
+ const fromSide={...linked,name:'Published',sourceId:publicId};
+ assert.equal((await request(catalogPath,fromSide)).status,400);
+ db.prepare('UPDATE guides SET owner=? WHERE id=?').run(admEnv.ADMIN_OWNER,publicId);
+ assert.equal((await request(catalogPath,fromSide)).status,201);
+ const fromPublic=await (await request(path,{...eventData,deck:'Published'})).json();
+ assert.equal(fromPublic.hasList,true);
+ db.prepare('DELETE FROM guides WHERE id=?').run(publicId);
+ db.prepare('DELETE FROM tournaments WHERE id=?').run(fromPublic.id);
+ const savedLink=await (await request(catalogPath,linked)).json();
+ assert.equal(savedLink.sourceId,draftId);
+ cards.main[0].quantity=61;
+ db.prepare('UPDATE private_drafts SET payload=? WHERE id=?').run(JSON.stringify(source),draftId);
+ const linkedEvent=await (await request(path,eventData)).json();
+ assert.equal(linkedEvent.hasList,true);
+ assert(!linkedEvent.cardList);
+ db.prepare('DELETE FROM private_drafts WHERE id=?').run(draftId);
+ const detailPath=path+'?id='+linkedEvent.id;
+ assert.equal((await adminRequest(detailPath,undefined,normal.session)).status,403);
+ assert.deepEqual((await (await adminRequest(detailPath,undefined,activated.session)).json()).cardList,cards);
+ assert.equal((await request(path,{...eventData,id:linkedEvent.id,revision:0,place:'Local'},'PUT')).status,200);
+ assert.equal((await request(path,{...eventData,id:linkedEvent.id,revision:1,deck:'TXT'},'PUT')).status,200);
+ assert.equal((await (await adminRequest(detailPath,undefined,activated.session)).json()).cardList.main[0].quantity,60);
+ db.prepare('DELETE FROM tournaments WHERE id=?').run(linkedEvent.id);
+ db.prepare("DELETE FROM tournament_decks WHERE owner=? AND name IN ('Linked','TXT','Published')").run(admEnv.ADMIN_OWNER);
+ admEnv.clock=()=>Date.now()+360000;
  const library='admin/tournaments?decks=1';
  const deckData={format:'Modern',name:' Dimir  Tempo ',cover:'Lightning Bolt',coverPrint:{id:crypto.randomUUID(),set:'lea',number:'1'}};
  for(const session of ['',normal.session]){
