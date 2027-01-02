@@ -1088,10 +1088,13 @@
       for(const row of sorted)select.append(new Option(row.name,tournamentDeckKey(row.name)));
       select.value=library.has(key)?key:'';
       select.disabled=!ready;
+      const edit=select.closest('.event-deck')?.querySelector('.edit-event-deck');
+      if(edit)edit.disabled=!ready||!library.size;
     }
-    function createDeck(select){
+    function deckDialog(select,editing=false){
+      const title=editing?'Editar mazos':'Crear mazo';
       const dialog=el('dialog','rival-dialog event-deck-dialog'),entry=el('form');
-      dialog.setAttribute('aria-label','Crear mazo');
+      dialog.setAttribute('aria-label',title);
       const nameLabel=el('label','','Nombre del mazo'),name=el('input');
       name.required=true;name.maxLength=120;name.placeholder='Ej. Rakdos Midrange';
       nameLabel.append(name);
@@ -1115,10 +1118,26 @@
         if(next!==choice)printing=null;
         choice=next;paint();
       };
-      const save=el('button','create','Guardar mazo'),error=el('p','feedback');
+      const save=el('button','create',editing?'Guardar cambios':'Guardar mazo'),error=el('p','feedback');
       error.setAttribute('role','alert');
       const close=dialogClose(dialog,'Cancelar','list');
-      entry.append(el('h2','','Crear mazo'),nameLabel,coverLabel,error,save,close);
+      entry.append(el('h2','',title));
+      const picker=el('select','event-deck-select');
+      if(editing){
+        const label=el('label','','Mazo que quieres editar');
+        fillDecks(picker,select.value||library.keys().next().value);
+        picker.options[0].disabled=true;
+        label.append(picker);entry.append(label);
+        picker.onchange=()=>{
+          const deck=library.get(picker.value);
+          name.value=deck.name;
+          choice=card.value=deck.cover||'';
+          printing=deck.coverPrint||null;
+          error.textContent='';paint();
+        };
+        picker.onchange();
+      }
+      entry.append(nameLabel,coverLabel,error,save,close);
       dialog.append(entry);document.body.append(dialog);
       dialog.onclose=()=>dialog.remove();
       dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
@@ -1128,16 +1147,32 @@
         if(save.disabled)return;
         const key=tournamentDeckKey(name.value);
         if(!key){error.textContent='Escribe un nombre para tu mazo.';return}
-        if(library.has(key)){error.textContent='Ya tienes un mazo con ese nombre.';return}
+        if(library.has(key)&&key!==picker.value){error.textContent='Ya tienes un mazo con ese nombre.';return}
         if(card.value.trim()&&!choice){error.textContent='Selecciona una carta de la lista.';return}
-        save.disabled=close.disabled=true;
+        const old=library.get(picker.value);
+        const data={name:name.value.trim(),cover:choice,coverPrint:printing};
+        if(editing)Object.assign(data,{original:old.name,id:old.id});
+        save.disabled=close.disabled=picker.disabled=true;
         try{
-          const saved=await api('POST',{name:name.value.trim(),cover:choice,coverPrint:printing},deckEndpoint);
+          const saved=await api(editing?'PUT':'POST',data,deckEndpoint);
+          const next=tournamentDeckKey(saved.name);
+          if(editing){
+            library.delete(picker.value);
+            for(const row of events.values()){
+              if(tournamentDeckKey(row.deck)!==picker.value)continue;
+              row.deck=saved.name;row.revision++;
+              if(row.cover===old.cover&&JSON.stringify(row.coverPrint)===JSON.stringify(old.coverPrint)){
+                row.cover=saved.cover;row.coverPrint=saved.coverPrint;
+              }
+            }
+          }
           rememberDeck(saved);
-          for(const input of panel.querySelectorAll('.event-deck-select'))fillDecks(input);
-          select.value=tournamentDeckKey(saved.name);
-          showWinrates();dialog.close();select.focus();
-        }catch(err){error.textContent=err.message;save.disabled=close.disabled=false}
+          for(const input of panel.querySelectorAll('.event-deck-select')){
+            fillDecks(input,input===select&&!editing||editing&&input.value===picker.value?next:input.value);
+          }
+          if(editing)display([]);else showWinrates();
+          dialog.close();select.focus();
+        }catch(err){error.textContent=err.message;save.disabled=close.disabled=picker.disabled=false}
       };
     }
     setupForm(form,null);
@@ -1160,9 +1195,12 @@
       timing.append(date.parentElement,rounds.parentElement);form.append(timing);
       const deckBox=el('div','event-deck'),deckLabel=el('label','','Tu mazo'),deck=el('select','event-deck-select');
       deck.required=true;deckLabel.append(deck);
-      const add=button('Crear mazo',()=>createDeck(deck),'add-event-deck');
+      const add=button('Crear mazo',()=>deckDialog(deck),'add-event-deck');
+      const manage=button('Editar mazos',()=>deckDialog(deck,true),'edit-event-deck');
+      const tools=el('div','event-deck-tools');
+      tools.append(add,manage);
       add.disabled=!ready;
-      deckBox.append(deckLabel,add);form.insertBefore(deckBox,timing);
+      deckBox.append(deckLabel,tools);form.insertBefore(deckBox,timing);
       fillDecks(deck,tournamentDeckKey(editing?.deck));
       name.maxLength=120;name.placeholder='Ej. Modern Challenge';
       rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
@@ -1196,8 +1234,7 @@
         if(!format){message.textContent='Selecciona el formato del torneo.';options[0].focus();return}
         const selectedDeck=library.get(deck.value);
         if(!selectedDeck){message.textContent='Selecciona o crea un mazo.';return}
-        const art=editing&&deck.value===tournamentDeckKey(editing.deck)?editing:selectedDeck;
-        const data={format,cover:art?.cover||'',coverPrint:art?.coverPrint||null,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:selectedDeck.name,place:place.value.trim()};
+        const data={format,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:selectedDeck.name,place:place.value.trim()};
         if(editing)Object.assign(data,{id:editing.id,revision:editing.revision});
         submit.disabled=true;cancel.disabled=true;message.textContent='Guardando…';
         try{
@@ -1254,16 +1291,7 @@
         const hasRounds=!!row.results?.length;
         const entry=el(hasRounds?'details':'div','event-entry'),info=el(hasRounds?'summary':'div','event-info'),buttons=el('div','event-buttons');
         entry.append(info);
-        if(row.cover)info.append(row.format?artButton(row.cover,row.coverPrint,()=>{
-          if(editors.has(row.id)){hint.textContent='Termina de editar el torneo antes de cambiar la edición.';return}
-          choosePrinting(row.cover,row.coverPrint,async coverPrint=>{
-            const {id,revision,format,name,deck,place,date,rounds,cover}=row;
-            try{
-              const saved=await api('PUT',{id,revision,format,name,deck,place,date,rounds,cover,coverPrint},endpoint);
-              display([saved]);
-            }catch(err){hint.textContent=err.message}
-          },'Elige la ilustración para este torneo.');
-        }):thumbnail(row.cover,true,row.coverPrint));
+        if(row.cover)info.append(thumbnail(row.cover,true,row.coverPrint));
         const details=el('div','event-details');
         details.append(el('b','',row.deck||'Mazo sin indicar'),day);
         info.append(el('strong','',row.name));
@@ -1283,10 +1311,10 @@
           record.title='Victorias · Derrotas · Empates';
           info.append(record);
         }
+        if(row.place)details.append(el('small','',row.place));
+        details.append(el('small','event-progress',row.played+'/'+row.rounds+' rondas'));
+        if(row.format)details.append(el('small','',formatLabel(row.format)));
         info.append(details);
-        const context=[row.format&&formatLabel(row.format),row.place].filter(Boolean).join(' · ');
-        if(context)info.append(el('small','',context));
-        info.append(el('small','event-progress',row.played+'/'+row.rounds+' rondas'));
         if(hasRounds){
           entry.open=expanded.has(row.id);
           const drawer=el('div','rounds-drawer');

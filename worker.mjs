@@ -465,11 +465,44 @@ async function handle(req,db,url,pages,env,events){
      WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
     return page(results,row=>[row.id,''],rows=>rows.map(row=>({...row,coverPrint:JSON.parse(row.coverPrint)})));
    }
-   if(method!=='POST')return fail('Método no permitido.',405);
+   if(!['POST','PUT'].includes(method))return fail('Método no permitido.',405);
    const name=text(body.name).replace(/\s+/g,' ');
    if(!name)return fail('Escribe un nombre de hasta 120 caracteres.');
    const art=eventArt(body);
    if(!art)return fail('Miniatura no válida.');
+   if(method==='PUT'){
+    const original=text(body.original);
+    const key=value=>value.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
+    const previous=key(original),next=key(name);
+    if(!original||body.id!=null&&(!Number.isSafeInteger(body.id)||body.id<1))return fail('Mazo no válido.');
+    const stale=()=>fail('El mazo ha cambiado. Recarga la página.',409);
+    const current=await one('SELECT id,cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,previous);
+    if((current?.id??null)!==(body.id??null))return stale();
+    // Older tournaments store only a display name. Match the same variants as Stats.
+    const {results}=await st('SELECT DISTINCT deck FROM tournaments WHERE owner=?',owner).all();
+    const aliases=results.filter(r=>key(r.deck)===previous).map(r=>r.deck);
+    if(!current&&!aliases.length)return stale();
+    if(next!==previous&&results.some(r=>key(r.deck)===next))return fail('Ya tienes un mazo con ese nombre.',409);
+    const save=current?
+     st(`UPDATE OR IGNORE tournament_decks SET name=?,name_key=?,cover=?,cover_print=?
+         WHERE owner=? AND id=? AND name_key=? AND cover=? AND cover_print IS ?`,
+         name,next,art.cover,art.print,owner,current.id,previous,current.cover,current.cover_print):
+     st(`INSERT OR IGNORE INTO tournament_decks(owner,name,name_key,cover,cover_print)
+         SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM tournament_decks WHERE owner=? AND name_key=?)`,
+         owner,name,next,art.cover,art.print,owner,previous);
+    // Keep individual tournament artwork overrides and all rounds intact.
+    const source=current||await one(`SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck IN
+     (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`,owner,JSON.stringify(aliases));
+    if(!source)return stale();
+    const [write]=await db.batch([save,st(`UPDATE tournaments SET deck=?,revision=revision+1,
+     cover=CASE WHEN cover=? AND cover_print IS ? THEN ? ELSE cover END,
+     cover_print=CASE WHEN cover=? AND cover_print IS ? THEN ? ELSE cover_print END
+     WHERE changes()=1 AND owner=? AND deck IN (SELECT value FROM json_each(?))`,
+     name,source.cover,source.cover_print,art.cover,source.cover,source.cover_print,art.print,owner,JSON.stringify(aliases))]);
+    if(!(write.meta?.changes??write.changes))return fail('Nombre ocupado o mazo modificado. Revisa los datos.',409);
+    const updated=await one('SELECT id,name,cover,cover_print AS coverPrint FROM tournament_decks WHERE owner=? AND name_key=?',owner,next);
+    return updated?json({...updated,coverPrint:JSON.parse(updated.coverPrint)}):stale();
+   }
    const saved=await one(`INSERT INTO tournament_decks(owner,name,name_key,cover,cover_print) VALUES(?,?,?,?,?)
     ON CONFLICT(owner,name_key) DO NOTHING RETURNING id,name,cover,cover_print AS coverPrint`,
     owner,name,name.normalize('NFC').toLowerCase(),art.cover,art.print);
@@ -519,13 +552,22 @@ async function handle(req,db,url,pages,env,events){
   const name=text(body.name),deck=text(body.deck),place=text(body.place);
   const {format}=body,art=eventArt(body);
   if(!art)return fail('Miniatura no válida.');
-  const {cover,print}=art;
   if(!['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format))return fail('Selecciona el formato del torneo.');
   if(body.place!==undefined&&(typeof body.place!=='string'||body.place.trim()!==place))return fail('El lugar admite hasta 120 caracteres.');
   if(!name||!deck)return fail('Escribe el nombre del torneo y tu mazo, hasta 120 caracteres cada uno.');
   if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
+  // Tournament forms select a deck. Only the deck library can change artwork.
+  const key=value=>value.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
+  const previous=method==='PUT'?await one('SELECT deck,cover,cover_print FROM tournaments WHERE owner=? AND id=? AND revision=?',owner,id,revision):null;
+  if(method==='PUT'&&!previous)return conflict();
+  const source=previous&&key(previous.deck)===key(deck)?previous:
+   await one('SELECT cover,cover_print FROM tournament_decks WHERE owner=? AND name_key=?',owner,key(deck))||
+   await one('SELECT cover,cover_print FROM tournaments WHERE owner=? AND deck=? ORDER BY id DESC LIMIT 1',owner,deck);
+  const cover=source?.cover||'',print=source?.cover_print??null;
+  if(('cover' in body&&art.cover!==cover)||('coverPrint' in body&&art.print!==print))
+   return fail('Cambia la miniatura desde Editar mazos.');
   if(method==='PUT'){
    const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,cover=?,cover_print=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=? AND json_array_length(results)<=? RETURNING ${fields}`,

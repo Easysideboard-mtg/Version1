@@ -1472,6 +1472,29 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
  assert.deepEqual((await firstPage.json()).map(d=>d.name),['Burn']);
  const nextPage=await adminRequest(library+'&limit=1&cursor='+firstPage.headers.get('X-Next-Cursor'),undefined,activated.session);
  assert.deepEqual(await nextPage.json(),[stored]);
+ const rename=(data,token=activated.session)=>adminRequest(library,data,token,'PUT');
+ const editDeck={id:stored.id,original:stored.name,name:'Dimir Control',cover:'Island'};
+ assert.equal((await rename(editDeck,normal.session)).status,403);
+ assert.equal((await rename({...editDeck,id:99999})).status,409);
+ assert.equal((await rename({...editDeck,coverPrint:{id:'invalid'}})).status,400);
+ const insertHistory=db.prepare("INSERT INTO tournaments(owner,name,event_date,rounds,deck,cover,cover_print,results) VALUES(?,'Test edit','2026-01-01',1,?,?,?,?)");
+ const results=JSON.stringify([{score:'2-1',opponent:'Affinity'}]);
+ insertHistory.run(admEnv.ADMIN_OWNER,'DIMIR  Tempo',stored.cover,JSON.stringify(stored.coverPrint),results);
+ insertHistory.run(admEnv.ADMIN_OWNER,stored.name,'Opt',null,results);
+ insertHistory.run(admEnv.ADMIN_OWNER,'Legacy deck','Forest',null,results);
+ const snapshots=()=>db.prepare("SELECT deck,cover,revision,results FROM tournaments WHERE name='Test edit' ORDER BY id").all().map(row=>({...row}));
+ assert.equal((await rename({...editDeck,name:'Burn'})).status,409);
+ assert.equal((await rename({...editDeck,name:'Legacy deck'})).status,409);
+ assert.equal(snapshots()[0].revision,0);
+ assert.equal((await rename(editDeck)).status,200);
+ assert.equal((await rename(editDeck)).status,409);
+ assert.equal((await rename({original:'Legacy deck',name:'Elves',cover:'Plains'})).status,200);
+ assert.deepEqual(snapshots(),[
+  {deck:'Dimir Control',cover:'Island',revision:1,results},
+  {deck:'Dimir Control',cover:'Opt',revision:1,results},
+  {deck:'Elves',cover:'Plains',revision:1,results}
+ ]);
+ db.prepare("DELETE FROM tournaments WHERE name='Test edit'").run();
  delete admEnv.clock;
  const event={format:'Modern',name:' Modern Challenge ',deck:'Dimir',place:'Madrid',date:'2028-02-29',rounds:7};
  const tournaments=(data,token)=>adminRequest('admin/tournaments',data,token);
@@ -1482,6 +1505,7 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
  for(const fields of [{cover:'Bolt',coverPrint:{id:'invalid'}},{cover:'a'.repeat(201)},{cover:42},{format:'unknown'},{format:null},{place:'a'.repeat(121)},{deck:''},{name:' '},{name:'a'.repeat(121)},{date:'2027-02-29'},{rounds:0},{rounds:1.5},{rounds:100}]){
   assert.equal((await tournaments({...event,...fields},activated.session)).status,400);
  }
+ assert.equal((await tournaments({...event,cover:'Island'},activated.session)).status,400);
  const created=await tournaments(event,activated.session);
  assert.equal(created.status,201);
  const entry=await created.json();
@@ -1511,8 +1535,12 @@ assert.equal((await adminRequest('admin/users',undefined,normal.session)).status
  const editTime=Date.now()+60000;
  admEnv.clock=()=>editTime;
  const coverPrint={id:crypto.randomUUID(),set:'lea',number:'1'};
+ assert.equal((await saveDeck({name:'Rakdos',cover:'Lightning Bolt',coverPrint})).status,201);
+ assert.equal((await update({...key,...event,revision:7,cover:'Island'})).status,400);
+ assert.equal((await update({...key,...event,revision:7,deck:'Rakdos',cover:'Opt'})).status,400);
  assert.equal((await update({...key,...event,revision:7,deck:'Rakdos',place:'Bilbao',format:'Modern15',cover:'Lightning Bolt',coverPrint})).status,200);
  assert.deepEqual((await history()).coverPrint,coverPrint);
+ assert.equal((await update({...key,...event,revision:8,deck:'Rakdos',coverPrint:null})).status,400);
  assert.equal((await update({...first,revision:8,score:'1-1'})).status,200);
  const edited=await (await detail()).json();
  assert.deepEqual((await history()).record,{wins:1,losses:3,draws:3});

@@ -1700,7 +1700,7 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .tournament-stats button[hidden]{display:none}
 .tournament-stats input[type=date]{appearance:none;padding-inline:8px}
 .event-info{min-width:0;margin-right:auto;overflow-wrap:anywhere}
-.event-info small{display:block;color:var(--muted);margin-top:5px;font-size:14px}
+.event-details small{color:var(--muted);font-size:13px;min-width:0}
 .event-buttons{display:flex;gap:6px;flex-wrap:wrap}
 .event-buttons button{padding:9px 11px;font-size:13px;min-height:38px}
 .round-dialog{overflow-wrap:anywhere;max-height:90dvh}
@@ -1736,10 +1736,8 @@ summary.event-info:after{content:'';position:absolute;right:5px;top:6px;width:8p
 details[open]:not(.closing)>.event-info:after{transform:rotate(225deg)}
 .rounds-drawer:not([hidden]){display:flow-root;overflow:clip}
 @media(prefers-reduced-motion:reduce){summary.event-info:after{transition:none}}
-.event-info .event-progress{color:var(--acid);font-size:13px}
+.event-details .event-progress{color:var(--acid);white-space:nowrap;flex:none}
 .event-info .thumb,.event-preview .thumb{width:64px;height:64px;object-fit:cover;border-radius:8px}
-.tournament-stats .choose-print{display:block;position:relative;padding:0;overflow:hidden;border-radius:8px;background:#182019}
-.tournament-stats .event-info .choose-print{float:left;margin:0 12px 6px 0}
 .event-cover label{display:block}
 .event-preview .choose-print{position:absolute;right:5px;bottom:4px}
 .event-cover,.event-editor,.tournament-stats form .hint{grid-column:1/-1}
@@ -1785,7 +1783,9 @@ details[open]:not(.closing)>.event-info:after{transform:rotate(225deg)}
 .event-deck,.event-timing{align-self:start;min-width:0}
 .event-deck label,.event-deck-select{display:block;width:100%}
 .event-deck-select{height:46px;font-size:16px;margin:8px 0;overflow:hidden;text-overflow:ellipsis}
-.tournament-stats .event-deck .add-event-deck{min-height:34px;padding:6px 12px;color:var(--acid);font-size:13px}
+.event-deck-tools{display:flex;gap:8px;flex-wrap:wrap}
+.tournament-stats .event-deck-tools button:not(.deck-format){min-height:34px;padding:6px 12px;color:var(--acid);font-size:13px}
+.event-deck-tools button:disabled{opacity:.5;cursor:default}
 .event-deck-dialog form{margin:0;max-width:none}
 .event-deck-dialog label{display:block;margin:16px 0 0}
 .event-deck-dialog input{width:100%;margin:8px 0 0;height:46px;font-size:16px}
