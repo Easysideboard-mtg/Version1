@@ -243,8 +243,7 @@
     status.replaceChildren();
     const stats=document.getElementById('nav-stats');
     stats.hidden=!profileInfo.admin;
-    stats.replaceChildren();
-    if(profileInfo.admin)stats.append(avatar(username,profileInfo.id,profileInfo.avatar),el('span','',username),el('b','','Stats'));
+    stats.textContent='Stats';
     if(loading)return;
     if(username&&document.addEventListener)stopBell=notificationBell();
     if(username)status.append(identify(link('perfil','user-name',username),username,profileInfo.id,profileInfo.avatar));
@@ -1044,7 +1043,11 @@
       input.type=type;input.required=true;
       label.append(input);form.append(label);return input;
     }
-    const name=field('Nombre del torneo','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
+    const name=field('Nombre del torneo','text'),place=field('Lugar','text'),deck=field('Tu mazo','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
+    place.required=false;place.maxLength=120;place.placeholder='Ciudad o tienda';
+    const timing=el('div','event-timing');
+    timing.append(date.parentElement,rounds.parentElement);form.append(timing);
+    deck.maxLength=120;deck.placeholder='Ej. Rakdos Midrange';
     name.maxLength=120;name.placeholder='Ej. Modern Challenge';
     rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
     const submit=el('button','create','Guardar torneo'),message=el('p','hint');
@@ -1054,31 +1057,108 @@
     panel.append(heading,form,el('h2','','Mis torneos'),hint,list);
     app.append(panel);
     const events=new Map();
+    let editing=null;
+    const cancel=button('Cancelar',()=>edit(null),'list');
+    cancel.hidden=true;
+    const actions=el('div','actions');
+    actions.append(submit,cancel);form.insertBefore(actions,message);
+    function edit(row){
+      editing=row;form.reset();message.textContent='';
+      form.querySelector('h2').textContent=row?'Modificar torneo':'Nuevo torneo';
+      submit.textContent=row?'Guardar cambios':'Guardar torneo';
+      cancel.hidden=!row;
+      rounds.min=Math.max(1,row?.played||0);
+      if(row){
+        name.value=row.name;place.value=row.place||'';date.value=row.date;rounds.value=row.rounds;deck.value=row.deck;
+        name.focus();form.scrollIntoView({block:'center'});
+      }
+    }
     function display(rows){
       for(const row of rows)events.set(row.id,row);
       list.replaceChildren();
+      hint.textContent=events.size?'':'Todavía no has guardado ningún torneo.';
       for(const row of [...events.values()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)){
         const item=el('div'),day=el('time','',row.date.split('-').reverse().join('/'));
         day.dateTime=row.date;
-        item.append(el('strong','',row.name),day,el('span','',row.rounds+(row.rounds===1?' ronda':' rondas')));
+        const info=el('div','event-info'),buttons=el('div','event-buttons');
+        info.append(el('strong','',row.name),el('small','',[row.place,row.deck||'Mazo sin indicar'].filter(Boolean).join(' · ')));
+        const action=!row.played?'Empezar':row.played===row.rounds?'Ver resultados':'Continuar';
+        buttons.append(button(action,()=>openRounds(row),'create'),button('Modificar',()=>edit(row),'list'),
+          button('Borrar',()=>remove(row),'admin-delete'));
+        item.append(info,day,el('span','',row.played+'/'+row.rounds+' rondas'),buttons);
         list.append(item);
       }
     }
-    api('GET',null,endpoint).then(rows=>{
-      display(rows);hint.textContent=events.size?'':'Todavía no has guardado ningún torneo.';
-    }).catch(()=>{hint.textContent='No se pudo cargar el historial.'});
+    function remove(row){
+      if(!confirm('¿Borrar «'+row.name+'» y todas sus rondas? Esta acción es irreversible.'))return;
+      api('DELETE',{id:row.id,revision:row.revision,confirmName:row.name},endpoint).then(()=>{
+        if(editing?.id===row.id)edit(null);
+        events.delete(row.id);display([]);
+      }).catch(err=>{hint.textContent=err.message});
+    }
+    function openRounds(row){
+      const dialog=el('dialog','rival-dialog round-dialog'),body=el('div','','Cargando…');
+      dialog.setAttribute('aria-label',row.name);
+      dialog.append(dialogClose(dialog,'Cerrar'),el('h2','',row.name),body);
+      document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+      let results=[];
+      api('GET',null,endpoint+'?id='+row.id).then(data=>{
+        results=data.results;row=data;
+        dialog.querySelector('h2').textContent=row.name;
+        renderRound(results.length);
+      }).catch(err=>{body.textContent=err.message});
+      function renderRound(index){
+        body.replaceChildren(el('p','hint',row.deck||'Mazo sin indicar'));
+        const log=el('div','round-log');
+        results.forEach((result,i)=>{
+          const line=button('',()=>renderRound(i),'round-entry');
+          line.append(el('small','','R'+(i+1)),el('span','',result.opponent),el('b','',result.score),el('small','','Editar'));
+          log.append(line);
+        });
+        if(index<row.rounds){
+          const entry=el('form'),score=el('select'),opponent=el('input'),error=el('p','feedback');
+          const scoreLabel=el('label','','Resultado'),deckLabel=el('label','','Mazo rival');
+          const existing=results[index];
+          score.required=true;opponent.required=true;opponent.maxLength=120;
+          opponent.placeholder='Ej. Dimir Midrange';
+          score.append(new Option('Selecciona el resultado',''));
+          for(const value of ['2-0','2-1','1-1','0-0','0-1','1-2','0-2'])score.append(new Option(value,value));
+          score.value=existing?.score||'';opponent.value=existing?.opponent||'';
+          scoreLabel.append(score);deckLabel.append(opponent);
+          const save=el('button','create',existing?'Guardar cambios':index+1===row.rounds?'Finalizar torneo':'Guardar y continuar');
+          error.setAttribute('role','alert');
+          entry.append(el('h3','','Ronda '+(index+1)+' de '+row.rounds),scoreLabel,deckLabel,error,save);
+          if(existing)entry.append(button('Cancelar',()=>renderRound(results.length),'list'));
+          entry.onsubmit=async e=>{
+            e.preventDefault();
+            if(save.disabled)return;
+            const result={score:score.value,opponent:opponent.value.trim()};
+            if(!result.opponent){error.textContent='Escribe el mazo rival.';return}
+            save.disabled=true;log.inert=true;
+            try{
+              row=await api('PUT',{id:row.id,revision:row.revision,round:index+1,...result},endpoint);
+              results[index]=result;display([row]);
+              if(dialog.open)renderRound(results.length);
+            }catch(err){error.textContent=err.message;save.disabled=false;log.inert=false}
+          };
+          body.append(entry);
+        }else body.append(el('h3','','Torneo finalizado'));
+        body.append(log);dialog.scrollTop=0;
+      }
+    }
+    api('GET',null,endpoint).then(rows=>display(rows.filter(row=>!events.has(row.id))))
+      .catch(()=>{hint.textContent='No se pudo cargar el historial.'});
     form.onsubmit=async e=>{
       e.preventDefault();
       if(submit.disabled)return;
-      if(!name.value.trim()){message.textContent='Escribe el nombre del torneo.';name.focus();return}
-      const data={name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber};
-      submit.disabled=true;message.textContent='Guardando…';
+      const data={name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:deck.value.trim(),place:place.value.trim()};
+      if(editing)Object.assign(data,{id:editing.id,revision:editing.revision});
+      submit.disabled=true;cancel.disabled=true;message.textContent='Guardando…';
       try{
-        const saved=await api('POST',data,endpoint);
-        display([saved]);form.reset();message.textContent='Torneo guardado.';
-        if(hint.textContent.startsWith('Todavía'))hint.textContent='';
+        const saved=await api(editing?'PUT':'POST',data,endpoint);
+        display([saved]);edit(null);message.textContent='Torneo guardado.';
       }catch(err){message.textContent=err.message}
-      finally{submit.disabled=false}
+      finally{submit.disabled=false;cancel.disabled=false}
     };
   }
   let stopPresence;
