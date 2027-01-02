@@ -1032,12 +1032,27 @@
     return panel;
   }
   function tournamentStats(){
-    const endpoint='/api/admin/tournaments';
+    const endpoint='/api/admin/tournaments?rounds=1';
+    function outcome(score){
+      const [a,b]=score.split('-').map(Number);
+      return a>b?'won':a<b?'lost':'drawn';
+    }
     const panel=el('div','tournament-stats'),form=el('form');
     const heading=el('h1','',username+' ');
     heading.prepend(avatar(username,profileInfo.id,profileInfo.avatar));
     heading.append(el('span','','Stats'));
-    form.append(el('h2','','Nuevo torneo'));
+    const drawer=el('div','event-drawer'),wrap=el('div');
+    drawer.id='tournament-form';
+    drawer.inert=true;
+    wrap.append(form);drawer.append(wrap);
+    const toggle=button('Nuevo torneo',()=>expand(drawer.inert),'imports-toggle');
+    toggle.setAttribute('aria-controls',drawer.id);
+    toggle.setAttribute('aria-expanded','false');
+    function expand(open){
+      toggle.setAttribute('aria-expanded',String(open));
+      drawer.inert=!open;
+      if(!open)toggle.focus({preventScroll:true});
+    }
     function field(title,type){
       const label=el('label','',title),input=el('input');
       input.type=type;input.required=true;
@@ -1052,25 +1067,39 @@
     rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
     const submit=el('button','create','Guardar torneo'),message=el('p','hint');
     message.setAttribute('role','status');
-    form.append(submit,message);
+    let format='';
+    const choices=el('div','deck-formats');
+    choices.setAttribute('role','group');choices.setAttribute('aria-label','Formato');
+    const options=formats.map(f=>{
+      const option=button(formatLabel(f),()=>selectFormat(f),'deck-format');
+      option.value=f;choices.append(option);return option;
+    });
+    function selectFormat(value){
+      format=value;
+      for(const option of options)option.setAttribute('aria-pressed',String(option.value===format));
+    }
+    selectFormat('');
+    form.append(choices,submit);
     const list=el('div','tournament-history'),hint=el('p','hint','Cargando torneos…');
-    panel.append(heading,form,el('h2','','Mis torneos'),hint,list);
+    panel.append(heading,toggle,drawer,message,el('h2','','Mis torneos'),hint,list);
     app.append(panel);
     const events=new Map();
     let editing=null;
     const cancel=button('Cancelar',()=>edit(null),'list');
     cancel.hidden=true;
     const actions=el('div','actions');
-    actions.append(submit,cancel);form.insertBefore(actions,message);
+    actions.append(submit,cancel);form.append(actions);
     function edit(row){
       editing=row;form.reset();message.textContent='';
-      form.querySelector('h2').textContent=row?'Modificar torneo':'Nuevo torneo';
+      toggle.textContent=row?'Modificar torneo':'Nuevo torneo';
+      selectFormat(row?.format||'');
+      expand(!!row);
       submit.textContent=row?'Guardar cambios':'Guardar torneo';
       cancel.hidden=!row;
       rounds.min=Math.max(1,row?.played||0);
       if(row){
         name.value=row.name;place.value=row.place||'';date.value=row.date;rounds.value=row.rounds;deck.value=row.deck;
-        name.focus();form.scrollIntoView({block:'center'});
+        name.focus({preventScroll:true});toggle.scrollIntoView({block:'center'});
       }
     }
     function display(rows){
@@ -1081,11 +1110,35 @@
         const item=el('div'),day=el('time','',row.date.split('-').reverse().join('/'));
         day.dateTime=row.date;
         const info=el('div','event-info'),buttons=el('div','event-buttons');
-        info.append(el('strong','',row.name),el('small','',[row.place,row.deck||'Mazo sin indicar'].filter(Boolean).join(' · ')));
+        const details=el('div','event-details');
+        details.append(el('b','',row.deck||'Mazo sin indicar'),day);
+        info.append(el('strong','',row.name));
+        if(row.played&&row.record){
+          const {wins,losses,draws}=row.record;
+          const record=el('div','event-record');
+          record.append(el('b','',wins+' V'),el('b','',losses+' D'),el('b','',draws+' E'));
+          record.setAttribute('role','img');
+          record.setAttribute('aria-label',wins+' victorias, '+losses+' derrotas, '+draws+' empates');
+          record.title='Victorias · Derrotas · Empates';
+          info.append(record);
+        }
+        info.append(details);
+        const context=[row.format&&formatLabel(row.format),row.place].filter(Boolean).join(' · ');
+        if(context)info.append(el('small','',context));
+        if(row.results?.length){
+          const log=el('ol','event-rounds');
+          log.setAttribute('aria-label','Rondas de '+row.name);
+          row.results.forEach(({score,opponent},i)=>{
+            const line=el('li',outcome(score));
+            line.append(el('small','','R'+(i+1)),el('b','',score),el('div','',opponent));
+            log.append(line);
+          });
+          info.append(log);
+        }
         const action=!row.played?'Empezar':row.played===row.rounds?'Ver resultados':'Continuar';
         buttons.append(button(action,()=>openRounds(row),'create'),button('Modificar',()=>edit(row),'list'),
           button('Borrar',()=>remove(row),'admin-delete'));
-        item.append(info,day,el('span','',row.played+'/'+row.rounds+' rondas'),buttons);
+        item.append(info,el('span','',row.played+'/'+row.rounds+' rondas'),buttons);
         list.append(item);
       }
     }
@@ -1102,7 +1155,7 @@
       dialog.append(dialogClose(dialog,'Cerrar'),el('h2','',row.name),body);
       document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
       let results=[];
-      api('GET',null,endpoint+'?id='+row.id).then(data=>{
+      api('GET',null,endpoint+'&id='+row.id).then(data=>{
         results=data.results;row=data;
         dialog.querySelector('h2').textContent=row.name;
         renderRound(results.length);
@@ -1111,7 +1164,7 @@
         body.replaceChildren(el('p','hint',row.deck||'Mazo sin indicar'));
         const log=el('div','round-log');
         results.forEach((result,i)=>{
-          const line=button('',()=>renderRound(i),'round-entry');
+          const line=button('',()=>renderRound(i),'round-entry '+outcome(result.score));
           line.append(el('small','','R'+(i+1)),el('span','',result.opponent),el('b','',result.score),el('small','','Editar'));
           log.append(line);
         });
@@ -1151,7 +1204,8 @@
     form.onsubmit=async e=>{
       e.preventDefault();
       if(submit.disabled)return;
-      const data={name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:deck.value.trim(),place:place.value.trim()};
+      if(!format){message.textContent='Selecciona el formato del torneo.';options[0].focus();return}
+      const data={format,name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber,deck:deck.value.trim(),place:place.value.trim()};
       if(editing)Object.assign(data,{id:editing.id,revision:editing.revision});
       submit.disabled=true;cancel.disabled=true;message.textContent='Guardando…';
       try{

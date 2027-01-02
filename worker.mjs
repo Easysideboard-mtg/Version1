@@ -449,18 +449,27 @@ async function handle(req,db,url,pages,env,events){
  }
  if(path==='admin/tournaments'){
   if(!isAdmin)return fail('Solo para administradores.',403);
-  const fields='id,name,event_date AS date,rounds,deck,place,json_array_length(results) AS played,revision';
+  const fields='id,name,event_date AS date,rounds,deck,place,format,results,revision';
+  function summary({results,...event},detail=url.searchParams.get('rounds')==='1'){
+   const rounds=JSON.parse(results);
+   const record={wins:0,losses:0,draws:0};
+   for(const {score} of rounds){
+    const [ours,theirs]=score.split('-').map(Number);
+    record[ours>theirs?'wins':ours<theirs?'losses':'draws']++;
+   }
+   return {...event,played:rounds.length,record,...(detail?{results:rounds}:{})};
+  }
   if(method==='GET'){
    if(url.searchParams.has('id')){
     const id=Number(url.searchParams.get('id'));
     if(!Number.isSafeInteger(id)||id<1)return fail('Torneo no válido.');
-    const event=await one(`SELECT ${fields},results FROM tournaments WHERE owner=? AND id=?`,owner,id);
+    const event=await one(`SELECT ${fields} FROM tournaments WHERE owner=? AND id=?`,owner,id);
     if(!event)return fail('Torneo no encontrado.',404);
-    return json({...event,results:JSON.parse(event.results)});
+    return json(summary(event,true));
    }
    const {results}=await st(`SELECT ${fields} FROM tournaments
     WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
-   return page(results,row=>[row.id,'']);
+   return page(results,row=>[row.id,''],rows=>rows.map(row=>summary(row)));
   }
   const {id,revision,round,score,date,rounds}=body;
   const conflict=()=>fail('El torneo ha cambiado. Recarga la página para ver la última versión.',409);
@@ -479,24 +488,26 @@ async function handle(req,db,url,pages,env,events){
     const saved=await one(`UPDATE tournaments SET results=json_set(results,?,json_object('score',?,'opponent',?)),revision=revision+1
      WHERE owner=? AND id=? AND revision=? AND rounds>=? AND json_array_length(results)>=? RETURNING ${fields}`,
      '$['+(round-1)+']',score,opponent,owner,id,revision,round,round-1);
-    return saved?json(saved):conflict();
+    return saved?json(summary(saved)):conflict();
    }
   }
   const name=text(body.name),deck=text(body.deck),place=text(body.place);
+  const {format}=body;
+  if(!['Modern','Modern15','Legacy','Pauper','Premodern','Pioneer','Standard'].includes(format))return fail('Selecciona el formato del torneo.');
   if(body.place!==undefined&&(typeof body.place!=='string'||body.place.trim()!==place))return fail('El lugar admite hasta 120 caracteres.');
   if(!name||!deck)return fail('Escribe el nombre del torneo y tu mazo, hasta 120 caracteres cada uno.');
   if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||
      !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
   if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
   if(method==='PUT'){
-   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,revision=revision+1
+   const saved=await one(`UPDATE tournaments SET name=?,event_date=?,rounds=?,deck=?,place=?,format=?,revision=revision+1
     WHERE owner=? AND id=? AND revision=? AND json_array_length(results)<=? RETURNING ${fields}`,
-    name,date,rounds,deck,place,owner,id,revision,rounds);
-   return saved?json(saved):conflict();
+    name,date,rounds,deck,place,format,owner,id,revision,rounds);
+   return saved?json(summary(saved)):conflict();
   }
-  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place) VALUES(?,?,?,?,?,?)
-   RETURNING ${fields}`,owner,name,date,rounds,deck,place);
-  return json(saved,201);
+  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds,deck,place,format) VALUES(?,?,?,?,?,?,?)
+   RETURNING ${fields}`,owner,name,date,rounds,deck,place,format);
+  return json(summary(saved),201);
  }
  if(path==='admin/online'&&method==='GET'){
   if(!isAdmin)return fail('Solo para administradores.',403);

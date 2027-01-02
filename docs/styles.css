@@ -1669,11 +1669,20 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .tournament-stats h1{display:flex;align-items:center;gap:10px;--face:44px;font-size:clamp(26px,4vw,42px);overflow-wrap:anywhere}
 .tournament-stats h1 span:last-child,.tournament-history span{color:var(--acid)}
 .tournament-stats form{display:grid;gap:18px;align-items:end;max-width:none;padding:22px;border:1px solid var(--line);border-radius:14px;background:#10150e;margin:20px 0 32px}
-.tournament-stats form h2,.tournament-stats form p{grid-column:1/-1;margin:0}
+.tournament-stats .deck-formats{grid-column:1/-1;margin:0;min-width:0}
+.tournament-stats .deck-format{margin:0;min-width:0;overflow-wrap:anywhere}
+.tournament-stats .imports-toggle{font-size:17px}
+.event-drawer{display:grid;grid-template-rows:0fr;transition:grid-template-rows 260ms ease-in-out}
+.event-drawer>div{min-height:0;overflow:clip}
+.imports-toggle[aria-expanded=true]+.event-drawer{grid-template-rows:1fr}
+@media(prefers-reduced-motion:reduce){.event-drawer{transition:none}}
+.tournament-history .event-info strong{display:block;color:var(--acid);font-size:17px}
+.event-details{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;margin-top:5px}
+.event-details time{font-size:13px;white-space:nowrap}
 .tournament-stats form p:empty,.tournament-stats>.hint:empty{display:none}
 .tournament-stats label{margin:0;min-width:0;font-size:14px}
 .tournament-stats input{display:block;width:100%;min-width:0;margin:8px 0 0;font-size:16px;height:46px}
-.tournament-stats button{margin:0;width:auto;justify-self:start;grid-column:1/-1}
+.tournament-stats button:not(.deck-format){margin:0;width:auto;justify-self:start;grid-column:1/-1}
 .tournament-history>div{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
 .tournament-history strong{margin-right:auto;overflow-wrap:anywhere}
 .tournament-history time{color:var(--muted)}
@@ -1681,7 +1690,7 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 @media(max-width:680px){
  .tournament-stats form{padding:16px}
  .tournament-history strong{grid-column:1/-1}
- .tournament-history>div{display:grid;grid-template-columns:1fr auto;gap:6px}
+ .tournament-stats .deck-formats{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:400px){
  header nav:has(#nav-stats:not([hidden])) a{font-size:12px}
@@ -1703,7 +1712,19 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .round-entry small,.round-entry b{flex:none}
 @media(max-width:850px){
  .tournament-stats form{gap:12px}
- .tournament-stats form>label:nth-of-type(3),.event-timing,.event-info,.event-buttons{grid-column:1/-1}
+ .tournament-stats form>label:nth-of-type(3),.event-timing,.event-buttons{grid-column:1/-1}
  .tournament-history>div{display:grid;grid-template-columns:1fr auto;gap:10px}
  .event-buttons button{flex:auto;padding-inline:7px}
 }
+
+.event-record{display:flex;gap:12px;margin:6px 0;font-size:15px;font-variant-numeric:tabular-nums}
+.event-record b:first-child{color:var(--acid)}
+.event-record b:nth-child(2){color:#ff737c}
+.event-record b:last-child{color:#d5dad6}
+.event-rounds{display:grid;gap:4px;padding:0;margin:10px 0 0;list-style:none}
+.event-rounds li{display:grid;grid-template-columns:3ch 4ch minmax(0,1fr);gap:8px;align-items:baseline;font-variant-numeric:tabular-nums}
+.event-rounds li small{margin:0;font-size:12px}
+:is(.event-rounds li,.round-entry).won{color:var(--acid)}
+:is(.event-rounds li,.round-entry).lost{color:#ff737c}
+:is(.event-rounds li,.round-entry).drawn{color:#d5dad6}
+.round-entry:is(.won,.lost,.drawn) span{color:inherit}
