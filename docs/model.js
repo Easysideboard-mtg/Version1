@@ -5,7 +5,13 @@ const totalCards=rows=>rows.reduce((s,c)=>s+c.quantity,0);
 function tournamentDeckKey(name){
  return (name||'').trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
 }
-function tournamentWinrates(events,library){
+function tournamentWinrates(events,library,formatFilter=''){
+ if(library&&formatFilter){
+  // A deck belongs to every format in which it was registered, even before round one.
+  events=Array.from(events).filter(event=>event.format===formatFilter);
+  const used=new Set(events.map(event=>tournamentDeckKey(event.deck)));
+  library=new Map([...library].filter(([key])=>used.has(key)));
+ }
  const totals=library?new Map([...library].map(([key,deck])=>[key,{deck,wins:0,losses:0}])):
   new Map(formats.map(format=>[format,{format,wins:0,losses:0}]));
  for(const event of events){

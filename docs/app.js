@@ -1202,7 +1202,7 @@
       add.disabled=!ready;
       deckBox.append(deckLabel,tools);form.insertBefore(deckBox,timing);
       fillDecks(deck,tournamentDeckKey(editing?.deck));
-      name.maxLength=120;name.placeholder='Ej. Modern Challenge';
+      name.maxLength=120;name.placeholder='Ej FNM Viernes';
       rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
       const submit=el('button','create',editing?'Guardar cambios':'Guardar torneo'),message=el('p','hint');
       message.setAttribute('role','status');
@@ -1254,21 +1254,47 @@
       }
       editors.get(row.id).querySelector('input').focus();
     }
+    let deckFormat='';
     function showWinrates(){
       const rates=tournamentWinrates(events.values());
       stats.replaceChildren(el('h2','','Winrate por formato'));
       if(!rates.length)stats.append(el('p','hint','Registra partidas en un torneo con formato para ver tu winrate.'));
       for(const rate of rates)appendRate(rate);
       stats.append(el('h2','','Winrate por mazo'));
-      if(!library.size)stats.append(el('p','hint','Crea tu primer mazo en Mis torneos.'));
-      for(const rate of tournamentWinrates(events.values(),library))appendRate(rate);
-      function appendRate({format,deck,wins,losses,rate}){
+      const toolbar=el('div','deck-toolbar'),filters=el('div','filters rate-formats');
+      filters.setAttribute('role','group');
+      filters.setAttribute('aria-label','Formato del mazo');
+      const report=el('div','deck-rates');
+      report.setAttribute('aria-live','polite');
+      toolbar.append(filters);stats.append(toolbar,report);
+      for(const format of ['',...formats]){
+        const tab=button(format?formatLabel(format):'Todos los formatos',()=>{
+          if(deckFormat===format)return;
+          const previous=filters.querySelector('[aria-pressed=true]');
+          animateFormat(previous,tab);
+          previous.setAttribute('aria-pressed','false');
+          tab.setAttribute('aria-pressed','true');
+          deckFormat=format;
+          showDeckRates();
+        },'rate-tab');
+        tab.setAttribute('aria-pressed',String(format===deckFormat));
+        filters.append(tab);
+      }
+      showDeckRates();
+      function showDeckRates(){
+        const rows=tournamentWinrates(events.values(),library,deckFormat);
+        report.replaceChildren();
+        if(!rows.length)report.append(el('p','hint',deckFormat?
+          'Todavía no has registrado torneos de '+formatLabel(deckFormat)+'.':'Crea tu primer mazo en Mis torneos.'));
+        for(const row of rows)appendRate(row,report);
+      }
+      function appendRate({format,deck,wins,losses,rate},target=stats){
         const line=el('div','format-rate'),total=wins+losses;
         const title=el('strong','',deck?deck.name:formatLabel(format));
         if(deck?.cover)title.prepend(thumbnail(deck.cover,false,deck.coverPrint));
         if(!total){
           line.append(title,el('small','','Sin partidas'));
-          stats.append(line);return;
+          target.append(line);return;
         }
         const track=el('div','rate-track'),fill=el('div');
         line.dataset.result=wins===losses?'even':wins>losses?'positive':'negative';
@@ -1277,7 +1303,7 @@
         track.append(fill);
         line.append(title,el('b','',formatPct(rate)),
           track,el('small','',wins+' de '+total+(total===1?' partida ganada':' partidas ganadas')));
-        stats.append(line);
+        target.append(line);
       }
     }
     function display(rows){
@@ -1919,6 +1945,14 @@
       location.hash='mis-guias';
     }catch(e){alert(e.message)}
   }
+  function animateFormat(origin,target){
+      if(origin&&target){
+        const from=origin.getBoundingClientRect(),to=target.getBoundingClientRect();
+        target.style.setProperty('--format-x',(from.left-to.left)+'px');
+        target.style.setProperty('--format-y',(from.top-to.top)+'px');
+        target.style.setProperty('--format-scale',String(from.width/to.width));
+      }
+  }
   function home(){
     const filters=el('div',username?'filters signed':'filters');
     filters.setAttribute('role','group');
@@ -1937,14 +1971,7 @@
       if(!results.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
         showDecks();return;
       }
-      // The formats wrap onto two rows on mobile and have different widths.
-      const target=tabs.get(f);
-      if(origin&&target){
-        const from=origin.getBoundingClientRect(),to=target.getBoundingClientRect();
-        target.style.setProperty('--format-x',(from.left-to.left)+'px');
-        target.style.setProperty('--format-y',(from.top-to.top)+'px');
-        target.style.setProperty('--format-scale',String(from.width/to.width));
-      }
+      animateFormat(origin,tabs.get(f));
       const previous=el('div','deck-results outgoing');
       previous.inert=true;
       previous.setAttribute('aria-hidden','true');

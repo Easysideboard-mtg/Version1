@@ -1443,6 +1443,15 @@ const exampleCreator=(authorId,rating,ratingCount,created)=>({personal:true,auth
   {deck:{name:'Burn'},wins:0,losses:0,rate:null}
  ]);
  assert.deepEqual(tournamentWinrates(history).map(r=>r.rate),[100,100/3]);
+ assert.deepEqual(tournamentWinrates(history.values(),decks,'Modern'),[
+  {deck:{name:'Dimir Tempo'},wins:2,losses:0,rate:100}
+ ]);
+ assert.deepEqual(tournamentWinrates(history,decks,'Legacy').map(r=>r.rate),[100/3]);
+ assert.deepEqual(tournamentWinrates(history,decks,'Modern15'),[]);
+ assert.deepEqual(tournamentWinrates([{...tournament('Pauper'),deck:'Burn'}],decks,'Pauper'),[
+  {deck:{name:'Burn'},wins:0,losses:0,rate:null}
+ ]);
+ assert.deepEqual(tournamentWinrates(history,decks,''),tournamentWinrates(history,decks));
 }
 const social=socialSummary([exampleCreator('A',5,1,1),exampleCreator('A',1,3,2),exampleCreator('B',3,2,3),exampleCreator('C',null,0,4),{personal:false}]);
 assert.deepEqual(social.ranking.map(r=>[r.deck.author,r.average,r.count]),[['B',3,1],['A',2,2],['C',null,1]]);

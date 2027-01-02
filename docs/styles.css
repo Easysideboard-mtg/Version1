@@ -1681,7 +1681,7 @@ header nav:has(#nav-stats:not([hidden])){gap:clamp(8px,2vw,22px)}
 .tournament-stats label{margin:0;min-width:0;font-size:14px}
 .tournament-stats input{display:block;width:100%;min-width:0;margin:8px 0 0;font-size:16px;height:46px}
 .tournament-tabs{--first:50%;width:min(100%,360px);margin:18px 0 22px}
-.tournament-stats button:not(.deck-format,.board-choice){margin:0;width:auto;justify-self:start;grid-column:1/-1}
+.tournament-stats button:not(.deck-format,.board-choice,.rate-tab){margin:0;width:auto;justify-self:start;grid-column:1/-1}
 .tournament-history>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
 .tournament-history strong{margin-right:auto;overflow-wrap:anywhere}
 .tournament-history time{color:var(--muted)}
@@ -1794,3 +1794,9 @@ details[open]:not(.closing)>.event-info:after{transform:rotate(225deg)}
 .format-rate strong{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;min-width:0}
 .format-rate .thumb{width:48px;height:38px;flex:none;border-radius:6px;object-fit:cover}
 .tournament-rates .format-rate+h2{margin-top:32px}
+
+.deck-toolbar .filters.rate-formats{grid-template-columns:1.55fr repeat(7,minmax(0,1fr))}
+.deck-toolbar .filters.rate-formats>.rate-tab{grid-column:auto;white-space:normal;margin:0;width:100%}
+@media(max-width:900px){
+ .deck-toolbar .filters.rate-formats{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
