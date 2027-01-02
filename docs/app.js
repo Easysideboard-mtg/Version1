@@ -1891,7 +1891,7 @@
     if(d.personal){
       const byline=el('p','','Creado por ');
       byline.append(credits(d));
-      box.append(byline,d.privateDraft?el('p','preview-summary',d.raw.planCount===1?'1 emparejamiento':d.raw.planCount+' emparejamientos'):deckSummary(d.raw));
+      box.append(byline,d.privateDraft?el('p','preview-summary',!d.raw.planCount?'Solo lista':d.raw.planCount===1?'1 emparejamiento':d.raw.planCount+' emparejamientos'):deckSummary(d.raw));
     }
     else{
       const stats=deckStats(d);

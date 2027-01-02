@@ -936,18 +936,21 @@ async function handle(req,db,url,pages,env,events){
   return json({following:body.follow,ids:results.map(g=>g.id)});
  }
  if(path==='drafts'){
+  const listLimit=5,planLimit=2;
+  // Simply selecting Play/Draw creates an empty pair of slots, not a plan.
+  const planCount=plans=>Object.values(plans).filter(p=>p.in||p.play||p.draw||p.note).length;
   const stale=()=>fail('El borrador ha cambiado o ya no está disponible. Vuelve a Mis sideboards.',409);
   if(method==='GET'){
    if(id){
     const row=await one('SELECT payload,updated FROM private_drafts WHERE owner=? AND id=?',owner,id);
     return row?json({...JSON.parse(row.payload),id,updated:row.updated}):fail('Borrador no encontrado.',404);
    }
-   const rows=await st('SELECT id,updated,payload FROM private_drafts WHERE owner=? ORDER BY updated DESC,id LIMIT 2',owner).all();
+   const rows=await st('SELECT id,updated,payload FROM private_drafts WHERE owner=? ORDER BY updated DESC,id LIMIT ?',owner,listLimit+planLimit).all();
    return json(rows.results.map(({id,updated,payload})=>{
     const draft=JSON.parse(payload),{main,sideboard}=draft.deck;
     const cover=draft.cover||main[0]?.name||sideboard[0]?.name;
     const coverPrint=[...main,...sideboard].find(c=>c.name===cover&&c.printing)?.printing.id;
-    return {id,updated,name:draft.name,format:draft.format,cover,coverPrint,planCount:Object.keys(draft.plans).length};
+    return {id,updated,name:draft.name,format:draft.format,cover,coverPrint,planCount:planCount(draft.plans)};
    }));
   }
   if(method!=='POST'&&(typeof id!=='string'||!Number.isSafeInteger(body.updated)))return fail('Versión no válida.');
@@ -958,15 +961,23 @@ async function handle(req,db,url,pages,env,events){
    const data=cleanGuide(body,true),invites=body.invites??[];
    if(!data||!validInvites(invites))return fail('Revisa el nombre, formato y cartas del borrador.');
    const payload=JSON.stringify({...data,invites,inPlans:body.inPlans===true});
-   if(method==='PUT'){
-    const updated=Math.max(now,body.updated+1);
-    return await one('UPDATE private_drafts SET payload=?,updated=? WHERE owner=? AND id=? AND updated=? RETURNING id',payload,updated,owner,id,body.updated)?json({id,updated}):stale();
-   }
-   // Quota and insert are one SQLite write, including simultaneous saves from different devices.
-   const created=await one(`INSERT INTO private_drafts(owner,id,payload,updated)
-    SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM private_drafts WHERE owner=?)<2 RETURNING id,updated`,
-    owner,'draft-'+crypto.randomUUID(),payload,now,owner);
-   return created?json(created,201):fail('Ya tienes 2 borradores. Borra uno en Mis sideboards para guardar otro.',409);
+   const planned=planCount(data.plans)>0,limit=planned?planLimit:listLimit;
+   const editing=method==='PUT',draftId=editing?id:'draft-'+crypto.randomUUID();
+   // Check the destination quota inside the write. Exclude the current draft on edits.
+   const room=`(SELECT COUNT(*) FROM private_drafts AS d WHERE d.owner=? AND d.id<>?
+    AND EXISTS(SELECT 1 FROM json_each(d.payload,'$.plans') AS p
+      WHERE json_type(p.value,'$.in')='array' OR json_type(p.value,'$.play')='object'
+      OR json_type(p.value,'$.draw')='object' OR json_extract(p.value,'$.note') IS NOT NULL)=?)<?`;
+   const quota=[owner,draftId,Number(planned),limit];
+   const saved=editing?
+    await one(`UPDATE private_drafts SET payload=?,updated=? WHERE owner=? AND id=? AND updated=?
+     AND ${room} RETURNING id,updated`,payload,Math.max(now,body.updated+1),owner,id,body.updated,...quota):
+    await one(`INSERT INTO private_drafts(owner,id,payload,updated)
+     SELECT ?,?,?,? WHERE ${room} RETURNING id,updated`,owner,draftId,payload,now,...quota);
+   if(saved)return json(saved,editing?200:201);
+   if(editing&&!await one('SELECT 1 FROM private_drafts WHERE owner=? AND id=? AND updated=?',owner,id,body.updated))return stale();
+   const kind=planned?'con emparejamientos':'sin emparejamientos';
+   return fail(`Ya tienes ${limit} borradores ${kind}. Borra o publica uno de ellos en Mis sideboards para guardar otro.`,409);
   }
  }
  if(path==='guides'){
