@@ -302,8 +302,8 @@ async function handle(req,db,url,pages,env,events){
   st('DELETE FROM sessions WHERE owner=? AND EXISTS(SELECT 1 FROM accounts WHERE owner=? AND salt=?)',id,id,result.salt)
  ];
  const client=(env.TRUST_PROXY==='cloudflare'&&req.headers.get('CF-Connecting-IP'))||'shared';
- if(method!=='GET'&&['members','guides','drafts','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/feedback','profile'].includes(path)){
-  const limit=['members','avatar','admin/banner','feedback/thread','admin/feedback','profile'].includes(path)?30:300;
+ if(method!=='GET'&&['members','guides','drafts','avatar','admin/banner','view','visit','activity','follow','rating','favorite','like','feedback/thread','admin/tournaments','admin/feedback','profile'].includes(path)){
+  const limit=['members','avatar','admin/banner','feedback/thread','admin/tournaments','admin/feedback','profile'].includes(path)?30:300;
   const bucket=await digest(JSON.stringify([path,owner||client,Math.floor(now/60000)]));
   const rate=await one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',bucket,now+60000);
   if(rate.hits>limit)return fail('Demasiadas solicitudes. Espera un minuto.',429);
@@ -446,6 +446,24 @@ async function handle(req,db,url,pages,env,events){
   if(!jpeg)return fail('La imagen no es un JPEG válido.');
   await st('INSERT INTO site_banner(id,jpeg,version) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET jpeg=excluded.jpeg,version=excluded.version',jpeg,now).run();
   return json({version:now});
+ }
+ if(path==='admin/tournaments'){
+  if(!isAdmin)return fail('Solo para administradores.',403);
+  if(method==='GET'){
+   const {results}=await st(`SELECT id,name,event_date AS date,rounds FROM tournaments
+    WHERE owner=? AND id<? ORDER BY id DESC LIMIT ?`,owner,cursor?.[0]??Number.MAX_SAFE_INTEGER,size+1).all();
+   return page(results,row=>[row.id,'']);
+  }
+  if(method!=='POST')return fail('Método no permitido.',405);
+  const name=typeof body.name==='string'?body.name.trim():'';
+  const {date,rounds}=body;
+  if(!name||name.length>120||/[\x00-\x1f]/.test(name))return fail('Escribe un nombre de torneo de hasta 120 caracteres.');
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||
+     !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return fail('Elige una fecha válida.');
+  if(!Number.isInteger(rounds)||rounds<1||rounds>99)return fail('Introduce entre 1 y 99 rondas.');
+  const saved=await one(`INSERT INTO tournaments(owner,name,event_date,rounds) VALUES(?,?,?,?)
+   RETURNING id,name,event_date AS date,rounds`,owner,name,date,rounds);
+  return json(saved,201);
  }
  if(path==='admin/online'&&method==='GET'){
   if(!isAdmin)return fail('Solo para administradores.',403);
@@ -896,7 +914,7 @@ async function handle(req,db,url,pages,env,events){
 }
 async function audited(req,env,url,pages){
  const events=securityEvents(env),path=url.pathname.slice(5);
- const admin=['admin/online','admin/users','admin/guides','admin/visits','admin/banner','admin/feedback'].includes(path);
+ const admin=['admin/online','admin/tournaments','admin/users','admin/guides','admin/visits','admin/banner','admin/feedback'].includes(path);
  const category=admin?path+':'+(req.method==='GET'?'read':req.method==='DELETE'?'delete':'write'):
   ['login','register','profile/password','logout','members'].includes(path)?path:null;
  let response;

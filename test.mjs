@@ -30,6 +30,7 @@ db.exec(read('drizzle/0021_feedback_replies.sql','utf8'));
 db.exec(read('drizzle/0022_feedback_threads.sql','utf8'));
 db.exec(read('drizzle/0023_private_drafts.sql','utf8'));
 db.exec(read('drizzle/0024_active_minutes.sql','utf8'));
+db.exec(read('drizzle/0025_tournaments.sql','utf8'));
 const env={IDENTITY_MODE:'platform',TRUST_PROXY:'cloudflare',audit:()=>{},DB:{batch(stmts){
  db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}
  catch(e){db.exec('ROLLBACK');throw e}
@@ -1424,6 +1425,22 @@ const directory=async()=> (await adminRequest('admin/users',undefined,activated.
 const removeAdmin=(path,data,token=activated.session)=>adminRequest('admin/'+path,data,token,'DELETE');
 assert.equal((await adminRequest('admin/users')).status,403);
 assert.equal((await adminRequest('admin/users',undefined,normal.session)).status,403);
+{
+ const event={name:' Modern Challenge ',date:'2028-02-29',rounds:7};
+ const tournaments=(data,token)=>adminRequest('admin/tournaments',data,token);
+ for(const token of ['',normal.session]){
+  assert.equal((await tournaments(undefined,token)).status,403);
+  assert.equal((await tournaments(event,token)).status,403);
+ }
+ for(const fields of [{name:' '},{name:'a'.repeat(121)},{date:'2027-02-29'},{rounds:0},{rounds:1.5},{rounds:100}]){
+  assert.equal((await tournaments({...event,...fields},activated.session)).status,400);
+ }
+ const created=await tournaments(event,activated.session);
+ assert.equal(created.status,201);
+ const entry=await created.json();
+ assert.deepEqual(entry,{id:entry.id,...event,name:'Modern Challenge'});
+ assert.deepEqual(await (await tournaments(undefined,activated.session)).json(),[entry]);
+}
 const me=(await directory()).find(u=>u.self);
 assert.equal(me.name,'Admin');
 assert.equal((await adminRequest('admin/banner',{jpeg:'invalid'},normal.session,'PUT')).status,403);

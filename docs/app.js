@@ -233,7 +233,7 @@
     username='';platform=false;profileInfo={};showUser();
     decks.splice(baseDeckCount);
     const login=link('login','source','Sesión caducada. Inicia sesión de nuevo.');
-    if(location.hash==='#perfil')route();
+    if(location.hash==='#perfil'||location.hash.startsWith('#stats'))route();
     login.setAttribute('role','alert');
     app.prepend(login);
   });
@@ -241,6 +241,10 @@
     stopBell?.();
     stopBell=null;
     status.replaceChildren();
+    const stats=document.getElementById('nav-stats');
+    stats.hidden=!profileInfo.admin;
+    stats.replaceChildren();
+    if(profileInfo.admin)stats.append(avatar(username,profileInfo.id,profileInfo.avatar),el('span','',username),el('b','','Stats'));
     if(loading)return;
     if(username&&document.addEventListener)stopBell=notificationBell();
     if(username)status.append(identify(link('perfil','user-name',username),username,profileInfo.id,profileInfo.avatar));
@@ -1028,6 +1032,55 @@
     load();
     return panel;
   }
+  function tournamentStats(){
+    const endpoint='/api/admin/tournaments';
+    const panel=el('div','tournament-stats'),form=el('form');
+    const heading=el('h1','',username+' ');
+    heading.prepend(avatar(username,profileInfo.id,profileInfo.avatar));
+    heading.append(el('span','','Stats'));
+    form.append(el('h2','','Nuevo torneo'));
+    function field(title,type){
+      const label=el('label','',title),input=el('input');
+      input.type=type;input.required=true;
+      label.append(input);form.append(label);return input;
+    }
+    const name=field('Nombre del torneo','text'),date=field('Fecha','date'),rounds=field('Rondas','number');
+    name.maxLength=120;name.placeholder='Ej. Modern Challenge';
+    rounds.min=1;rounds.max=99;rounds.step=1;rounds.inputMode='numeric';
+    const submit=el('button','create','Guardar torneo'),message=el('p','hint');
+    message.setAttribute('role','status');
+    form.append(submit,message);
+    const list=el('div','tournament-history'),hint=el('p','hint','Cargando torneos…');
+    panel.append(heading,form,el('h2','','Mis torneos'),hint,list);
+    app.append(panel);
+    const events=new Map();
+    function display(rows){
+      for(const row of rows)events.set(row.id,row);
+      list.replaceChildren();
+      for(const row of [...events.values()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)){
+        const item=el('div'),day=el('time','',row.date.split('-').reverse().join('/'));
+        day.dateTime=row.date;
+        item.append(el('strong','',row.name),day,el('span','',row.rounds+(row.rounds===1?' ronda':' rondas')));
+        list.append(item);
+      }
+    }
+    api('GET',null,endpoint).then(rows=>{
+      display(rows);hint.textContent=events.size?'':'Todavía no has guardado ningún torneo.';
+    }).catch(()=>{hint.textContent='No se pudo cargar el historial.'});
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(submit.disabled)return;
+      if(!name.value.trim()){message.textContent='Escribe el nombre del torneo.';name.focus();return}
+      const data={name:name.value.trim(),date:date.value,rounds:rounds.valueAsNumber};
+      submit.disabled=true;message.textContent='Guardando…';
+      try{
+        const saved=await api('POST',data,endpoint);
+        display([saved]);form.reset();message.textContent='Torneo guardado.';
+        if(hint.textContent.startsWith('Todavía'))hint.textContent='';
+      }catch(err){message.textContent=err.message}
+      finally{submit.disabled=false}
+    };
+  }
   let stopPresence;
   function adminDirectory(){
     const panel=el('section','admin-directory'),search=el('input'),list=el('div'),status=el('p','hint','Cargando usuarios…');
@@ -1743,7 +1796,7 @@
     loading=false;showUser();trackVisit(true);
     app.querySelector('.poster')?.style.setProperty('--site-banner',bannerImage());
     await loadGuides(catalog);
-    if(!location.hash||/^#(u-|draft-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar|conversaciones)/.test(location.hash))route(true);
+    if(!location.hash||/^#(stats|u-|draft-|social|mis-guias|comunidad|formato|perfil|registro|login|crear|editar|comparar|conversaciones)/.test(location.hash))route(true);
   }
   function metagame(part,step,encodedName,previousTab){
     const view=['tournaments','winrates'].includes(step)?step:'meta';
@@ -3980,8 +4033,8 @@
         star.setAttribute('aria-pressed',String(!!d.raw.favorite));
       }
       paintFavorite();
-      const suggest=button('Sugerir cambios',()=>feedbackDialog(d),'list suggest-changes');
-      pair.append(star,listLinks,suggest,error);
+      const suggest=sideIcon(button('Sugerir cambios',()=>feedbackDialog(d)),'suggest');
+      pair.append(suggest,star,listLinks,error);
     }else{
       if(d.mine&&!d.privateDraft){
         pair.append(shareAccess(d,new Set(),null,true));
@@ -4184,8 +4237,15 @@
       app.style.minHeight='';
       app.replaceChildren();
     }
-    for(const tab of ['sideboards','social','metagame']){
-      document.getElementById('nav-'+tab).setAttribute('aria-current',tab===(['metagame','social'].includes(id)?id:'sideboards')?'page':'false');
+    for(const tab of ['sideboards','social','metagame','stats']){
+      document.getElementById('nav-'+tab).setAttribute('aria-current',tab===(['metagame','social','stats'].includes(id)?id:'sideboards')?'page':'false');
+    }
+    if(id==='stats'){
+      if(loading){app.append(el('p','hint','Cargando…'));return}
+      if(!profileInfo.admin){location.replace('#');return}
+      tournamentStats();
+      document.title=username+' Stats | EasySideboard';
+      window.scrollTo(0,0);app.focus({preventScroll:true});return;
     }
     if(id==='metagame'){
       metagame(part,step,rivalId,previousTab);document.title='Metagame | EasySideboard';window.scrollTo(0,0);app.focus({preventScroll:true});return;
